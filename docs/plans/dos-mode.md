@@ -414,6 +414,38 @@ Former questions 1-5 are answered (section 0.1). Genuinely open:
 1. BSD: add FreeBSD/OpenBSD guests to win-devvm/libvirt (D2d), or keep BSD documented best-effort indefinitely?
 2. `setup --full` default image size (512 MiB proposed) and the exact package list: decided by D0b: 256 MiB, base+apps+archiver+drivers+net+tools+unix (~97 MiB used; see 5.1).
 
+## 12. VGA Graphics, Sound Cards (AdLib / SB16), & Running DOOM
+
+Bilterm's built-in `:dos run` pane is **80x25 VGA text mode only** with **no host audio or USB** (`check_plan_safety` enforces `-nic none` and blocks `-audiodev`/`-device` inside the text-pane sandbox). Programs that switch to VGA Mode 13h (`320x200x256`) or SVGA graphics (such as DOOM) cannot render inside the text pane.
+
+To run **DOOM** or other VGA/SVGA DOS games with **AdLib** / **Sound Blaster 16** sound:
+
+1. **Close any active Bilterm DOS pane** using the same FreeDOS `C:` image (so the single-writer image lock is released).
+2. **Option A — DOSBox Staging / DOSBox-X (recommended for games)**:
+   - Install `dosbox-staging` (`brew install dosbox-staging` on macOS, `apt install dosbox` / `dosbox-staging` on Linux).
+   - Mount your DOOM folder as `C:` and launch `SETUP.EXE` -> pick **Sound Blaster 16** for SFX and **AdLib / Sound Blaster** for Music -> run `DOOM.EXE`:
+     ```bash
+     dosbox-staging -c "mount c /path/to/doom" -c "c:" -c "doom.exe"
+     ```
+3. **Option B — Direct QEMU (`qemu-system-i386`) with VGA + AdLib + Sound Blaster 16**:
+   - Point QEMU at your Bilterm FreeDOS `C:` image (copying `default.img` or passing `--snapshot` so writes stay throwaway) and expose your DOOM directory on `D:`:
+     ```bash
+     # macOS (CoreAudio + Cocoa VGA window):
+     qemu-system-i386 -m 32 -vga std -display cocoa \
+       -audiodev coreaudio,id=dos0 -device adlib,audiodev=dos0 -device sb16,audiodev=dos0 \
+       -drive file="$HOME/Library/Application Support/bilterm/dos/images/default.img",format=raw,if=ide,index=0,snapshot=on \
+       -drive file=fat:ro:/path/to/doom,format=raw,if=ide,index=1 \
+       -boot order=c
+
+     # Linux (PulseAudio/PipeWire + GTK/SDL VGA window):
+     qemu-system-i386 -m 32 -vga std \
+       -audiodev pa,id=dos0 -device adlib,audiodev=dos0 -device sb16,audiodev=dos0 \
+       -drive file="${XDG_DATA_HOME:-$HOME/.local/share}/bilterm/dos/images/default.img",format=raw,if=ide,index=0,snapshot=on \
+       -drive file=fat:ro:/path/to/doom,format=raw,if=ide,index=1 \
+       -boot order=c
+     ```
+   - Inside FreeDOS: switch to `D:`, run `SETUP.EXE` (SFX: **Sound Blaster**, Port `220`, IRQ `5`, DMA `1`; Music: **AdLib** or **Sound Blaster**), then run `DOOM.EXE`.
+
 ## Sources (fetched 2026-11-17 and 2026-11-18)
 
 - https://www.freedos.org/download/ , https://www.freedos.org/about/ , https://freedos.org/download/announce.html

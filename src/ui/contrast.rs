@@ -230,6 +230,18 @@ pub fn readable_canvas_cell_style(
     theme: ThemePreset,
     palette: &ThemePalette,
 ) -> Style {
+    readable_canvas_cell_style_with_opts(cell, theme, palette, false)
+}
+
+/// Like [`readable_canvas_cell_style`], with `uniform_black_bg` for DOS panes so explicit black
+/// (`Indexed(0)` / `Rgb(0, 0, 0)`) cells emitted by `dir` / `curses` share the exact same canvas
+/// background as `Default` cells without getting tinted.
+pub fn readable_canvas_cell_style_with_opts(
+    cell: &CellView<'_>,
+    theme: ThemePreset,
+    palette: &ThemePalette,
+    uniform_black_bg: bool,
+) -> Style {
     let default_bg = resolve_ratatui_color_rgb(palette.window_frame_bg, theme, (14, 18, 28));
     let fallback_fg = match theme {
         ThemePreset::Ibm3278Green => (0, 255, 102),
@@ -249,7 +261,14 @@ pub fn readable_canvas_cell_style(
         .map(|c| resolve_ratatui_color_rgb(c, theme, fallback_fg))
         .unwrap_or(fallback_fg);
 
-    let has_explicit_bg = !matches!(cell.bg, CellColor::Default);
+    let effective_bg = if uniform_black_bg
+        && matches!(cell.bg, CellColor::Indexed(0) | CellColor::Rgb(0, 0, 0))
+    {
+        CellColor::Default
+    } else {
+        cell.bg
+    };
+    let has_explicit_bg = !matches!(effective_bg, CellColor::Default);
     let has_explicit_fg = !matches!(cell.fg, CellColor::Default);
     let is_highlighted = has_explicit_bg || cell.inverse;
 
@@ -271,7 +290,7 @@ pub fn readable_canvas_cell_style(
             CellColor::Indexed(idx) => indexed_color_to_rgb(idx, theme),
             CellColor::Rgb(r, g, b) => (r, g, b),
         };
-        let raw_bg = match cell.bg {
+        let raw_bg = match effective_bg {
             CellColor::Default => default_bg,
             CellColor::Indexed(idx) => indexed_color_to_rgb(idx, theme),
             CellColor::Rgb(r, g, b) => (r, g, b),
@@ -284,7 +303,7 @@ pub fn readable_canvas_cell_style(
 
         // If the highlight background is extremely close to the default dark canvas background,
         // subtly lift/tint it so the highlight box is visually distinct, then enforce >= 5.2:1 fg contrast.
-        let adj_bg = if !cell.inverse && rgb_contrast_ratio(eff_bg, default_bg) < 1.18 {
+        let adj_bg = if !uniform_black_bg && !cell.inverse && rgb_contrast_ratio(eff_bg, default_bg) < 1.18 {
             mix_rgb(eff_bg, (58, 76, 110), 0.38)
         } else {
             eff_bg
@@ -411,5 +430,22 @@ mod tests {
             "expected >= 4.5 contrast on dark canvas, got {:.2}",
             rgb_contrast_ratio(fg, default_bg)
         );
+    }
+
+    #[test]
+    fn uniform_black_bg_keeps_dos_dir_background_consistent() {
+        let palette = ThemePreset::TurboBlue.palette();
+        let default_bg = resolve_ratatui_color_rgb(palette.window_frame_bg, ThemePreset::TurboBlue, (14, 18, 28));
+        for bg_color in [CellColor::Default, CellColor::Indexed(0), CellColor::Rgb(0, 0, 0)] {
+            let cell = sample_cell(CellColor::Indexed(7), bg_color, false);
+            let style = readable_canvas_cell_style_with_opts(&cell, ThemePreset::TurboBlue, &palette, true);
+            let bg = resolve_ratatui_color_rgb(style.bg.unwrap(), ThemePreset::TurboBlue, (0, 0, 0));
+            assert_eq!(bg, default_bg, "DOS uniform bg mismatch for {bg_color:?}");
+        }
+        // Non-black intentional DOS background (e.g. EDIT blue, Indexed 4) still renders distinctly.
+        let edit_cell = sample_cell(CellColor::Indexed(15), CellColor::Indexed(4), false);
+        let edit_style = readable_canvas_cell_style_with_opts(&edit_cell, ThemePreset::TurboBlue, &palette, true);
+        let edit_bg = resolve_ratatui_color_rgb(edit_style.bg.unwrap(), ThemePreset::TurboBlue, (0, 0, 0));
+        assert_eq!(edit_bg, indexed_color_to_rgb(4, ThemePreset::TurboBlue));
     }
 }

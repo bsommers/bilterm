@@ -95,6 +95,7 @@ struct LayerKey {
     font_double_width: bool,
     triggers: Vec<String>,
     crt_scanlines: bool,
+    uniform_black_bg: bool,
 }
 
 impl LayerKey {
@@ -109,6 +110,7 @@ impl LayerKey {
             font_double_width,
             triggers,
             crt_scanlines,
+            uniform_black_bg,
         } = *inputs;
         Self {
             vt_generation: vt.generation(),
@@ -122,6 +124,7 @@ impl LayerKey {
             font_double_width,
             triggers: triggers.to_vec(),
             crt_scanlines,
+            uniform_black_bg,
         }
     }
 
@@ -136,6 +139,7 @@ impl LayerKey {
             font_double_width,
             triggers,
             crt_scanlines,
+            uniform_black_bg,
         } = *inputs;
         self.vt_generation == vt.generation()
             && self.scrollback_offset == vt.scrollback_offset()
@@ -146,6 +150,7 @@ impl LayerKey {
             && self.font_italic == font_italic
             && self.font_double_width == font_double_width
             && self.crt_scanlines == crt_scanlines
+            && self.uniform_black_bg == uniform_black_bg
             && self.triggers.as_slice() == triggers
             && self.palette == *palette
     }

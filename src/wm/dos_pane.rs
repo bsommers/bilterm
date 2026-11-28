@@ -53,6 +53,7 @@ impl WindowManager {
             self.reflow_default_viewport();
         }
         if let Some(p) = self.panes.get_mut(&id) {
+            p.set_is_dos(true);
             p.set_title(title);
             p.set_status_message(Some(format!("DOS pane #{id}: starting QEMU (qemu-curses)")));
         }

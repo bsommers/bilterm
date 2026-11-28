@@ -136,6 +136,8 @@ pub struct CompositePane {
     /// Number of canvas resizes applied to the VT/PTY (SIGWINCH sources); read by Phase 70 no-resize tests.
     resize_events: u64,
     exited: bool,
+    /// True when this pane hosts a DOS emulator (`:dos run`): keeps black/default backgrounds uniform.
+    is_dos: bool,
     /// Inert stand-in that holds an empty session open (`:session on-empty keep`); not a window.
     pub(crate) empty_placeholder: bool,
     /// Hold-on-exit state when a final/root pane shell exits under `ExitProtectionPolicy::Guard` (`SAFE-01`).
@@ -217,6 +219,7 @@ impl CompositePane {
             last_canvas_size: (canvas_rows, canvas_cols),
             resize_events: 0,
             exited: false,
+            is_dos: false,
             empty_placeholder: false,
             held_exited_shell: None,
             captured: Vec::new(),
