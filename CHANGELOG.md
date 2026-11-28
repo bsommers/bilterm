@@ -5,14 +5,22 @@ All notable changes to **Bilterm** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.5.1] - 2026-11-28
 
 ### Added
+- Loopback Artifact Studio preview server (`:board [name]`, `:editor preview`) with 256-bit OS CSPRNG path token, strict network-blocking CSP, redacted URLs in replies, and atomic `ContextBus::set_if_revision` persistence (#180).
+- Left-side pulsing attention indicator (drawer rows/left rail + left-edge beacon when closed) and synthesized 1970s TRON 3-note arpeggio chime on rising-edge attention events (#196).
+- `:pane list` / `:window list` (`ls` aliases) across colon commands, Palette, Help, JSON-RPC (`window.list`), MCP (`bilterm_window_manage(list)`, `bilterm_agent_control(window_list)`), and CLI (`bilterm window list`) (#197).
 - Image paste (path delivery): with an image on the host clipboard, smart `Ctrl+V` now saves it to a private file (`0600`, in `<runtime dir>/clipboard-images/`, content-hash name, deduped) and bracket-pastes its path, so Claude Code, herdr/nested multiplexers and other TUIs can attach it. Also `:paste image` (`:clipboard paste-image`), leader `Ctrl+X (`, palette, View menu item, and `clipboard.paste {"image": true}` / MCP `bilterm_clipboard` (`action=paste`, `image=true`). The clipboard is read by shelling out (`wl-paste`, `xclip`, `pngpaste` then `osascript`, PowerShell) under a timeout, never buffering more than the cap; PNG/JPEG/GIF/WebP/BMP are accepted by magic bytes with header dimension caps. Budgets (`[clipboard.images]`): 10 MiB per image, 32 MiB read-buffer memory, 256 MiB on disk (LRU), nothing persisted across runs (orphans are swept at start). `delivery = "passthrough"` restores the previous raw `Ctrl+V` forwarding; `enabled = false` turns the feature off. If no image or tool is available, `Ctrl+V` falls back to raw forwarding as before.
 - `[api] allow_clipboard_image` (default off, never settable over the API): required for image paste over RPC, MCP and `wm.command`; local surfaces are never gated.
 - Retro text-to-speech: `:say <text>` (aliases `:speak`, `:tts`; `stop`, `status`, `voices`; `--voice robot|tron|votrax|sam|dectalk`, `--speed`, `--pitch`, `--wav`), `speech.say|stop|status|voices` RPC, `bilterm_speech` MCP tool and `bilterm say [--wav FILE] TEXT` CLI. A pure-Rust 1980s-style formant synthesizer (letter-to-sound rules, Klatt-style source-filter synthesis, deterministic 16 kHz PCM): no models, no network, no new dependencies. Playback shells out to the platform player on a background worker; input is bounded (2000 characters, 30 s of audio, 4 queued utterances). See `docs/user-guide/16-retro-speech.md`.
 - `[api] allow_artifact_write` (default off, never settable over the API): lets API callers use only `editor.artifact` and `editor.broadcast` without the broad `allow_config_write` (which still allows them).
 - Release scripts (`build-release-assets.sh`, `build-release-mac-win.sh`, `build-windows-vm.sh`) gain `--dos` (or `BILTERM_FEATURES=dos`) to build the DOS-mode variant: `dos` cargo feature, `bilterm-<tag>-dos-<triple>` archives, and no unversioned `latest` aliases. Also `--dry-run` and `scripts/tests/release_dos_names_test.sh`.
+- DOS D5/D6 (Windows `FSCTL_SET_SPARSE`, `bilterm dos --help`), P4 C4 Windows Job Object memory limits & RSS sampler, and P2 T-A8 macOS `attach_smoke.py` PTY drain (#184, #185, #186).
+
+### Fixed
+- Custom pane/window titles (`:pane rename`, `:pane renname`, `:window rename`) now lock against shell OSC 0/2 overwrites and target the active pane unless the drawer holds focus; Classic side-drawer right-click now selects the clicked row and keeps the rename dialog open (#197).
+- DOS panes keep a uniform canvas background across `dir` / `curses` cells (`Default`, `Indexed(0)`, `Rgb(0,0,0)`) without triggering the highlight tint, while preserving intentional non-black CGA colors; added VGA/AdLib/SB16/DOOM launch guide in `docs/plans/dos-mode.md` (#203).
 
 ### Security
 - Editor file verbs over the API (`editor.open` with a path, `save`, `save_as`) are now confined to the editor window's working directory: `..`, absolute paths outside it, symlink escapes, dangling symlinks, and Windows device/UNC names are refused. Local callers are unchanged.
