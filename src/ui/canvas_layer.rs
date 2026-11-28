@@ -38,6 +38,8 @@ pub struct CanvasLayerInputs<'a> {
     pub triggers: &'a [String],
     /// CRT scanline dimming on odd rows.
     pub crt_scanlines: bool,
+    /// Normalize explicit black (`Indexed(0)` / `Rgb(0,0,0)`) cell backgrounds to `default_bg` (DOS panes).
+    pub uniform_black_bg: bool,
 }
 
 impl<'a> CanvasLayerInputs<'a> {
@@ -58,6 +60,7 @@ impl<'a> CanvasLayerInputs<'a> {
             font_double_width: font.double_width,
             triggers: &cfg.triggers,
             crt_scanlines: cfg.crt_scanlines,
+            uniform_black_bg: pane.is_dos(),
         }
     }
 }
@@ -141,7 +144,12 @@ pub fn paint_canvas_layer(vt: &VtParser, inputs: &CanvasLayerInputs<'_>, buf: &m
             let mut style = match last_style {
                 Some((key, style)) if key == style_key => style,
                 _ => {
-                    let style = contrast::readable_canvas_cell_style(&vt_cell, inputs.theme, palette);
+                    let style = contrast::readable_canvas_cell_style_with_opts(
+                        &vt_cell,
+                        inputs.theme,
+                        palette,
+                        inputs.uniform_black_bg,
+                    );
                     last_style = Some((style_key, style));
                     style
                 }

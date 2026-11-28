@@ -484,6 +484,14 @@ impl CompositePane {
         self.title_locked
     }
 
+    pub fn is_dos(&self) -> bool {
+        self.is_dos
+    }
+
+    pub fn set_is_dos(&mut self, is_dos: bool) {
+        self.is_dos = is_dos;
+    }
+
     pub fn vt(&self) -> &VtParser {
         &self.vt
     }
