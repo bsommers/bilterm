@@ -369,6 +369,7 @@ fn info_level_is_enough_for_the_main_events() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "ssh ControlMaster is unsupported on Windows and logs an extra bilterm::remote warning")]
 fn events_use_the_documented_target() {
     let log = capture_with_level(tracing::Level::DEBUG, run_all_scenarios);
     let non_empty: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();

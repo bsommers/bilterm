@@ -108,6 +108,7 @@ mod perf {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "wall-clock budget is machine dependent on Windows")]
     fn perf_budgets_measured() {
         const N: u64 = 1_000_000;
         let release = !cfg!(debug_assertions);

@@ -29,6 +29,7 @@ fn test_validate_safe_name_boundaries() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "daemon transport is Unix-domain-socket only; Windows daemon support is a tracked gap")]
 fn test_singleton_lock_and_recovery() {
     let tmp = common::short_tempdir();
     let runtime_dir = tmp.path();
@@ -124,6 +125,7 @@ fn test_multi_daemon_isolation() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "daemon transport is Unix-domain-socket only; Windows daemon support is a tracked gap")]
 fn test_daemon_registry_lifecycle_and_pruning() {
     let tmp = common::short_tempdir();
     let runtime_dir = tmp.path();
