@@ -492,6 +492,33 @@ impl CompositePane {
         self.is_dos = is_dos;
     }
 
+    /// Writes raw bytes to the underlying `PtySession` if one is attached (`v1.1.0` / `v1.4.0`).
+    pub fn write_to_pty(&mut self, bytes: &[u8]) -> crate::error::Result<()> {
+        self.count_pty_less_tx(bytes.len());
+        self.last_pty_write.clear();
+        self.last_pty_write.extend_from_slice(bytes);
+        // Single delivery point: Remote never reaches a local PTY, None drops (`GUARD-02`).
+        self.transport.write_bytes(bytes)
+    }
+
+    /// Convenience wrapper for writing input bytes into the pane's PTY.
+    pub fn write_input(&mut self, bytes: &[u8]) -> crate::error::Result<()> {
+        self.write_to_pty(bytes)
+    }
+
+    /// Alias for writing raw bytes directly to the pane's PTY (`CLIP-01`).
+    pub fn write_raw_pty(&mut self, bytes: &[u8]) -> crate::error::Result<()> {
+        self.write_to_pty(bytes)
+    }
+
+    pub fn smart_ctrl_v_paste(&self) -> bool {
+        self.smart_ctrl_v_paste
+    }
+
+    pub fn set_smart_ctrl_v_paste(&mut self, enabled: bool) {
+        self.smart_ctrl_v_paste = enabled;
+    }
+
     pub fn vt(&self) -> &VtParser {
         &self.vt
     }
