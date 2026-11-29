@@ -908,7 +908,9 @@ impl CompositePane {
             self.drain_osc52_decoded();
             self.vt
                 .drain_canvas_osc(|tek, seq| self.canvas_scene.scan_osc_canvas_sequences(tek, seq));
-            if let Some(wt) = self.vt.window_title() {
+            if !self.title_locked
+                && let Some(wt) = self.vt.window_title()
+            {
                 self.title = format!("{wt} [#{}]", self.id);
             }
             if let Some(pty) = self.transport.local_pty() {
@@ -921,33 +923,6 @@ impl CompositePane {
             return true;
         }
         exited_now
-    }
-
-    /// Writes raw bytes to the underlying `PtySession` if one is attached (`v1.1.0` / `v1.4.0`).
-    pub fn write_to_pty(&mut self, bytes: &[u8]) -> Result<()> {
-        self.count_pty_less_tx(bytes.len());
-        self.last_pty_write.clear();
-        self.last_pty_write.extend_from_slice(bytes);
-        // Single delivery point: Remote never reaches a local PTY, None drops (`GUARD-02`).
-        self.transport.write_bytes(bytes)
-    }
-
-    /// Convenience wrapper for writing input bytes into the pane's PTY.
-    pub fn write_input(&mut self, bytes: &[u8]) -> Result<()> {
-        self.write_to_pty(bytes)
-    }
-
-    /// Alias for writing raw bytes directly to the pane's PTY (`CLIP-01`).
-    pub fn write_raw_pty(&mut self, bytes: &[u8]) -> Result<()> {
-        self.write_to_pty(bytes)
-    }
-
-    pub fn smart_ctrl_v_paste(&self) -> bool {
-        self.smart_ctrl_v_paste
-    }
-
-    pub fn set_smart_ctrl_v_paste(&mut self, enabled: bool) {
-        self.smart_ctrl_v_paste = enabled;
     }
 
     /// The key bindings this pane routes with (`legacy` until its workspace pushes the active profile).
