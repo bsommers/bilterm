@@ -28,6 +28,7 @@ pub mod agents_list_geometry;
 mod host_mode;
 #[cfg(unix)]
 pub mod session_transfer;
+mod exit_handoff;
 pub mod host_view;
 mod attach_resize;
 mod pane_input;
@@ -226,6 +227,9 @@ pub struct WindowManager {
     host_name: Option<String>,
     /// Set after a transfer that retires this host: the daemon loop exits once it passes.
     retire_at: Option<std::time::Instant>,
+    /// Set by the interactive UI entry points: when this workspace is dropped, live PTYs are handed to a background host instead of being hung up (`src/wm/exit_handoff.rs`).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    keep_sessions_on_exit: bool,
     /// Attach client registry when the host runs an attach listener (`attach::host`); default none.
     attach_registry: Option<crate::attach::registry::SharedRegistry>,
     pub(crate) default_size: (u16, u16),
@@ -413,6 +417,7 @@ impl WindowManager {
             host_ptys: false,
             host_name: None,
             retire_at: None,
+            keep_sessions_on_exit: false,
             attach_registry: None,
             default_size: (screen_rows, cols),
             scrollback: if headless_mode {

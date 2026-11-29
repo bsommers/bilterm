@@ -86,9 +86,6 @@ impl WindowManager {
     /// Releases every PTY of `names`. All-or-nothing: on any failure everything already released is
     /// reclaimed and the sessions are exactly as before.
     pub fn stage_transfer(&mut self, names: &[String]) -> Result<StagedTransfer, String> {
-        if !self.host_ptys {
-            return Err("session transfer needs a session host (--headless --host-ptys)".into());
-        }
         if names.is_empty() {
             return Err("no session to transfer".into());
         }
@@ -169,6 +166,15 @@ impl WindowManager {
             self.daemon_state.session_panes.remove(&active);
         }
         self.drawer.invalidate_saved_sessions();
+        for (_, _, r) in staged.entries {
+            r.ack();
+        }
+    }
+
+    /// The receiver owns the PTYs and this process is about to exit: close our copies and acknowledge.
+    /// Unlike [`commit_transfer`](Self::commit_transfer) nothing is respawned and no session is
+    /// switched; the released panes are inert and are dropped with the workspace.
+    pub fn commit_transfer_on_exit(&mut self, staged: StagedTransfer) {
         for (_, _, r) in staged.entries {
             r.ack();
         }

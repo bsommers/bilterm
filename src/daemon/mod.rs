@@ -26,6 +26,7 @@ pub mod host_inspect;
 pub mod transfer;
 #[cfg(unix)]
 pub mod restart_live;
+pub mod quit_handoff;
 
 pub mod liveness;
 

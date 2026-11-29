@@ -32,11 +32,16 @@ pub struct RestartReport {
     pub new_is_serving: bool,
 }
 
-fn spawn_takeover(runtime_dir: &Path, name: &str) -> Result<Child, String> {
+pub(super) fn spawn_takeover(runtime_dir: &Path, name: &str) -> Result<Child, String> {
+    spawn_takeover_opts(runtime_dir, name, false)
+}
+
+/// `force_attach`: also serve the attach socket (a keeper started at quit must be attachable).
+pub(super) fn spawn_takeover_opts(runtime_dir: &Path, name: &str, force_attach: bool) -> Result<Child, String> {
     let sock = super::process::session_daemon_socket_path_in(runtime_dir, name).map_err(|e| e.to_string())?;
     let exe = crate::daemon::process::running_exe().map_err(|e| e.to_string())?;
     let mut args = vec!["--daemon".to_string(), "--name".into(), name.into(), "-l".into(), format!("unix:{}", sock.display()), "--host-ptys".into(), "--takeover".into()];
-    if crate::attach::listener::attach_socket_path_in(runtime_dir, name).is_ok_and(|p| p.exists()) {
+    if force_attach || crate::attach::listener::attach_socket_path_in(runtime_dir, name).is_ok_and(|p| p.exists()) {
         args.push("--attach".into());
     }
     let mut cmd = Command::new(exe);
@@ -50,7 +55,7 @@ fn spawn_takeover(runtime_dir: &Path, name: &str) -> Result<Child, String> {
     cmd.spawn().map_err(|e| format!("cannot start the new daemon: {e}"))
 }
 
-fn wait_takeover_socket(child: &mut Child, path: &Path) -> Result<(), String> {
+pub(super) fn wait_takeover_socket(child: &mut Child, path: &Path) -> Result<(), String> {
     let end = Instant::now() + Duration::from_secs(15);
     while Instant::now() < end {
         if let Ok(Some(st)) = child.try_wait() {
