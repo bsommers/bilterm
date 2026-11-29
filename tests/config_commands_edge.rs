@@ -218,6 +218,7 @@ fn state_json_fields_and_types() {
 // ---------------------------------------------------------------- save
 
 #[test]
+#[cfg_attr(windows, ignore = "unwritable-dir trick yields os error 183 and different text on Windows; Unix assertions")]
 fn config_save_into_unwritable_dir_reports_error_and_leaves_no_file() {
     with_xdg("unwritable", |dir| {
         // XDG_CONFIG_HOME is a regular file, so `<it>/bilterm` cannot be created.
@@ -359,6 +360,7 @@ fn save_removes_key_reverted_to_default_and_rejects_corrupt_file() {
 // ---------------------------------------------------------------- API gating + errors over RPC
 
 #[test]
+#[cfg_attr(windows, ignore = "unwritable-dir trick yields different error on Windows; Unix assertions")]
 fn rpc_error_surface_for_config_commands() {
     with_xdg("rpc", |dir| {
         let mut p = AutomationControlPlane::new_headless(24, 80);

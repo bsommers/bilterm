@@ -158,6 +158,7 @@ fn test_version_mismatch_diagnostic() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "daemon transport is Unix-domain-socket only; Windows daemon support is a tracked gap")]
 fn test_graceful_stop_and_cleanup() {
     let tmp = common::short_tempdir();
     let runtime_dir = tmp.path();

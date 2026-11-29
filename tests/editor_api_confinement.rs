@@ -101,7 +101,7 @@ fn existing_target_still_needs_force_and_open_is_confined() {
     // editor.open outside the workspace is refused.
     let secret = d.path().join("secret.txt");
     std::fs::write(&secret, "s").unwrap();
-    let e = cp.dispatch_method("editor.open", &JsonValue::parse(&format!(r#"{{"path":"{}"}}"#, secret.display())).unwrap()).unwrap_err();
+    let e = cp.dispatch_method("editor.open", &JsonValue::parse(&format!(r#"{{"path":"{}"}}"#, secret.display().to_string().replace('\\', "\\\\"))).unwrap()).unwrap_err();
     assert!(e.contains("outside the workspace root"), "{e}");
     let e = cp.dispatch_method("editor.open", &JsonValue::parse(r#"{"path":"../secret.txt"}"#).unwrap()).unwrap_err();
     assert!(e.contains("API callers may only use files under"), "{e}");

@@ -125,8 +125,8 @@ mod input {
         assert_eq!(
             cmds,
             vec![
-                "send-keys -t %3 -H 6c 73 0a\n".to_string(),
-                "send-keys -t %3 -H 70 77 64 0a\n".to_string(),
+                format!("send-keys -t %3 -H 6c 73 {EOL}\n"),
+                format!("send-keys -t %3 -H 70 77 64 {EOL}\n"),
             ]
         );
     }
@@ -151,7 +151,7 @@ mod input {
         wm.tick_tmux_link(20);
         assert_eq!(
             drain_cmds(&mut cmd_rx),
-            vec!["send-keys -t %3 -H 6c 73 0a\n".to_string()]
+            vec![format!("send-keys -t %3 -H 6c 73 {EOL}\n")]
         );
 
         // 1500-byte paste splits into 3 chunks (512 + 512 + 476) whose hex equals the input.
@@ -932,8 +932,8 @@ fn remote_exec_reaches_mapped_panes() {
     assert_eq!(
         drain_cmds(&mut cmd_rx),
         vec![
-            "send-keys -t %3 -H 75 70 74 69 6d 65 0a\n".to_string(),
-            "send-keys -t %4 -H 75 70 74 69 6d 65 0a\n".to_string(),
+            format!("send-keys -t %3 -H 75 70 74 69 6d 65 {EOL}\n"),
+            format!("send-keys -t %4 -H 75 70 74 69 6d 65 {EOL}\n"),
         ]
     );
 }
@@ -985,3 +985,7 @@ fn assert_hydrate_batch(cmds: Vec<String>, panes: &[usize]) {
         assert_eq!(*cmd, format!("capture-pane -p -e -J -S -2000 -t %{pane}\n"));
     }
 }
+
+/// Enter key byte in `send-keys -H`: the PTY layer maps LF to CR on Windows.
+#[allow(dead_code)]
+const EOL: &str = if cfg!(windows) { "0d" } else { "0a" };

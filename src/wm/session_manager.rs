@@ -769,7 +769,7 @@ mod tests {
         execute_wm_colon_command(&mut wm, parse_colon_command(":session shell /bin/zsh -l").unwrap().unwrap());
         wm.active_pane_mut().submit_command("cd /tmp/frontend").unwrap();
         wm.active_pane_mut().submit_command("npm run dev -- --port 3000").unwrap();
-        assert_eq!(wm.active_pane().resolve_cwd(), std::path::PathBuf::from("/tmp/frontend"));
+        assert!(wm.active_pane().resolve_cwd().to_string_lossy().replace('\\', "/").ends_with("/tmp/frontend"));
         assert_eq!(wm.active_pane().resolve_running_command().as_deref(), Some("npm run dev -- --port 3000"));
         let p2 = wm.split_focused(crate::wm::SplitDirection::Vertical).unwrap();
         assert_eq!(wm.active_pane_id(), p2);
@@ -784,7 +784,7 @@ mod tests {
         let pane1 = wm2.panes().get(&1).unwrap();
         assert_eq!(pane1.shell_program(), "/bin/zsh");
         assert_eq!(pane1.shell_args(), &["-l".to_string()]);
-        assert_eq!(pane1.resolve_cwd(), std::path::PathBuf::from("/tmp/frontend"));
+        assert!(pane1.resolve_cwd().to_string_lossy().replace('\\', "/").ends_with("/tmp/frontend"));
         assert_eq!(pane1.resolve_running_command().as_deref(), Some("npm run dev -- --port 3000"));
         assert_eq!(pane1.last_pty_write(), b"npm run dev -- --port 3000\n");
 

@@ -465,7 +465,10 @@ fn test_12_file_delivery_writes_private_file() {
         .get("file_path")
         .and_then(JsonValue::as_str)
         .expect("file_path attached");
-    assert!(file_path.contains("agent-mail/bob/msg-1.txt"));
+    assert!(
+        file_path.replace('\\', "/").contains("agent-mail/bob/msg-1.txt"),
+        "unexpected file_path {file_path}"
+    );
 
     let content = fs::read_to_string(file_path).expect("read written file");
     assert_eq!(content, "Big report content");

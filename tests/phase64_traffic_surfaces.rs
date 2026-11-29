@@ -269,6 +269,7 @@ fn mcp_tool_listed_and_matches_rpc() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "shells out to a POSIX bash script; bash on Windows is not a reliable POSIX environment")]
 fn doc_gate_script_passes() {
     let out = std::process::Command::new("bash").arg("scripts/check_phase64_doc_coverage.sh").output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));

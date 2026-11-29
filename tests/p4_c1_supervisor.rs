@@ -49,6 +49,7 @@ fn old_registry_json_without_new_fields_still_parses() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "daemon transport is Unix-domain-socket only; Windows daemon support is a tracked gap")]
 fn new_fields_round_trip_and_survive_heartbeat() {
     let (_g, dir) = sandbox();
     let entry = DaemonRegistryEntry {
@@ -79,6 +80,7 @@ fn daemon_rows(v: &JsonValue) -> Vec<JsonValue> {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "daemon transport is Unix-domain-socket only; Windows daemon support is a tracked gap")]
 fn daemon_list_columns_are_identical_on_cli_rpc_colon_and_mcp() {
     let (_g, dir) = sandbox();
     let entry = DaemonRegistryEntry {
