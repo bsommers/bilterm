@@ -47,6 +47,7 @@ fn sandbox_runtime() -> (std::sync::MutexGuard<'static, ()>, tempfile::TempDir) 
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "daemon transport is Unix-domain-socket only; Windows daemon support is a tracked gap")]
 fn test_daemon_surface_parity() {
     // This test takes the "default" daemon lock and sends `daemon.stop`.
     let (_env, _sandbox) = sandbox_runtime();
@@ -177,6 +178,7 @@ fn test_daemon_surface_parity() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "daemon transport is Unix-domain-socket only; Windows daemon support is a tracked gap")]
 fn test_cross_daemon_find_indexing() {
     let (_env, _sandbox) = sandbox_runtime();
     let runtime_dir = bilterm::secure_fs::private_runtime_dir().expect("runtime dir");

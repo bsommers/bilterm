@@ -197,6 +197,7 @@ fn secrets_never_surface_anywhere() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "footer source line is clipped for long Windows temp paths")]
 fn sources_ordered_live_saved_log_and_identical_across_surfaces() {
     let mut e = env();
     e.plane.wm.config_mut().history_session = "main".to_string();

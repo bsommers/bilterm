@@ -264,7 +264,7 @@ fn drop_reconnect_hydrate_scenario() {
         vec![
             "refresh-client -f pause-after=2\n".to_string(),
             "set-option destroy-unattached off\n".to_string(),
-            "send-keys -t %3 -H 6c 73 0a\n".to_string(),
+            format!("send-keys -t %3 -H 6c 73 {EOL}\n"),
         ]
     );
 
@@ -719,3 +719,7 @@ fn assert_hydrate_batch(cmds: Vec<String>, panes: &[usize]) {
         assert_eq!(*cmd, format!("capture-pane -p -e -J -S -2000 -t %{pane}\n"));
     }
 }
+
+/// Enter key byte in `send-keys -H`: the PTY layer maps LF to CR on Windows.
+#[allow(dead_code)]
+const EOL: &str = if cfg!(windows) { "0d" } else { "0a" };

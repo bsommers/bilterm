@@ -14,7 +14,7 @@
 #   vX.Y.Z        Tag to build (default: v<version in Cargo.toml>). Must exist locally.
 #   --arch        arm64 (default) | x64 | all — Windows targets to build in the guest.
 #   --test        Install + smoke-test each archive in the guest (windows-smoke-test.ps1).
-#   --cargo-test  Also run `cargo test --release` natively in the guest (slow).
+#   --cargo-test  Also run `cargo test --release` natively in the guest (slow; passes --no-fail-fast).
 #   --dos         DOS-mode variant (`dos` cargo feature, bilterm-<tag>-dos-<triple>.zip,
 #                 no unversioned aliases); also enabled by BILTERM_FEATURES=dos.
 #   --upload      Attach the archives to the GitHub release (merged SHA256SUMS), from this host.
@@ -79,7 +79,7 @@ case "$1" in
   test)
     shift; cd src && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/windows-smoke-test.ps1 "$@" ;;
   cargo-test)
-    shift; cd src && git -c advice.detachedHead=false checkout -q "$1" && cargo test --release --locked ;;
+    shift; cd src && git -c advice.detachedHead=false checkout -q "$1" && cargo test --release --locked --no-fail-fast ;;
 esac
 EOS
 "$VM" ssh 'New-Item -ItemType Directory -Force bt | Out-Null'

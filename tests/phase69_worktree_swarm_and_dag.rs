@@ -51,9 +51,11 @@ fn spec_rejects_traversal_slugs() {
 fn spec_paths_and_commands() {
     let s = WorktreeSpec::new(Path::new("/repo"), "api-1").unwrap();
     assert_eq!(s.branch, "swarm/api-1");
-    assert_eq!(s.path, Path::new("/repo/.bilterm/worktrees/api-1"));
+    assert_eq!(s.path, Path::new("/repo").join(".bilterm").join("worktrees").join("api-1"));
+    // Args carry the OS-native path; normalise separators so the assertion is platform-independent.
+    let n = |v: Vec<String>| v.into_iter().map(|a| a.replace('\\', "/")).collect::<Vec<_>>();
     assert_eq!(
-        s.add_args(),
+        n(s.add_args()),
         [
             "worktree",
             "add",
@@ -63,7 +65,7 @@ fn spec_paths_and_commands() {
         ]
     );
     assert_eq!(
-        s.remove_args(true),
+        n(s.remove_args(true)),
         [
             "worktree",
             "remove",

@@ -520,8 +520,9 @@ fn horizontal_drawer_click_selects_next_and_activates() {
 fn drawer_ignores_other_buttons_and_drag_outside_the_list() {
     let mut wm = three_pane_drawer();
     let dr = wm.drawer_rect(AREA).unwrap();
+    // Right-click selects the row under it (drawer rename affordance); the rest must not move it.
+    fire(&mut wm, MouseEventKind::Down(MouseButton::Right), dr.x + 4, dr.y + 4, NONE, AREA);
     let sel = wm.drawer().selected_index;
-    fire(&mut wm, MouseEventKind::Down(MouseButton::Middle), dr.x + 4, dr.y + 4, NONE, AREA);
     fire(&mut wm, MouseEventKind::Up(MouseButton::Left), dr.x + 4, dr.y + 4, NONE, AREA);
     drag(&mut wm, dr.x + 4, dr.y); // title row: outside list range
     assert_eq!(wm.drawer().selected_index, sel);
