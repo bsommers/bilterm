@@ -722,8 +722,24 @@ async fn real_main() -> color_eyre::Result<()> {
         cfg.glass_mode = true;
         cfg.snazzy_mode = true;
     }
-    if has_switch(&args, &["--modern", "--minimal", "--non-retro"]) {
+    if has_switch(&args, &["--modern", "--non-retro"]) {
         cfg.modern_mode = true;
+    }
+    if has_switch(&args, &["--minimal"]) {
+        cfg.modern_mode = true;
+        if cfg.appearance.profile.is_none() {
+            cfg.appearance.profile = Some(bilterm::ui::design::AppearanceProfile::Obsidian);
+        }
+        cfg.appearance.display_mode = bilterm::ui::design::DisplayMode::Focus;
+        cfg.appearance.border = bilterm::ui::design::BorderWeight::Hairline;
+        cfg.appearance.title = Some(bilterm::ui::design::TitlePolicy::None);
+        cfg.appearance.focus_ring = false;
+        cfg.show_top_menubar = false;
+        cfg.show_dos_fkey_bar = false;
+        cfg.drop_shadows = false;
+        cfg.crt_scanlines = false;
+        cfg.window_outline = bilterm::ui::chrome::OutlineStyle::Rounded;
+        cfg.window_outline_bold = false;
     }
     if has_switch(&args, &["--liquid-glass", "--liquid"]) {
         cfg.modern_mode = true;
