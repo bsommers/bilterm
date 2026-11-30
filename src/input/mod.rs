@@ -608,9 +608,39 @@ fn handle_command_prompt_key(pane: &mut CompositePane, key: KeyEvent) -> Result<
     }
 }
 
-/// Routes a `Event::Paste` payload for the whole workspace: the AGENT TRAFFIC window gets first
-/// refusal (CR-01), otherwise the text is pasted into the active pane via [`handle_paste_event`].
+/// Routes a `Event::Paste` payload for the whole workspace: open WM modals (`rename_dialog`,
+/// `Palette`, `Find`, prompt fuzzy search) and floating utility windows get first refusal,
+/// otherwise the text is pasted into the active pane via [`handle_paste_event`].
 pub fn handle_wm_paste_event(wm: &mut WindowManager, pasted_text: &str) -> Result<AppAction> {
+    if wm.rename_dialog_open() {
+        wm.handle_rename_dialog_paste(pasted_text);
+        return Ok(AppAction::Handled);
+    }
+    let clean_single_line = || -> String {
+        sanitize_paste_bytes(pasted_text)
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect()
+    };
+    match wm.modal_mut() {
+        crate::wm::Modal::Palette { query, selected }
+        | crate::wm::Modal::Find { query, selected, .. } => {
+            let clean = clean_single_line();
+            if !clean.is_empty() {
+                query.push_str(&clean);
+                *selected = 0;
+            }
+            return Ok(AppAction::Handled);
+        }
+        _ => {}
+    }
+    if wm.active_pane().prompt().fuzzy_search.active {
+        let clean = clean_single_line();
+        for ch in clean.chars() {
+            wm.active_pane_mut().prompt_mut().push_fuzzy_query_char(ch);
+        }
+        return Ok(AppAction::Handled);
+    }
     if let Some(action) = agents_window::handle_agents_window_paste(wm, pasted_text) {
         return Ok(action);
     }
