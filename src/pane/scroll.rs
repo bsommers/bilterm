@@ -702,7 +702,8 @@ impl CompositePane {
         std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
     }
 
-    /// Resolves the active software/command running in this pane (`prompt.running_command` or `/proc/<fg_pgid>/cmdline`).
+    /// The command the user typed into this pane, if any. Never derived from a process's `/proc` argv:
+    /// that holds interpreter + internal flags (`node --disable-sigusr1 ...`) that are not re-runnable.
     pub fn resolve_running_command(&self) -> Option<String> {
         if let Some(cmd) = self
             .prompt
@@ -714,28 +715,6 @@ impl CompositePane {
             let first = cmd.split_whitespace().next().unwrap_or("");
             if !matches!(first, "cd" | "clear" | "cls" | "exit" | "logout") {
                 return Some(cmd.to_string());
-            }
-        }
-        #[cfg(target_os = "linux")]
-        if self.transport.is_local()
-            && self.line_discipline.has_foreground_subcommand()
-            && let Some(fg_pid) = self.line_discipline.foreground_pgid.filter(|&p| p > 0)
-            && let Ok(raw) = std::fs::read(format!("/proc/{fg_pid}/cmdline"))
-        {
-            let parts: Vec<String> = raw
-                .split(|&b| b == 0)
-                .filter(|s| !s.is_empty())
-                .map(|s| {
-                    let arg = String::from_utf8_lossy(s).into_owned();
-                    if arg.contains(char::is_whitespace) {
-                        format!("'{arg}'")
-                    } else {
-                        arg
-                    }
-                })
-                .collect();
-            if !parts.is_empty() {
-                return Some(parts.join(" "));
             }
         }
         None

@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use wire::{Msg, Offer};
 
+use crate::wm::session_transfer::StagedTransfer;
 use crate::wm::WindowManager;
 
 const MAX_SOCKET_PATH_BYTES: usize = 103;
@@ -166,6 +167,19 @@ impl Default for TransferOpts {
 /// Sender: moves `names` to the host listening on `target`. On `Err` every session is exactly as
 /// before (all PTYs reclaimed).
 pub fn transfer_sessions(wm: &mut WindowManager, names: &[String], target: &Path, retire: bool, opts: TransferOpts) -> Result<TransferReport, String> {
+    transfer_sessions_with(wm, names, target, retire, opts, WindowManager::commit_transfer)
+}
+
+/// As [`transfer_sessions`], with the commit step chosen by the caller (`commit_transfer_on_exit`
+/// for a process that is quitting).
+pub fn transfer_sessions_with(
+    wm: &mut WindowManager,
+    names: &[String],
+    target: &Path,
+    retire: bool,
+    opts: TransferOpts,
+    commit: fn(&mut WindowManager, StagedTransfer),
+) -> Result<TransferReport, String> {
     let mut stream = UnixStream::connect(target).map_err(|e| format!("cannot reach receiver at {}: {e}", target.display()))?;
     stream.set_write_timeout(Some(opts.ready_timeout)).map_err(|e| e.to_string())?;
     let staged = wm.stage_transfer(names)?;
@@ -195,7 +209,7 @@ pub fn transfer_sessions(wm: &mut WindowManager, names: &[String], target: &Path
     let _ = stream.set_read_timeout(Some(opts.adopt_timeout));
     match wire::read_msg(&mut stream) {
         Ok(Msg::Adopted) => {
-            wm.commit_transfer(staged);
+            commit(wm, staged);
             Ok(report)
         }
         Ok(Msg::Failed { why }) => fail(wm, &stream, staged, format!("receiver failed to adopt: {why}")),

@@ -779,6 +779,9 @@ mod tests {
         execute_wm_colon_command(&mut wm, parse_colon_command(":session save dev-stack").unwrap().unwrap());
         let mut wm2 = WindowManager::new_headless(24, 80);
         wm2.config_mut().session_dir = Some(tmp.path().to_string_lossy().into_owned());
+        // Replaying typed commands is opt-in (off by default).
+        assert!(!wm2.config().session_restore_processes);
+        execute_wm_colon_command(&mut wm2, parse_colon_command(":session processes on").unwrap().unwrap());
         execute_wm_colon_command(&mut wm2, parse_colon_command(":session restore dev-stack").unwrap().unwrap());
         assert_eq!(wm2.pane_count(), 2);
         let pane1 = wm2.panes().get(&1).unwrap();

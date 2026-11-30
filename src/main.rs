@@ -794,6 +794,8 @@ async fn real_main() -> color_eyre::Result<()> {
         app.wm.active_pane_mut().set_status_message(Some(note));
     }
 
+    // Quitting stops only the UI: live terminals move to a background host (`daemon::quit_handoff`).
+    app.wm.keep_sessions_on_exit(true);
     if gui_mode {
         match bilterm::ui::gui_window::run_native_gui_window(app) {
             Err(bilterm::error::BiltermError::GuiUnavailable(why)) => {
