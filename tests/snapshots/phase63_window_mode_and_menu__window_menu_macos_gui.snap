@@ -19,8 +19,8 @@ expression: "menu_overlay(KeyEnv::new(HostOs::MacOs, Surface::Gui), \"Window\")"
 │         ║  Toggle Stack/Tile                 ⌘L║│                       │║                       ║
 │         ║  Window Mode                       ⌘O║│                       │║                       ║
 │         ║  Copy Coordinate                     ║│                       │║                       ║
+│         ║  Rename Window...                    ║│                       │║                       ║
 │         ╚══════════════════════════════════════◢│                       │║                       ║
-│                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
