@@ -1,0 +1,206 @@
+# Design: Thin-Client UI (UI as a pure attach client of one long-lived host)
+
+Status: PROPOSAL (no code). Parent: `docs/plans/session-host-architecture.md` (section "Auto-reattach", the "thin client" end state), issues #211 and #93.
+Baseline: `origin/main` @ dea01a4 (#210 quit hand-off, #215 auto-reattach, #218 adopt-all + stable `BILTERM_SOCKET`).
+
+Owner requirement: everything keeps rocking and rolling in the background all the time. Quitting bilterm at most stops the UI (GUI or TUI); nothing else is stopped or signalled. Today that holds for a clean quit only. A UI crash, SIGKILL, OOM kill or terminal close still ends every terminal, because after reattach the UI process owns the PTYs again.
+
+## 1. Current state
+
+### 1.1 What the host side already provides
+
+| Capability | Where | Notes |
+|---|---|---|
+| Session host: headless `WindowManager` whose panes own real PTYs | `bilterm --headless --host-ptys` (`src/main.rs`, `src/wm/host_mode.rs`, `src/api/host_tick.rs`) | `host_ptys` flag; `new_host`; JSON-RPC unix socket; `host-<name>.state` record |
+| Supervisor, restart policy, limits, RSS | `src/daemon/{supervise,supervisor,restart_policy,limits,rss}.rs` | `ensure_started_opts(.., RestartMode::OnCrash, .., host_ptys)` already spawns a supervised host; crash-loop breaker |
+| Attach protocol v1 | `src/attach/*` (`frame.rs`, `msg.rs`, `conn.rs`, `hub.rs`, `diff.rs`, `size_owner.rs`) | `BTHS` frames; `Hello`/`Attach`/`Input`/`Act`/`Resize`/`Ack`; host sends `Layout`, `Snapshot`, `Delta`, `Scrollback`, `Clipboard*`, `Bell`, `Title`, `Exit`; per-client row-hash diff; lag => full resync; rw/ro roles; latest-rw-wins resize (`Action::AttachResize`); `ClientKind::{Tui,Gui,Ctl}` already in `Hello` |
+| `bilterm attach <host\|socket> [--ro]` | `src/attach/client/*` | Single-pane ratatui viewer of one pane + status line; `Ctrl-] d/n/p` |
+| Inspect / kick | `attach.clients`, `attach.kick`, `:daemon attach` | host side registry (`src/attach/registry.rs`) |
+| Live PTY hand-over host-to-host | `src/daemon/transfer/*`, `src/daemon/restart_live.rs`, `daemon restart --live`, `--takeover` | `SCM_RIGHTS`, stage/commit/rollback, same PIDs; spike findings in `docs/plans/session-handover-spike.md` (reader quiesce, macOS no-close-before-ACK, child exit status unknown after hand-over) |
+| Quit hand-off + auto-reattach + adopt all keepers | `src/daemon/quit_handoff.rs`, `src/wm/exit_handoff.rs`, `src/daemon/auto_reattach.rs` | UI pushes PTYs to `kept-<pid>` on quit, pulls them back on start |
+| Stable control socket for shells | `src/api/stable_socket.rs` | `<runtime>/stable/<id>.sock` symlink to the current owner's socket |
+| Layout journal | `src/wm/journal.rs` (`PERS-01/02`) | session tree, geometry, cwd, scrollback tails; restore respawns shells |
+
+Gap in the protocol: the attach `Layout` is only `{panes: [{id,title,rows,cols,read_only}], z_order, active}` (`src/attach/layout.rs`). There are no split-tree geometry, window chrome, modals, drawer, menus, HUD, selection, or WM key/mouse events. `Input` is raw bytes to one pane and `Act` is a colon command, so WM-level keybindings (leader keys, F-keys, mouse drag of windows, drawer, palette) are unreachable from an attach client. The attach client is a pane viewer, not a UI.
+
+### 1.2 What the UI-process `WindowManager` owns today
+
+The interactive process builds one `WindowManager` (`src/wm/mod.rs:202`, ~70 fields) and runs everything in it (`src/app.rs::run_loop`, `src/main.rs` interactive path, `src/ui/gui_window.rs` for GUI).
+
+| Responsibility | Where | Host-owned target? |
+|---|---|---|
+| PTYs, child processes (`PtySession`, kills child on Drop) | `src/pty/mod.rs`, `src/pty/reader.rs`, `child_watch.rs` | host (P1 flag exists) |
+| VT parsing, grid, graphics, modes, `VtParser` per `CompositePane` | `src/vt/mod.rs`, `src/vt/worker.rs`, `src/vt/graphics.rs` | host |
+| Scrollback + governor | `src/vt/scrollback.rs`, `src/pane/scroll.rs`, `WindowManager.scrollback` | host |
+| Sessions, windows, split tree, z-stack, zoom, layout mode, quick terminal | `wm/session*.rs`, `wm/split_tree.rs`, `wm/z_stack.rs`, `wm/window_manage*.rs`, `wm/quick_terminal.rs` | host |
+| Selection, copy mode, prompt editor, history | `src/pane/{prompt_selection,copy_motion,prompt_editor,history_store}.rs` | host (selection is pane state; pointer events forwarded) |
+| Keyboard/mouse routing and modals | `src/input/mod.rs::handle_wm_key_event` (ARCH-R01 <= 80 lines), `wm/key_mode.rs`, `wm/which_key_state.rs`, `wm/keyboard_focus.rs` | host, fed by forwarded events |
+| Colon commands / Actions | `src/action.rs`, `src/colon_command/execute_wm.rs`, `WindowManager::apply` | host (already how daemon RPC works) |
+| Rendering: ratatui composition and GUI painting | `src/ui/renderer.rs::render_workspace_with_cell_size`, `src/ui/gui_window.rs`, `src/ui/{chrome,oia,drawer,...}.rs` | host composes (TUI), client paints (GUI, later) |
+| Agents tracker, Mission Control HUD, watchdog, traffic bus, agent mail | `wm/agent_state.rs`, `wm/agents_hud*.rs`, `wm/agent_watchdog.rs`, `wm/traffic.rs`, `wm/agent_mail*.rs` | host (must keep running with no UI) |
+| API / MCP / RPC sockets | `src/api/live.rs` (UI binds `instances/<pid>.sock`, lends the live WM to `AutomationControlPlane`), `src/api/server.rs`, `http.rs`, `ws.rs`, `mcp.rs`; daemon uses the same plane via `run_headless_server_with_http` | host, stable path |
+| Artifact Studio server, editor preview | `WindowManager.artifact_studio_server`, `src/editor/preview.rs`, `studio_web.rs` | host |
+| Recording (per-pane + whole-workspace cast) | `src/vt/recording.rs`, `wm/recording_cap.rs`, `workspace_recorder` | host (needs a viewport when no client is attached) |
+| Clipboard registry; OSC 52; system clipboard; image paste | `wm/clipboard_registry.rs`, `src/clipboard.rs`, `src/clipboard_image/`, `app.rs::flush_osc52_to_host` | registry host; system clipboard IO client |
+| tmux `-CC` bridge, remote/SSH fleet | `src/tmux/*`, `wm/tmux_*.rs`, `src/remote/` | host (long-lived child processes) |
+| Config, theme, fonts, key profile (`KeyEnv`: OS, surface, kitty protocol) | `src/config`, `src/ui/theme.rs`, `src/input/keyenv.rs` | config host; `KeyEnv` and font metrics are per client |
+| Host terminal handling (raw mode, alt screen, mouse capture, kitty keyboard flags, bracketed paste, resize, SIGWINCH) | `src/main.rs`, `src/app.rs` | client |
+| Quit hand-off / reattach / stable aliases | `daemon::{quit_handoff,auto_reattach}`, `api::stable_socket` | becomes unnecessary in thin mode; kept for in-process mode |
+
+Net: roughly 95 percent of the state is already model state inside `WindowManager`, and `host_ptys` mode already runs that model without a UI. What is missing is (a) a way for a client to see the composed workspace and (b) a way to feed it WM-level input.
+
+## 2. Target architecture
+
+```
+                         +-----------------------------------------------+
+   per user, 1 process   |  bilterm host "main"  (setsid, supervised)    |
+   (survives everything  |  WindowManager (host_ptys)                    |
+   except host crash,    |  PTYs + children, VT, scrollback, sessions,   |
+   logout, reboot)       |  agents/HUD, recording, tmux/ssh links        |
+                         |  API/MCP/HTTP sockets, Artifact Studio        |
+                         |  Compositor: WM -> ratatui Buffer per viewport|
+                         +--+------------+------------+-----------+------+
+                            | attach proto v2 (unix socket 0600 / named pipe)
+              +-------------+      +-----+------+      +----------+
+              | TUI client  |      | GUI client |      | ctl/MCP  |
+              | raw mode,   |      | window,    |      | (RPC as  |
+              | blit cells, |      | fonts, GPU,|      | today)   |
+              | send events |      | send events|      +----------+
+              +-------------+      +------------+
+        (crash, SIGKILL, OOM, close terminal: host does not notice beyond a socket EOF)
+```
+
+### 2.1 Process model
+
+One host per user (name `main`, runtime dir as today), supervised with `RestartMode::OnCrash`. The host is the whole `WindowManager`: all sessions live in it, as they do in one UI today. The protocol is host-addressed, so extra named hosts (the older plan's per-session fault domains, legacy `kept-*`, `default`) keep working and can be added later without a protocol change. Rejected for v1: host per session or per workspace. It multiplies processes and breaks cross-session features (fleet, clipboard registry, agent mail, session switching) for a fault-isolation benefit the owner has not asked for.
+
+The host detaches fully from the launching terminal and session: spawned by the supervisor with `setsid`, stdio to a log file, and (Windows) `DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB`. Terminal close sends SIGHUP to the client only.
+
+OOM: the client raises its own `oom_score_adj` (an unprivileged process may only raise it) so the kernel prefers the UI over the host. The host stays at the default and is under the supervisor's memory limits (`src/daemon/limits.rs`).
+
+### 2.2 Who owns what
+
+Host-owned (survives any client): everything in the table in 1.2 marked host, plus focus, active session, layout, theme/config, selection, scroll positions, modals/drawer/HUD state. In v1 the view is shared: all clients see the same workspace, tmux `attach` style (see open question 2).
+
+Client-owned (dies with the client, is cheap to rebuild): terminal/window setup, input decoding (crossterm events or winit events), the viewport size and cell pixel size it reports, `KeyEnv` capabilities (kitty protocol, OS, surface), host-terminal clipboard read/write, host-terminal title/bell/cursor placement, image-paste capture, font rasterization and GPU surfaces (GUI), reconnect/backoff.
+
+### 2.3 Protocol: reuse attach, add a composed-screen mode
+
+Options for what the client receives:
+
+| Option | Description | Latency | Multi-client | GUI | Scrollback | Verdict |
+|---|---|---|---|---|---|---|
+| A. Composed screen (zellij-like) | Host runs the existing ratatui renderer for the client viewport, sends row-diffed cells + cursor | one local hop; compose cost on host, only when dirty | trivial (same frame to all, resize owner decides) | cell-only; images/video/pixel canvases need a side channel | host, as today | **Chosen for v1 (TUI)** |
+| B. Per-pane grids + layout model (today's attach, extended) | Client re-implements layout/chrome/modals from a rich model | lowest bandwidth | needs per-client layout state | natural fit for native GUI chrome | host | Right long-term for GUI; large because chrome/modals/drawer code in `src/ui/*` assumes a live `WindowManager` |
+| C. Raw PTY bytes to client-side VT (wezterm domain style) | Client runs its own VT | lowest latency | each client has its own scrollback; resync/ownership problems after reattach | good | duplicated, diverges | Rejected: reattach correctness is the reason the host owns VT (existing plan section 4) |
+| D. Replica `WindowManager` in client | Replicate the model | n/a | n/a | n/a | n/a | Rejected: ~70 fields, nondeterministic sync |
+| E. Per-pane PTY holder (dtach/abduco) | Tiny holder per pane, UI keeps the model | n/a | n/a | n/a | lost | Rejected as the end state: shells survive but agents HUD, API, recording, scrollback, layout stop with the UI. Does not meet "everything rocking and rolling". |
+
+Design: attach protocol **v2** (`ATTACH_PROTO_VERSION` bump; `handshake.rs` already negotiates `[min,max]` and refuses cleanly). Additions, all optional and capability-gated in `Hello.caps`:
+
+- `Hello.caps += "compose"`; `Attach{session:"@screen"}` selects composed mode. The composed workspace is delivered as one virtual pane (reserved `PaneId::SCREEN = 0`) reusing `WireGrid` run-length rows, per-client row-hash diff, `seq`/`gen`, `Ack`, lag => resync, and `OutQueue` byte caps unchanged. Cursor position/shape/visibility and title ride in the grid body.
+- `ClientMsg::Event{ ev }` carrying `Key`, `Mouse`, `Paste`, `Focus`, `Resize{cols,rows,px_w,px_h}` in a stable serde form, size-capped and rate-limited like `Input`. The host feeds them through the same entry points the in-process loop calls (`handle_wm_key_event`, mouse handlers, `Action::AttachResize`). Because the host runs the identical code, in-process and thin behavior cannot drift.
+- `ClientMsg::Env{ allowlisted vars }` (DISPLAY, WAYLAND_DISPLAY, SSH_AUTH_SOCK, TERM_PROGRAM, COLORTERM, XDG_*): the host was started in the background, so new panes spawned for this client need the client's environment. Applied to new-pane spawn only, never to existing shells; names allowlisted.
+- `ClientMsg::ClientInfo{ KeyEnv, cell px, color depth, graphics caps }`.
+- `HostMsg::Surfaces` (sideband, later): bounded binary frames for sixel/kitty placements and media canvases, keyed by placement id; first needed for TUI image parity and required for GUI.
+- Proto v1 clients (`bilterm attach`) keep working against a v2 host; the host serves each client at its negotiated version.
+
+Resize and ownership with several clients: unchanged `attach::size_owner` policy (latest active `rw` wins, 150 ms debounce, clamp 500x200, `ro` never resizes and letterboxes). Composed frames are produced for the owner's viewport; smaller clients crop, larger clients letterbox. Input: only `rw` clients may send `Event`/`Input`/`Act`; broadcast of identical state to all.
+
+Host-side render cost: compose runs on the host tick only when something changed (output, event, timer), coalesced to the existing `pacing`. Needs a PR-1 measurement of `render_workspace_with_cell_size` for a 200x60 viewport with 8 panes (budget: well under one frame at 60 Hz).
+
+### 2.4 Where Actions run
+
+Always on the host via `WindowManager::apply(Action)` (ARCH single entry point stays true; `attach_origin` already marks client-origin actions, and kick stays refused from them). Clients never interpret keybindings. This also removes the need to mirror the key profile logic in the client.
+
+### 2.5 API / MCP / RPC, Artifact Studio, HUD, recording
+
+- API/MCP/HTTP/WS sockets are bound by the host only, at stable paths (`stable_socket` already gives shells a stable alias; in thin mode the target is simply the host and never changes, so the alias machinery degenerates to a constant). `bilterm ctl` with no target must prefer the running `main` host over the `default` model-only daemon it auto-starts today (open question 6).
+- `api/live.rs` (UI binds `instances/<pid>.sock`) is retained only for in-process mode.
+- Artifact Studio loopback server and Mission Control HUD, agents watchdog, traffic bus, agent mail are WM state: they run in the host with no change and keep running with zero clients, which is strictly better than today (watchdog and HUD feed no longer stop when the UI exits). The HUD is rendered into the composed frame like any window.
+- Recording: per-pane `.cast` is pane state. Whole-workspace recording composites at the last owner viewport, or a default size if none has ever attached.
+
+### 2.6 Clipboard and image paste
+
+OSC 52 writes: host sends `ClipboardSet`; the client writes to its terminal/OS clipboard (existing message). Reads: `ClipboardReply` already exists for the reverse. Image paste: the client reads the system clipboard image (it has `DISPLAY`/Wayland/macOS pasteboard; the background host usually does not), enforces the owner-chosen limits (10/32/256 MiB), and uploads bytes in bounded chunks; the host stores privately (`clipboard_image`) and pastes the path, preserving "path paste, shell-out, no persist". Only when host and client share a desktop environment may the host shell out itself; default is client-side capture.
+
+### 2.7 Security
+
+Unix: socket `0600` in a `0700` dir (`secure_fs`), kernel peer-UID check already implemented for Linux and macOS (`src/attach/listener.rs`); no token needed. Event/Env/chunk messages are size-capped and rate-limited (existing token bucket). `ro` clients cannot send events. Same-uid is the trust boundary, as for the JSON-RPC socket. Loopback TCP (remote attach, optional) requires the bearer token file (0600) as the HTTP path does now. Env propagation is allowlisted by name. Logs never contain event payloads (passwords typed into panes).
+
+### 2.8 Windows
+
+Thin client is the real Windows answer: the host owns ConPTY for the child's whole life, so no handle hand-off (which the spike could not verify) is needed for UI crash survival. Transport: per-user named pipe `\\.\pipe\bilterm-<user>-main` with an ACL restricted to the current user (tokio `named_pipe`), peer SID check. Host spawned with `DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB` so closing the console or a parent job does not kill it. Host upgrade stays snapshot-only (shells restart) as in the parent plan; parked. The attach listener is `cfg(unix)` today and gains a named-pipe transport as a separate PR; not on the Linux/macOS critical path.
+
+## 3. Host lifecycle
+
+- Auto-start: `bilterm` (TUI or GUI) calls `ensure_host("main")`: take the daemon lock (`supervisor::acquire_lock`), else connect. The existing `ensure_started_opts(.., OnCrash, .., host_ptys=true)` plus `--attach` is the spawn path. Race-safe by the lock; the loser connects. First launch with a legacy kept host present adopts it (`--takeover`/transfer), so users upgrading in place lose nothing.
+- Quit: `:quit` and window close = detach (client exits, host untouched, no signals). `:quit --end` (`Action::QuitEnd`) and `bilterm daemon stop main` end the host and all terminals (explicit, confirmed). No hand-off is attempted in thin mode.
+- Crash recovery: supervisor restarts the host (`OnCrash`, breaker 5 per 120 s). The journal (`wm/journal.rs`) is written periodically and on structural change; a restarted host restores layout, cwd and scrollback tails with fresh shells and says so loudly on the next attach. Surviving a host crash with live shells is a non-goal (needs a PTY-holder, option E, as a possible later hardening). Clients reconnect with jittered backoff, show "host restarting" instead of exiting.
+- Version skew: client reads `HelloOk.host_version/proto`.
+  - Same proto: proceed.
+  - New client, old host (proto too old for `compose`): offer (TUI prompt / GUI dialog / `--yes`) `daemon restart --live` to a new-binary host: stage/commit/rollback hand-over, same PIDs, clients reconnect. The spike's constraints apply: reader quiesced before send, fd copies held until ACK (macOS), child exit status becomes "unknown" for adopted children. If the old host cannot transfer (pre-3.5), fall back to proto-1 pane viewer with a banner; never fall back to starting a competing in-process UI that would also spawn shells.
+  - Old client, new host: host serves the highest common version; proto-1 attach keeps working.
+  - The host must always be able to `session.transfer` to a newer binary: this is the contract that makes upgrades non-destructive, and a CI test (N-1 binary host handing to N) guards it.
+- Reaping: supervisor reaps host; host reaps panes via `child_watch`. Stale lock/socket cleanup via `liveness.rs`. Clients that vanish are expired by idle timeout (exists).
+- Logging: host stdout/stderr to `<runtime>/logs/host-main.log` (0600, size-rotated), `RUST_LOG` honored; `bilterm daemon logs main`. Client logs stay in `bilterm.log`.
+- Resource guards: scrollback governor budget is per host (all panes share it, so budgeting matters more than today); supervisor memory limits default on for the host at a generous value (open question 9).
+
+## 4. Migration plan (each PR small, green, backward compatible)
+
+The in-process UI and the quit hand-off remain the default and fully working until PR 10. Everything before that is additive and opt-in.
+
+| # | PR | Content | Tests | Effort |
+|---|---|---|---|---|
+| 1 | Host compositor | `HostView::compose(cols,rows) -> ComposedFrame` (cells, cursor, title) reusing `ui::renderer` on a headless host WM; fix any renderer reads of GUI-only/in-process-only state; measure cost | Headless: insta snapshot parity between direct render and `compose` for 6 scenarios (tiled, floating, modal, drawer, HUD, zoom); perf budget test | M (3-4 d) |
+| 2 | Protocol v2 core | Version bump, `compose` cap, `@screen` virtual pane on `WireGrid`/diff, `Event`, `ClientInfo`, `Env` messages with limits; v1 clients unchanged | Frame/msg golden tests, fuzz decode, version-negotiation matrix (v1/v2 x v1/v2), lag/resync, rate-limit | M (3 d) |
+| 3 | Host input routing | Feed `Event` into the real key/mouse/paste paths with per-client `KeyEnv`; rw/ro enforcement; resize owner | Parity harness: run one scripted event stream in-process vs over a loopback conn, assert identical frames and Actions; ro rejection; size-owner races | M (3-4 d) |
+| 4 | Host feature-parity audit and fixes | Matrix of UI-mode features vs `host_ptys` host: HTTP/WS/SSE, Artifact Studio, editor, speech/STT, media canvases, recording, tmux/ssh fleet, clipboard registry, agents HUD, config reload, drawer. Fix gaps or gate them explicitly | Per-feature headless tests against a host WM; checklist in the PR | L (5-8 d), splittable per feature |
+| 5 | Thin TUI client (opt-in `--thin` / `ui_mode = "thin"`) | `ensure_host` + connect + blit composed frames + forward events + env + reconnect; raw-mode setup/restore; `oom_score_adj` raise; client-side clipboard/OSC 52/title/bell | Real-binary PTY e2e (pattern of `tests/auto_reattach_e2e.rs`, `attach_a7.rs`): start, type, `kill -9` client, relaunch, same child PIDs and screen; terminal close; reconnect during host restart | L (5 d) |
+| 6 | Host lifecycle | `ensure_host` race-safety, log file + `daemon logs`, `:quit` = detach semantics, `:quit --end`, `daemon stop main`, version-skew prompt wiring, `ctl` prefers `main` | Concurrent-launch race test, stop/end tests, skew matrix with N-1 binary | M (3-4 d) |
+| 7 | Keeper adoption into `main` + stable socket | `main` host adopts `kept-*` on first start (transfer exists); stable alias degenerates to constant when hosted | Extend `tests/auto_reattach*.rs` | S (2 d) |
+| 8 | Journal-backed crash recovery | Periodic journal flush in host, restore on supervised restart, client "host restarted" notice | Kill host mid-session: layout/cwd/scrollback restored, shells fresh; breaker test | M (3 d) |
+| 9 | Image/clipboard sideband | `Surfaces` frames for sixel/kitty/media, client-side image paste upload | Round-trip tests, size-cap tests, e2e with kitty-graphics sample | M (4 d) |
+| 10 | Flip TUI default to thin; `--in-process` escape hatch retained two releases | Config/default change, docs, CHANGELOG | Full `scripts/verify.sh`, e2e matrix Linux + macOS | S (1-2 d) + soak |
+| 11 | GUI client spike then port | Spike: GUI paints from composed cell stream + `Surfaces` (cell-only fidelity) vs richer model (option B); decide; then implement `ClientKind::Gui` thin mode | Spike report; headless frame tests; manual GUI QA on Linux/macOS/Windows | L (spike 3 d, port 8-12 d) |
+| 12 | Live host upgrade UX | Wire skew prompt to `daemon restart --live`; N-1 to N CI test | Handover e2e, rollback fault injection | M (3 d) |
+| later | Per-client view state (own active session/focus), Windows named-pipe transport, extra named hosts | | | out of scope here |
+
+Ordering and parallelism:
+- Serial spine: 1 -> 3 -> 5 -> 10 -> 11. PR 2 must land before 3 and 5 but is parallel to 1.
+- Parallel from the start (independent subagents, disjoint files): PR 1 (`wm/`, `ui/`) with PR 2 (`attach/`); PR 4 (audit, split per feature) in parallel with both; PR 6 (`daemon/`) and PR 8 (`wm/journal.rs`) after PR 2 in parallel with 3.
+- After 5: PR 7, 9, 12 parallel.
+- Per repo rules: one `scripts/verify.sh` at a time (nvme write cliff), `CARGO_BUILD_JOBS=4`; subagents share no files across parallel PRs, `src/**/*.rs` stay under ~800-1000 lines (new modules, not growth of `wm/mod.rs`), `handle_wm_key_event` stays <= 80 lines.
+
+Total: about 6-8 engineer-weeks to a default-on TUI (PRs 1-10), plus 2-3 weeks for GUI.
+
+## 5. Options and recommendation
+
+Options (end-state): (1) keep pull-style hand-off only (today; fails on crash), (2) per-pane PTY holders (option E; shells survive, everything else stops), (3) host-per-session thin clients (best isolation, breaks cross-session features), (4) one supervised per-user host, composed-screen thin clients, GUI via sideband (chosen), (5) replicated model/client-side VT (rejected, section 2.3).
+
+**Recommendation**
+1. One supervised, setsid-detached host per user (`main`), owning PTYs, VT, scrollback, the whole `WindowManager`, API/MCP/HTTP, Studio, HUD, recording; clients never own any of it.
+2. Extend the existing attach protocol to v2 with a composed-screen mode and event forwarding; the host runs the same renderer and input code, so in-process and thin cannot drift.
+3. Ship in 12 additive PRs; TUI first (opt-in, then default), GUI after a fidelity spike; the quit hand-off stays for in-process mode and as the migration bridge.
+4. Host crash restores layout/scrollback from the journal with fresh shells; host upgrades use the existing live transfer with the N-1 test as a guard.
+5. The client raises its own `oom_score_adj` and never spawns shells when a host exists; Windows follows via named pipes without any handle hand-off.
+
+Risks: composed-screen fidelity for graphics/media (PR 9, GUI spike); renderer code that reaches into UI-process-only state (PR 1); feature gaps in the host-mode WM (PR 4, largest unknown); behavior change for users who run two bilterm windows today (question 2); one-process blast radius (a runaway pane can OOM the host: scrollback governor plus supervisor limits, per-session hosts remain possible); macOS hand-over quirks (spike 1e); "unknown" exit status for adopted children.
+
+Parked, dependencies/out of scope: per-window tolerant transfer (#211 item 2), Windows ConPTY hand-off, `:detach`, #93 multi-keeper recheck (thin mode makes the outgoing-session-kill question a host-internal model question, still to be re-verified: `switch_or_create_session` path 2 drops live panes when switching to a saved-only layout; host mode inherits that bug unless fixed first, so #93 is a precondition for PR 10).
+
+## 6. Open questions for the owner (recommended default in brackets)
+
+1. Single per-user host vs host per session? [Single host `main`; protocol allows more later.]
+2. A second `bilterm` launched while one is attached: share the same view (tmux attach) or get an independent workspace as today? [Share the view in v1 with a status hint; `-n` makes a new session; independent per-client views as a later phase.]
+3. Rollout: opt-in for one release, TUI default after soak, in-process fallback `--in-process` kept for two releases? [Yes.]
+4. GUI: composed cell stream plus sideband surfaces (cell fidelity, faster) or a richer layout/model protocol (native chrome, slower)? [Spike first, lean to cell stream plus surfaces.]
+5. Host crash: auto-restart and restore layout with fresh shells, or stay down and ask? [Auto-restart with a loud notice.]
+6. Should `bilterm ctl`/MCP with no target prefer `main` over the model-only `default` daemon? [Yes, and the model-only default stays only as fallback.]
+7. Host name and location: `main` in the existing runtime dir; log at `<runtime>/logs/host-main.log`. [Accept.]
+8. Environment propagation to new panes: allowlist (DISPLAY, WAYLAND_DISPLAY, SSH_AUTH_SOCK, TERM_PROGRAM, COLORTERM, XDG_*)? [Yes, allowlist, new panes only.]
+9. Default host memory limit via supervisor (soft/hard)? [Soft limit on, generous (e.g. 8 GiB high), hard off.]
+10. `:quit` always detaches; ending everything requires `:quit --end` / `daemon stop main` with confirmation? [Yes.]
+11. On logout/reboot the host ends (no linger magic). Document `loginctl enable-linger` only? [Document only.]
+12. Windows named-pipe transport after Linux/macOS default flip, not blocking it? [Yes.]
+13. Fix #93 (switch to saved-only session drops live panes) before PR 10? [Yes, as a precondition.]
