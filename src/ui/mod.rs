@@ -671,7 +671,7 @@ impl Widget for WorkspaceWidget<'_> {
                     None => frame_title,
                 };
                 let mut frame_palette = pane_palette.clone();
-                if non_legacy && cfg.appearance.border == design::BorderWeight::Hairline {
+                if non_legacy && !pane_palette.is_tron() && cfg.appearance.border == design::BorderWeight::Hairline {
                     let is_light = matches!(
                         design::AppearanceProfile::resolve(cfg),
                         design::AppearanceProfile::Arctic

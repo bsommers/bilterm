@@ -19,8 +19,8 @@ expression: "menu_overlay(linux_tui(), \"Window\")"
 │         ║  Toggle Stack/Tile           Ctrl+X M║│                       │║                       ║
 │         ║  Window Mode                 Ctrl+X w║│                       │║                       ║
 │         ║  Copy Coordinate                     ║│                       │║                       ║
+│         ║  Rename Window...                    ║│                       │║                       ║
 │         ╚══════════════════════════════════════◢│                       │║                       ║
-│                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
