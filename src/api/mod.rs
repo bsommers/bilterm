@@ -17,6 +17,8 @@ pub mod http;
 pub mod http_web;
 pub mod instance_registry;
 pub mod live;
+#[cfg(unix)]
+pub mod stable_socket;
 pub mod json;
 pub mod mcp;
 pub mod metered;

@@ -57,7 +57,12 @@ impl LiveRpc {
     pub fn announce() -> Option<PathBuf> {
         let runtime = crate::secure_fs::private_runtime_dir().ok()?;
         let path = super::instance_registry::instance_socket_path(&runtime, std::process::id());
-        crate::pty::set_live_socket(Some(path.clone()));
+        // Children get the stable lineage path, which survives quit/reattach (`api::stable_socket`).
+        #[cfg(unix)]
+        let announced = super::stable_socket::announce_primary(&runtime).unwrap_or_else(|| path.clone());
+        #[cfg(not(unix))]
+        let announced = path.clone();
+        crate::pty::set_live_socket(Some(announced));
         Some(path)
     }
 
@@ -72,7 +77,8 @@ impl LiveRpc {
         // A stale socket from a recycled pid is ours to replace; refuse anything else.
         if let Ok(meta) = std::fs::symlink_metadata(&path) {
             use std::os::unix::fs::FileTypeExt;
-            if !meta.file_type().is_socket() {
+            // A symlink here is a lineage alias left for a dead pid (`stable_socket`): ours to replace.
+            if !meta.file_type().is_socket() && !meta.file_type().is_symlink() {
                 return None;
             }
             let _ = std::fs::remove_file(&path);
@@ -80,7 +86,9 @@ impl LiveRpc {
         let listener = tokio::net::UnixListener::bind(&path).ok()?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).ok()?;
         let _ = guard.publish_default_link();
-        crate::pty::set_live_socket(Some(path.clone()));
+        let announced = super::stable_socket::announce_primary(&runtime).unwrap_or_else(|| path.clone());
+        super::stable_socket::publish(&path);
+        crate::pty::set_live_socket(Some(announced));
         let (tx, rx) = mpsc::channel::<RpcRequest>(64);
         let acceptor = super::server::spawn_unix_acceptor(listener, tx, meter);
         let plane = AutomationControlPlane::new(

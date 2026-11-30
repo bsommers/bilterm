@@ -193,6 +193,21 @@ impl WindowManager {
         }
     }
 
+    fn session_name_taken(&self, name: &str) -> bool {
+        self.config.history_session == name || self.window_manage.background_sessions.contains_key(name)
+    }
+
+    /// `name` when free, else the first free `name-2`, `name-3`, ... (deterministic).
+    fn free_session_name(&self, name: &str) -> Result<String, String> {
+        if !self.session_name_taken(name) {
+            return Ok(name.to_string());
+        }
+        (2..10_000)
+            .map(|i| format!("{name}-{i}"))
+            .find(|c| !self.session_name_taken(c) && super::window_manage::validate_session_path(c).is_ok())
+            .ok_or_else(|| format!("no free name for session '{name}'"))
+    }
+
     /// Cheap checks the receiver runs before it replies `Ready` (nothing is adopted yet).
     pub fn validate_offer(&self, offer: &Offer, nfds: usize, takeover: bool) -> Result<(), String> {
         if !self.host_ptys && !self.transfer_receiver {
@@ -213,7 +228,8 @@ impl WindowManager {
             if !seen.insert(s.name.clone()) {
                 return Err(format!("duplicate session '{}' in offer", s.name));
             }
-            if !takeover && (self.config.history_session == s.name || self.window_manage.background_sessions.contains_key(&s.name)) {
+            // A UI adopting several keepers renames colliding sessions instead (`install_transfer`).
+            if !takeover && !self.transfer_receiver && self.session_name_taken(&s.name) {
                 return Err(format!("session '{}' already exists on the receiver", s.name));
             }
             let mut ids = std::collections::BTreeSet::new();
@@ -267,8 +283,15 @@ impl WindowManager {
                 parked_seq: super::window_manage::next_park_seq(),
                 window_order: s.window_order.clone(),
             };
-            self.window_manage.background_sessions.insert(s.name.clone(), state);
-            names.push(s.name.clone());
+            let name = match if takeover { Ok(s.name.clone()) } else { self.free_session_name(&s.name) } {
+                Ok(n) => n,
+                Err(e) => {
+                    self.uninstall_transfer(&names);
+                    return Err(e);
+                }
+            };
+            self.window_manage.background_sessions.insert(name.clone(), state);
+            names.push(name);
         }
         if takeover {
             let pick = offer.sessions.iter().find(|s| s.active).unwrap_or(&offer.sessions[0]).name.clone();
