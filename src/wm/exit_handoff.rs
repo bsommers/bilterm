@@ -10,6 +10,21 @@ impl WindowManager {
         self.keep_sessions_on_exit = on;
     }
 
+    /// `:quit --end`: this quit ends every terminal instead of keeping them in a background host.
+    pub fn end_sessions_on_exit(&mut self) {
+        self.keep_sessions_on_exit = false;
+    }
+
+    /// Whether quitting now would hand the live terminals to a background host.
+    pub fn keeps_sessions_on_exit(&self) -> bool {
+        self.keep_sessions_on_exit
+    }
+
+    /// Lets this interactive workspace receive a live session transfer (auto-reattach).
+    pub fn set_transfer_receiver(&mut self, on: bool) {
+        self.transfer_receiver = on;
+    }
+
     #[cfg(unix)]
     /// Live sessions whose windows all own a transferable local PTY (a session with an exited or
     /// remote window cannot be moved whole and keeps the old close behaviour).

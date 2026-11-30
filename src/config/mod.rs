@@ -111,6 +111,8 @@ pub struct BiltermConfig {
     pub session_order: Vec<String>,
     /// Automatically relaunches each pane's saved running software/command when restoring or switching sessions (`false` by default: restore only recreates shell + cwd).
     pub session_restore_processes: bool,
+    /// On startup, pull the live terminals of a background `kept-*` host (left by quitting) back into the UI instead of opening a fresh workspace (`true` by default; `bilterm --fresh` skips it once).
+    pub auto_reattach: bool,
     /// Automatically saves pane/window layout changes to the active layout profile (`true` by default).
     pub layout_autosave: bool,
     /// Default layout profile loaded on startup and targeted by default saves (`"default"` by default).
@@ -254,6 +256,7 @@ impl Default for BiltermConfig {
             session_dir: None,
             session_order: Vec::new(),
             session_restore_processes: false,
+            auto_reattach: true,
             layout_autosave: true,
             default_layout_profile: DEFAULT_HISTORY_SESSION.to_string(),
             active_layout_profile: DEFAULT_HISTORY_SESSION.to_string(),

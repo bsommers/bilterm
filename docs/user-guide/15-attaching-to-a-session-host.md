@@ -109,6 +109,15 @@ list); the host logs every kick at `warn` level (`attach.kick`).
 - Not carried over: a partially received escape sequence, alt-screen contents (apps are nudged to repaint with a one-column resize), scroll regions/tab stops/charsets, per-window chrome overrides, attach clients (they must reconnect; there is a short moment without a public socket), the supervisor restart policy of the new process (it runs unsupervised). A child's exit status is unknown to a host that did not spawn it (the pane still shows it exited). Windows is not supported (ConPTY handles cannot be passed).
 - Residual risk: if the receiver adopted but its confirmation is lost after `Commit`, the sender (which then reclaims) and the receiver can briefly both read the PTY.
 
+## Quit keeps terminals running; starting reattaches (unix)
+
+Quitting the UI (`Ctrl+Q`, `:quit`, window close) never ends a terminal: every live session is handed to a background `kept-<pid>` host (same shells, same PIDs, nothing signalled). The next plain `bilterm` (terminal or GUI) finds that host in the daemon registry (dead entries are pruned; only a private same-uid control socket is trusted), asks it to transfer every session back, and shows the same sessions and windows with the same shells and screen content. The consumed keeper then exits, so after any quit/start cycle there is at most one keeper.
+
+- `bilterm --fresh`: start a new workspace this once and leave the keeper running (`bilterm attach kept-<pid>` still reaches it). `auto_reattach = false` in `config.toml` (or `:set auto_reattach false`) turns reattach off permanently. `-n`, `-B` and `-a` starts never reattach.
+- `:quit --end` (RPC `wm.command {":quit --end"}`, MCP `bilterm_colon_command`): quit AND end every terminal; nothing is kept. `bilterm daemon stop kept-<pid>` ends a keeper you do not want; `bilterm daemon list` shows them.
+- Several keepers (only possible after `--fresh` or an opt-out): the newest is reattached, the others are named in the status line and stay running.
+- Not kept, as before: sessions that contain an exited or remote window close on quit (tracked in #211); Windows has no handoff. Shells keep the `BILTERM_SOCKET` of the UI that started them, so `bilterm ctl` from inside an old shell needs `--daemon-name` or a new shell.
+
 ## Known gaps
 
 - No Windows client or host attach (named pipes deferred).

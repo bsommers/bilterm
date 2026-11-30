@@ -92,7 +92,7 @@ pub const HOOK_MANIFEST: &[(&str, &str, &str, HookStatus)] = &[
     ("src/vt/worker.rs", "let _ = writer.write_all(&resp);", ".tx(", Done),
     ("src/pane/mod.rs", "pub fn process_pty_output(&mut self, bytes: &[u8]) {", "observe", Done),
     ("src/pane/mod.rs", "pub fn ingest_pty_events(&mut self, events: Vec<PtyEvent>) -> bool {", "observe", Done),
-    ("src/pane/mod.rs", "pub fn write_to_pty(&mut self, bytes: &[u8]) -> Result<()> {", "count_pty_less_tx", Done),
+    ("src/pane/scroll.rs", "pub fn write_to_pty(&mut self, bytes: &[u8]) -> crate::error::Result<()> {", "count_pty_less_tx", Done),
     ("src/pane/mod.rs", "fn drain_osc52_decoded(&mut self) {", "count_event", Done),
     ("src/pane/mod.rs", "pub fn record_clipboard_event(", "count_event", Done),
     ("src/pane/mod.rs", "pub fn record_media_passthrough(&mut self, mime: impl Into<String>, bytes_len: usize) {", "count_event", Done),

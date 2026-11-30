@@ -233,6 +233,7 @@ fn assert_action_reachable(action: &Action) {
         Action::Browser(_) => Some(":browser"),
         Action::Video(_) => Some(":video"),
         Action::Quit => Some(":quit"),
+        Action::QuitEnd => Some(":quit --end"),
     };
 
     let in_colon = colon_expr
@@ -628,6 +629,7 @@ fn every_action_is_reachable_from_keymap_colon_or_rpc() {
         }),
         Action::Video(VideoOp::Close { pane_id: None }),
         Action::Quit,
+        Action::QuitEnd,
     ];
 
     for action in &samples {

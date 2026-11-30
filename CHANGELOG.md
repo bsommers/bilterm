@@ -5,6 +5,13 @@ All notable changes to **Bilterm** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Auto-reattach: starting `bilterm` (terminal UI and native GUI) now pulls the live terminals of a background `kept-<pid>` host (left by quitting) back into the new UI instead of opening a fresh workspace. Same sessions, window ids, shells and PIDs; nothing is signalled and no byte is lost (PTY master fds move over `SCM_RIGHTS`, as for `daemon transfer`). The newest keeper is adopted and retires, so at most one keeper exists after any quit/start cycle; any other live keepers are named in the status line (`bilterm attach <name>`). Registry entries of dead hosts are ignored and pruned, and a control socket that is not a private same-uid socket is never trusted. Unix only (issue #211).
+- Opt-outs: `bilterm --fresh` (once) and `auto_reattach = false` (config). `-n`/`-B`/`-a` starts never reattach.
+- `:quit --end` (`Action::QuitEnd`, also through RPC `wm.command` and MCP): quit the UI AND end every terminal. Plain quit still keeps everything running.
+
 ## [3.5.2] - 2026-11-29
 
 ### Added

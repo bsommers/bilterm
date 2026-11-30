@@ -230,6 +230,9 @@ pub struct WindowManager {
     /// Set by the interactive UI entry points: when this workspace is dropped, live PTYs are handed to a background host instead of being hung up (`src/wm/exit_handoff.rs`).
     #[cfg_attr(not(unix), allow(dead_code))]
     keep_sessions_on_exit: bool,
+    /// The interactive UI is willing to receive a live session transfer (auto-reattach to a kept host, `daemon::auto_reattach`).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    transfer_receiver: bool,
     /// Attach client registry when the host runs an attach listener (`attach::host`); default none.
     attach_registry: Option<crate::attach::registry::SharedRegistry>,
     pub(crate) default_size: (u16, u16),
@@ -418,6 +421,7 @@ impl WindowManager {
             host_name: None,
             retire_at: None,
             keep_sessions_on_exit: false,
+            transfer_receiver: false,
             attach_registry: None,
             default_size: (screen_rows, cols),
             scrollback: if headless_mode {

@@ -195,7 +195,7 @@ impl WindowManager {
 
     /// Cheap checks the receiver runs before it replies `Ready` (nothing is adopted yet).
     pub fn validate_offer(&self, offer: &Offer, nfds: usize, takeover: bool) -> Result<(), String> {
-        if !self.host_ptys {
+        if !self.host_ptys && !self.transfer_receiver {
             return Err("receiver is not a session host (--host-ptys)".into());
         }
         if offer.version != XFER_VERSION {

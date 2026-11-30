@@ -361,6 +361,8 @@ pub enum Action {
     },
     /// `:keys [list|check|explain <chord>|profile [name]]`: key profile inspection (`KEY-02`, Phase 63).
     Keys(KeysOp),
+    /// `:quit --end`: quit the UI AND end every terminal; bypasses Exit Guard like `:quit!` (plain `:quit` keeps them running in a background host; `docs/user-guide/15-attaching-to-a-session-host.md`).
+    QuitEnd,
     Quit,
 }
 

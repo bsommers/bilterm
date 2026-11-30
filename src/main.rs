@@ -107,6 +107,7 @@ async fn real_main() -> color_eyre::Result<()> {
              Options:\n  \
                -n, --new-session [SESSION]      Start a fresh named (or auto-named) 1-pane session\n  \
                -B, --blank, --blank-session     Start a clean blank 1-pane session (no layout/history restore)\n  \
+                   --fresh                      Do not reattach to terminals kept running by the last quit; open a new workspace (config: auto_reattach = false)\n  \
                -a, --attach [SESSION]           Re-attach & restore saved/detached multi-pane window layout\n  \
                -G, --gui                        Launch standalone native desktop GUI window (no terminal required; the default when started from an app launcher or Win+R)\n  \
                    --tui                        Force the terminal UI (also BILTERM_GUI=0) even when started from a desktop launcher\n  \
@@ -560,7 +561,7 @@ async fn real_main() -> color_eyre::Result<()> {
     if let Some(shell) = switch_value(&args, &["-C", "--completions"]) {
         match shell {
             "bash" => println!(
-                "complete -W \"ctl daemon agent pane workspace coords find say agents-md --install ls plot --name --daemon-name -G --gui --tui -m --mcp -d --headless --daemon -l --listen --http --web-dir --cors-origin -r --allow-remote -t --token-file -S --snapshot-dir -p --playbook -h --help -v -V --version -g --gui-dump -C --completions -M --man --desktop-file -s --session -c --config\" bilterm"
+                "complete -W \"--fresh ctl daemon agent pane workspace coords find say agents-md --install ls plot --name --daemon-name -G --gui --tui -m --mcp -d --headless --daemon -l --listen --http --web-dir --cors-origin -r --allow-remote -t --token-file -S --snapshot-dir -p --playbook -h --help -v -V --version -g --gui-dump -C --completions -M --man --desktop-file -s --session -c --config\" bilterm"
             ),
             "zsh" => println!(
                 "#compdef bilterm\n_arguments '1:command:(ctl daemon agent pane workspace coords find say agents-md ls plot)' '--install[With agents-md: add the guide block to a file]:file:_files' '(-G --gui)'{{-G,--gui}}'[Launch standalone native GUI window]' '(-m --mcp)'{{-m,--mcp}}'[Run MCP server]' '(-d --headless --daemon)'{{-d,--headless,--daemon}}'[Headless daemon]' '(-l --listen)'{{-l,--listen}}'[Listen address]:addr:' '--name[Daemon name (with --headless)]:name:' '--daemon-name[Target named daemon (ctl/agent/pane/workspace/coords/daemon)]:name:' '--web-dir[Serve SPA from dir (with --http)]:dir:_files -/' '--cors-origin[Allowed CORS origin (with --http)]:origin:' '(-r --allow-remote)'{{-r,--allow-remote}}'[Allow remote TCP]' '(-t --token-file)'{{-t,--token-file}}'[Bearer token file]:file:_files' '(-S --snapshot-dir)'{{-S,--snapshot-dir}}'[Snapshot directory]:dir:_files -/' '(-p --playbook)'{{-p,--playbook}}'[Run TOML playbook]:file:_files' '(-h --help)'{{-h,--help}}'[Print help]' '(-v -V --version)'{{-v,-V,--version}}'[Print version]' '(-g --gui-dump)'{{-g,--gui-dump}}'[Dump GPU PPM]:file:_files' '(-C --completions)'{{-C,--completions}}'[Shell completions]:shell:(bash zsh fish)' '(-M --man)'{{-M,--man}}'[Print manpage]' '--desktop-file[Print .desktop launcher entry]' '(-s --session)'{{-s,--session}}'[History session name]:name:' '(-c --config)'{{-c,--config}}'[Config TOML file]:file:_files'"
@@ -757,7 +758,22 @@ async fn real_main() -> color_eyre::Result<()> {
     }
     let session_to_restore = cfg.history_session.clone();
     app.wm.apply_config(cfg);
-    if blank_session_flag || new_session_flag {
+    // Auto-reattach: terminals kept running by the last quit come back instead of a fresh workspace.
+    let explicit_fresh = has_switch(&args, &["--fresh"]) || blank_session_flag || new_session_flag || attach_subcmd || attach_flag;
+    let reattach = if explicit_fresh || !app.wm.config().auto_reattach {
+        bilterm::daemon::auto_reattach::StartupReattach { reattached: false, message: None }
+    } else {
+        bilterm::daemon::auto_reattach::reattach_at_startup(&mut app.wm)
+    };
+    let (reattached, reattach_msg) = (reattach.reattached, reattach.message);
+    if let Some(msg) = reattach_msg {
+        app.wm.active_pane_mut().set_status_message(Some(msg));
+    }
+    if reattached {
+        // The kept host's terminals are already live: nothing to restore. Armed at once so that if
+        // the UI then fails to start, they are handed to a new keeper instead of being hung up.
+        app.wm.keep_sessions_on_exit(true);
+    } else if blank_session_flag || new_session_flag {
         if let Ok(sess) = app
             .wm
             .init_cli_new_session(cli_new_session_name.as_deref(), blank_session_flag)
@@ -811,8 +827,9 @@ async fn real_main() -> color_eyre::Result<()> {
     }
 
     // Quitting stops only the UI: live terminals move to a background host (`daemon::quit_handoff`).
-    app.wm.keep_sessions_on_exit(true);
+    // Armed only once a UI is really up, so a start that fails (no terminal) never leaves a keeper behind.
     if gui_mode {
+        app.wm.keep_sessions_on_exit(true);
         match bilterm::ui::gui_window::run_native_gui_window(app) {
             Err(bilterm::error::BiltermError::GuiUnavailable(why)) => {
                 // No visible stderr from a launcher click: continue as the terminal UI in a native terminal.
@@ -830,6 +847,7 @@ async fn real_main() -> color_eyre::Result<()> {
     let host_guard = TerminalRestoreGuard::enter_host_tui_with(app.wm.config().keys.kitty_protocol)?;
     let backend = CrosstermBackend::new(bilterm::app::CountingStdout::new(&app.wm.traffic_meter()));
     let mut terminal = Terminal::new(backend)?;
+    app.wm.keep_sessions_on_exit(true);
 
     let run_res = app.run(&mut terminal).await;
     host_guard.restore();

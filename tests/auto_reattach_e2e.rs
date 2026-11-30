@@ -1,0 +1,223 @@
+//! End to end with the REAL `bilterm` binary on a pseudo-terminal: quit keeps the shells in a
+//! background host, the next start brings back the very same shell (pid unchanged), `--fresh` /
+//! `auto_reattach = false` opt out, and `:quit --end` ends the terminals instead of keeping them.
+#![cfg(unix)]
+
+mod common;
+
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use bilterm::api::JsonValue;
+use bilterm::daemon::auto_reattach::discover_kept_hosts;
+use portable_pty::{native_pty_system, Child, CommandBuilder, PtySize};
+
+const EXE: &str = env!("CARGO_BIN_EXE_bilterm");
+
+struct Env {
+    rt: PathBuf,
+    home: PathBuf,
+}
+
+impl Env {
+    fn new(tag: &str) -> Self {
+        let root = common::short_root().join(format!("bt-e2e-{tag}-{}", bilterm::secure_fs::unique_suffix()));
+        bilterm::secure_fs::create_private_dir_all(&root).unwrap();
+        let rt = root.join("rt");
+        let home = root.join("home");
+        bilterm::secure_fs::create_private_dir_all(&rt).unwrap();
+        bilterm::secure_fs::create_private_dir_all(&home).unwrap();
+        Self { rt, home }
+    }
+}
+
+struct Ui {
+    child: Box<dyn Child + Send + Sync>,
+    writer: Box<dyn Write + Send>,
+    _master: Box<dyn portable_pty::MasterPty + Send>,
+}
+
+fn start_ui(env: &Env, extra: &[&str]) -> Ui {
+    let pair = native_pty_system().openpty(PtySize { rows: 30, cols: 100, pixel_width: 0, pixel_height: 0 }).unwrap();
+    let mut cmd = CommandBuilder::new(EXE);
+    cmd.arg("--tui");
+    for a in extra {
+        cmd.arg(a);
+    }
+    cmd.env("BILTERM_RUNTIME_DIR", &env.rt);
+    for k in ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"] {
+        cmd.env(k, &env.home);
+    }
+    cmd.env("SHELL", "/bin/sh");
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("BILTERM_GUI", "0");
+    let child = pair.slave.spawn_command(cmd).unwrap();
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader().unwrap();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 8192];
+        while reader.read(&mut buf).is_ok_and(|n| n > 0) {}
+    });
+    let writer = pair.master.take_writer().unwrap();
+    Ui { child, writer, _master: pair.master }
+}
+
+impl Ui {
+    fn send(&mut self, bytes: &[u8]) {
+        self.writer.write_all(bytes).unwrap();
+        self.writer.flush().unwrap();
+    }
+
+    fn wait_exit(&mut self) {
+        let end = Instant::now() + Duration::from_secs(60);
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < end, "the UI did not exit");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn pid(&self) -> u32 {
+        self.child.process_id().unwrap()
+    }
+}
+
+fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while !f() {
+        assert!(Instant::now() < end, "timeout waiting for {what}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn alive(pid: u32) -> bool {
+    unsafe { libc::kill(pid as i32, 0) == 0 }
+}
+
+fn kept_names(env: &Env) -> Vec<String> {
+    let mut v: Vec<String> = discover_kept_hosts(&env.rt).into_iter().map(|h| h.name).collect();
+    v.sort();
+    v
+}
+
+/// Child pid of the keeper's active window (`daemon.host_state`).
+fn kept_shell(env: &Env, name: &str) -> Option<u32> {
+    let o = Command::new(EXE).args(["ctl", "--daemon-name", name, "daemon.host_state", "{}"]).env("BILTERM_RUNTIME_DIR", &env.rt).output().ok()?;
+    let v = JsonValue::parse(String::from_utf8_lossy(&o.stdout).trim())?;
+    let r = v.get("result").cloned().unwrap_or(v);
+    let JsonValue::Array(panes) = r.get("state")?.get("panes")?.clone() else { return None };
+    panes.first()?.get("child_pid")?.as_i64().map(|n| n as u32)
+}
+
+fn only_new_keeper(env: &Env, old: &[String]) -> String {
+    let mut name = String::new();
+    wait_for("a new keeper", || {
+        let now: Vec<String> = kept_names(env).into_iter().filter(|n| !old.contains(n)).collect();
+        if let [n] = now.as_slice() {
+            name = n.clone();
+        }
+        !name.is_empty()
+    });
+    name
+}
+
+fn first_start_then_quit(env: &Env) -> (String, u32) {
+    let before = kept_names(env);
+    let mut ui = start_ui(env, &[]);
+    std::thread::sleep(Duration::from_secs(3));
+    ui.send(b":quit!\r");
+    ui.wait_exit();
+    let k = only_new_keeper(env, &before);
+    let mut shell = None;
+    wait_for("keeper shell pid", || {
+        shell = kept_shell(env, &k);
+        shell.is_some()
+    });
+    (k, shell.unwrap())
+}
+
+fn cleanup(env: &Env, shells: &[u32]) {
+    for k in kept_names(env) {
+        let _ = Command::new(EXE).args(["daemon", "stop", &k, "--force"]).env("BILTERM_RUNTIME_DIR", &env.rt).output();
+    }
+    for s in shells {
+        unsafe { libc::kill(*s as i32, libc::SIGKILL) };
+    }
+    let _ = std::fs::remove_dir_all(env.rt.parent().unwrap());
+}
+
+#[test]
+fn quit_then_start_returns_to_the_same_shell_and_keeps_a_single_keeper() {
+    let env = Env::new("cycle");
+    let (k1, shell) = first_start_then_quit(&env);
+    assert!(alive(shell));
+
+    // Second start: reattaches (the consumed keeper retires), shell pid unchanged.
+    let mut ui = start_ui(&env, &[]);
+    wait_for("the old keeper to hand over and retire", || !kept_names(&env).contains(&k1));
+    assert!(alive(shell), "the shell was never signalled");
+    std::thread::sleep(Duration::from_secs(1));
+    ui.send(b":quit!\r");
+    ui.wait_exit();
+
+    // Quitting again produces exactly one keeper again, holding the very same shell.
+    let k2 = only_new_keeper(&env, &[]);
+    assert_ne!(k1, k2);
+    assert_eq!(kept_names(&env), vec![k2.clone()], "no accumulation");
+    wait_for("same shell in the new keeper", || kept_shell(&env, &k2) == Some(shell));
+    assert!(alive(shell));
+    cleanup(&env, &[shell]);
+}
+
+#[test]
+fn fresh_and_config_opt_out_and_quit_end_terminates() {
+    let env = Env::new("opt");
+    let (k1, s1) = first_start_then_quit(&env);
+
+    // --fresh: the keeper is left alone and a second keeper appears on quit.
+    let mut ui = start_ui(&env, &["--fresh"]);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(kept_names(&env), vec![k1.clone()], "--fresh must not consume the keeper");
+    ui.send(b":quit!\r");
+    ui.wait_exit();
+    let k2 = only_new_keeper(&env, std::slice::from_ref(&k1));
+    let mut s2 = None;
+    wait_for("second keeper shell", || {
+        s2 = kept_shell(&env, &k2);
+        s2.is_some()
+    });
+    let s2 = s2.unwrap();
+    assert_ne!(s1, s2);
+
+    // auto_reattach = false behaves the same, and `:quit --end` ends the UI's own terminals.
+    let cfg_dir = env.home.join("bilterm");
+    bilterm::secure_fs::create_private_dir_all(&cfg_dir).unwrap();
+    std::fs::write(cfg_dir.join("config.toml"), "auto_reattach = false\n").unwrap();
+    let mut ui = start_ui(&env, &[]);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(kept_names(&env), vec![k1.clone(), k2.clone()], "config opt-out must not consume a keeper");
+    let children: Vec<u32> = std::fs::read_to_string(format!("/proc/{p}/task/{p}/children", p = ui.pid()))
+        .map(|s| s.split_whitespace().filter_map(|t| t.parse().ok()).collect())
+        .unwrap_or_default();
+    ui.send(b":quit --end\r");
+    ui.wait_exit();
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(kept_names(&env), vec![k1.clone(), k2.clone()], "`:quit --end` must not start a keeper");
+    for c in &children {
+        wait_for("the ended terminal's shell to exit", || !alive(*c));
+    }
+    std::fs::remove_file(cfg_dir.join("config.toml")).unwrap();
+
+    // Attached to a keeper, `:quit --end` ends that keeper's terminals too.
+    let mut ui = start_ui(&env, &[]);
+    wait_for("newest keeper consumed", || !kept_names(&env).contains(&k2));
+    std::thread::sleep(Duration::from_secs(1));
+    ui.send(b":quit --end\r");
+    ui.wait_exit();
+    wait_for("the adopted shell to end", || !alive(s2));
+    assert_eq!(kept_names(&env), vec![k1.clone()], "only the untouched keeper remains");
+    assert!(alive(s1));
+    cleanup(&env, &[s1, s2]);
+}
+

@@ -224,6 +224,7 @@ show_dos_fkey_bar = true
 layout_profile = "default"
 layout_autosave = true
 session_restore_processes = false # opt-in: auto-relaunch per-pane running commands on session restore
+auto_reattach = true             # start: pull terminals kept running by the last quit back in (false = always a fresh workspace; `bilterm --fresh` skips once)
 session_on_empty = "end"         # last window exits: "end" the session (default) or "keep" it open and empty
 history_enabled = true
 history_max_files = 25          # retained session directories
