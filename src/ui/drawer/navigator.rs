@@ -11,7 +11,10 @@ use ratatui::style::{Color, Modifier, Style};
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use super::highlight::{RowMark, mark_style, selection_is_bar};
+use super::highlight::{
+    RowMark, active_session_style, active_window_style, mark_style, paint_session_rail,
+    row_session_names, selection_is_bar, session_accent_color,
+};
 use super::{fill_rect, write_clipped_line};
 use crate::config::BiltermConfig;
 use crate::ui::chrome::{render_borland_frame_styled, render_drop_shadow_styled};
@@ -798,14 +801,25 @@ pub fn render_navigator_drawer(
     let tokens = DesignTokens::from_palette(palette);
     let tick = drawer.spinner_tick();
     let footer_h = navigator_layout_metrics(inner.height, dcfg.row_lines).1;
+    let row_sessions = row_session_names(&rows);
+    let active_session = wm.config().history_session.as_str();
 
     for &PlacedRow { row_index: row_idx, y, height } in &placed {
         let row = &rows[row_idx];
         if y >= list_bottom {
             break;
         }
-        let mut style = if row.is_focused_pane {
-            base_style.fg(palette.title_fg).add_modifier(Modifier::BOLD)
+        let is_active_session =
+            matches!(&row.kind, DrawerRowKind::SessionHeader(name) if name == active_session);
+        let is_active_window = row.is_focused_pane;
+        let mut style = if is_active_window {
+            let s = active_window_style(base_style, palette);
+            fill_rect(buf, Rect::new(inner.x, y, inner.width, height), s);
+            s
+        } else if is_active_session {
+            let s = active_session_style(base_style, palette);
+            fill_rect(buf, Rect::new(inner.x, y, inner.width, height), s);
+            s
         } else {
             base_style
         };
@@ -819,7 +833,11 @@ pub fn render_navigator_drawer(
             style = mark_style(style, palette, is_modern, mark);
             fill_rect(buf, Rect::new(inner.x, y, inner.width, height), style);
         }
-        let marker = if row.is_focused_pane { hg.current } else { " " };
+        let marker = if is_active_window || is_active_session {
+            hg.current
+        } else {
+            " "
+        };
         let (left, rollup) = row_parts(wm, row, &hg);
         let plus = plus_cells.iter().find(|c| c.row_index == row_idx);
         let width = usize::from(inner.width);
@@ -897,6 +915,13 @@ pub fn render_navigator_drawer(
             let text = fit_width(detail, usize::from(inner.width).saturating_sub(indent + 1), hg.ellipsis);
             let line = format!("{}{text}", " ".repeat(indent));
             write_clipped_line(buf, inner.x, y + 1, inner.width, &line, style.remove_modifier(Modifier::BOLD));
+        }
+        if dcfg.color_by_session
+            && let Some(sess_name) = row_sessions.get(row_idx).copied().flatten()
+        {
+            let scol = session_accent_color(sess_name, &dcfg.session_colors);
+            paint_session_rail(buf, drawer_rect.x, y, height, scol, false);
+            paint_session_rail(buf, inner.x, y, height, scol, false);
         }
         if !row.is_focused_pane && wm.drawer_row_needs_attention(row) {
             crate::ui::attention_ui::paint_drawer_row_left_attention(

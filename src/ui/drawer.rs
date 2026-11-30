@@ -8,7 +8,10 @@ pub mod highlight;
 pub mod navigator;
 
 use crate::config::BiltermConfig;
-use highlight::{RowMark, mark_style, selection_is_bar};
+use highlight::{
+    RowMark, active_session_style, active_window_style, mark_style, paint_session_rail,
+    row_session_names, selection_is_bar, session_accent_color,
+};
 use crate::ui::chrome::{render_borland_frame_styled, render_drop_shadow_styled};
 use crate::ui::glyphs::GlyphSet;
 use crate::ui::occlusion::occlude_rect;
@@ -389,6 +392,8 @@ pub fn render_workspace_drawer(
             .bg
             .unwrap_or(palette.window_frame_bg);
 
+        let row_sessions = row_session_names(&rows);
+        let active_session = wm.config().history_session.as_str();
         for (vis_idx, (row_idx, row)) in rows
             .iter()
             .enumerate()
@@ -402,6 +407,9 @@ pub fn render_workspace_drawer(
             }
             let is_sel = row_idx == selected;
             let is_hov = !is_sel && hover == Some(row_idx);
+            let is_active_session =
+                matches!(&row.kind, DrawerRowKind::SessionHeader(name) if name == active_session);
+            let is_active_window = row.is_focused_pane;
             let inline_override = match (&row.kind, wm.window_manage().inline_rename.as_ref()) {
                 (DrawerRowKind::Pane(pid), Some(ir)) if ir.pane_id == *pid => {
                     Some(format!("[ {}█ ]", ir.current_input))
@@ -422,6 +430,10 @@ pub fn render_workspace_drawer(
                     sel_card_bg
                 } else if is_hov {
                     hover_card_bg
+                } else if is_active_window {
+                    active_window_style(base_style, palette).bg.unwrap_or(palette.window_frame_bg)
+                } else if is_active_session {
+                    active_session_style(base_style, palette).bg.unwrap_or(palette.window_frame_bg)
                 } else {
                     palette.window_frame_bg
                 };
@@ -451,7 +463,12 @@ pub fn render_workspace_drawer(
                     write_clipped_line(buf, inner.x, y + 1, row_text_w, &h_clip(&line2, drawer.h_scroll), st2);
                 }
             } else {
-                let mut row_style = match row.kind {
+                let mut row_style = match &row.kind {
+                    DrawerRowKind::SessionHeader(name) if name == active_session => {
+                        let s = active_session_style(base_style, palette);
+                        fill_rect(buf, Rect::new(inner.x, y, row_text_w, 1), s);
+                        s
+                    }
                     DrawerRowKind::SessionHeader(_) => Style::default()
                         .fg(palette.title_fg)
                         .bg(palette.window_frame_bg)
@@ -459,10 +476,11 @@ pub fn render_workspace_drawer(
                     DrawerRowKind::LayoutGroup(_) => Style::default()
                         .fg(palette.active_border_fg)
                         .bg(palette.window_frame_bg),
-                    _ if row.is_focused_pane => Style::default()
-                        .fg(palette.title_fg)
-                        .bg(palette.window_frame_bg)
-                        .add_modifier(Modifier::BOLD),
+                    _ if is_active_window => {
+                        let s = active_window_style(base_style, palette);
+                        fill_rect(buf, Rect::new(inner.x, y, row_text_w, 1), s);
+                        s
+                    }
                     _ => base_style,
                 };
                 let mark = RowMark::with_drop(row_idx, selected, hover, drawer.drop_target_row());
@@ -483,6 +501,12 @@ pub fn render_workspace_drawer(
                     base_line
                 };
                 write_clipped_line(buf, inner.x, y, row_text_w, &h_clip(&line, drawer.h_scroll), row_style);
+            }
+            if dcfg.color_by_session
+                && let Some(sess_name) = row_sessions.get(row_idx).copied().flatten()
+            {
+                let scol = session_accent_color(sess_name, &dcfg.session_colors);
+                paint_session_rail(buf, inner.x, y, row_step as u16, scol, false);
             }
             if !row.is_focused_pane && wm.drawer_row_needs_attention(row) {
                 crate::ui::attention_ui::paint_drawer_row_left_attention(

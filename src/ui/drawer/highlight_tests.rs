@@ -155,3 +155,27 @@ fn row_mark_selection_beats_hover() {
     assert_eq!(RowMark::of(0, 2, Some(1)), RowMark::Plain);
     assert_eq!(RowMark::of(0, 2, None), RowMark::Plain);
 }
+
+#[test]
+fn session_colors_and_accessible_active_styles_are_distinct() {
+    let mut custom = std::collections::BTreeMap::new();
+    custom.insert("alpha".to_string(), "#112233".to_string());
+    custom.insert("beta".to_string(), "teal".to_string());
+    assert_eq!(session_accent_color("alpha", &custom), ratatui::style::Color::Rgb(0x11, 0x22, 0x33));
+    assert_eq!(session_accent_color("beta", &custom), SESSION_PALETTE[1]);
+    // Deterministic fallback for unconfigured sessions
+    let c1 = session_accent_color("default", &custom);
+    let c2 = session_accent_color("default", &custom);
+    assert_eq!(c1, c2);
+    assert!(SESSION_PALETTE.contains(&c1));
+
+    // Active session & active window styles use BOLD + luminance lift (bg != frame_bg)
+    let pal = modern_obsidian_palette(false);
+    let base = Style::default().bg(pal.window_frame_bg);
+    let act_sess = active_session_style(base, &pal);
+    let act_win = active_window_style(base, &pal);
+    assert!(act_sess.add_modifier.contains(Modifier::BOLD));
+    assert!(act_win.add_modifier.contains(Modifier::BOLD));
+    assert_ne!(act_sess.bg, Some(pal.window_frame_bg));
+    assert_ne!(act_win.bg, Some(pal.window_frame_bg));
+}
