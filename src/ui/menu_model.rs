@@ -46,8 +46,8 @@ pub const MENUBAR_CATEGORIES: &[MenuCategory] = &[
             mi("Restore Session", ":session restore", 'R'),
             mi("Session Processes & CWD...", ":session info", 'P'),
             mi("Toggle Auto-Relaunch Apps", ":session processes", 'A'),
-            mi("Rename Session...", ":session rename", 'E'),
             mi("Quit", ":quit", 'Q'),
+            mi("Rename Session...", ":session rename", 'E'),
         ],
     },
     MenuCategory {

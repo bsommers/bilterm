@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -81,6 +81,13 @@ impl TerminalRestoreGuard {
     /// chords become visible) and records it in [`crate::input::keyenv::kitty_active`]; the flags are
     /// popped on restore. Children still receive legacy key bytes (see `encode_key_to_pty_bytes_full`).
     pub fn enter_host_tui_with(kitty: crate::config::keys::KittyProtocol) -> Result<Self> {
+        if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "bilterm requires an interactive terminal (stdin/stdout TTY)",
+            )
+            .into());
+        }
         enable_raw_mode()?;
         let mut stdout = io::stdout();
         execute!(

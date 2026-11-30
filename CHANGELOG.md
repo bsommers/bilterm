@@ -5,6 +5,17 @@ All notable changes to **Bilterm** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.2] - 2026-11-29
+
+### Added
+- `--minimal` CLI UI mode configured with Obsidian + Focus + faint hairline borders + rounded outlines + no titlebars, menubar, F-key bar, shadows, or CRT scanlines; widened `Ctrl+X` (`which_key`) panel; added `Rename Session...` and `Rename Window...` menu items (#213).
+- Slide-out drawer session coloring (`DrawerConfig::color_by_session`, `session_colors` overrides) with left-rail accent and colorblind-friendly active session/window highlights (`hg.current` glyph, `BOLD`, luminance lift) (#214).
+
+### Fixed
+- `quit` now stops only the UI while handing terminals to the background host, and restore no longer replays captured argv (#210).
+- Route `Event::Paste` (and `Ctrl+V` in `rename_dialog`) into open WM modals (`rename_dialog`, `Palette`, `Find`, prompt `fuzzy_search`) before falling through to the active pane (#212).
+- Keep `src/pane/mod.rs` under the 1200-line ceiling, guard `ingest_pty_events` title lock, and update Windows/drawer test portability (#206, #209).
+
 ## [3.5.1] - 2026-11-28
 
 ### Added
