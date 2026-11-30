@@ -55,6 +55,10 @@ pub fn list_live_instances(runtime: &Path) -> Vec<InstanceInfo> {
     };
     let mut out = Vec::new();
     for entry in rd.flatten() {
+        // Symlinks here are lineage aliases (`stable_socket`), not instances: never pruned or listed.
+        if entry.file_type().is_ok_and(|t| t.is_symlink()) {
+            continue;
+        }
         let name = entry.file_name().to_string_lossy().to_string();
         let Some(pid) = parse_instance_name(&name) else {
             continue;
@@ -134,6 +138,8 @@ impl InstanceGuard {
 
 impl Drop for InstanceGuard {
     fn drop(&mut self) {
+        #[cfg(unix)]
+        super::stable_socket::unpublish(&self.socket);
         let _ = std::fs::remove_file(&self.socket);
         #[cfg(unix)]
         {

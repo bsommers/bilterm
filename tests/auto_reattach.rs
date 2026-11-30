@@ -95,12 +95,13 @@ fn startup_reattaches_to_the_live_kept_host_with_same_sessions_and_pids() {
 
     let mut wm = ui();
     let r = reattach_to_kept_host(&mut wm, &d).expect("reattach").expect("a kept host was found");
-    assert_eq!(r.host, "kept-100");
-    assert!(r.others.is_empty());
-    let mut sessions = r.sessions.clone();
+    assert_eq!(r.adopted.len(), 1);
+    assert_eq!(r.adopted[0].host, "kept-100");
+    assert!(r.failed.is_empty() && r.adopted[0].renamed.is_empty());
+    let mut sessions = r.sessions();
     sessions.sort();
     assert_eq!(sessions, vec!["default".to_string(), "work".to_string()]);
-    let mut pids = r.pids.clone();
+    let mut pids = r.pids();
     pids.sort_unstable();
     let mut want = vec![pid_default, pid_work];
     want.sort_unstable();
@@ -171,25 +172,114 @@ fn stale_registry_entries_are_ignored_and_cleaned() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// A kept host with one session whose shell prints and records `PID=`; returns (host, shell pid).
+fn kept_host_one_session(dir: &Path, name: &str) -> (Child, u32) {
+    let host = spawn_host(dir, name);
+    wait_for("host", || ctl(dir, name, "workspace.status", "{}").is_some());
+    assert!(ctl(dir, name, "pane.exec", r#"{"command":"echo PID=$$.; cat"}"#).is_some());
+    wait_for("shell", || shell_pid(&screen(dir, name)).is_some());
+    let pid = shell_pid(&screen(dir, name)).unwrap();
+    (host, pid)
+}
+
+fn stop(dir: &Path, name: &str, host: &mut Child) {
+    let _ = run(dir, &["daemon", "stop", name, "--force"]);
+    let _ = (host.kill(), host.wait());
+}
+
 #[test]
-fn several_kept_hosts_attach_the_newest_and_name_the_others() {
+fn several_kept_hosts_are_all_adopted_with_distinct_names_and_same_pids() {
     let d = dir("many");
-    let mut a = spawn_host(&d, "kept-201");
-    wait_for("a", || ctl(&d, "kept-201", "workspace.status", "{}").is_some());
+    let (mut a, pid_a) = kept_host_one_session(&d, "kept-201");
     std::thread::sleep(Duration::from_millis(1100)); // distinct started_at_ms
-    let mut b = spawn_host(&d, "kept-202");
-    wait_for("b", || ctl(&d, "kept-202", "workspace.status", "{}").is_some());
-    wait_for("both registered", || discover_kept_hosts(&d).len() == 2);
-    assert_eq!(discover_kept_hosts(&d)[0].name, "kept-202", "newest first");
+    let (mut b, pid_b) = kept_host_one_session(&d, "kept-202");
+    std::thread::sleep(Duration::from_millis(1100));
+    let (mut c, pid_c) = kept_host_one_session(&d, "kept-203");
+    wait_for("all registered", || discover_kept_hosts(&d).len() == 3);
+    let order: Vec<String> = discover_kept_hosts(&d).into_iter().map(|h| h.name).collect();
+    assert_eq!(order, ["kept-203", "kept-202", "kept-201"], "newest first");
+
     let mut wm = ui();
     let r = reattach_to_kept_host(&mut wm, &d).unwrap().unwrap();
-    assert_eq!((r.host.as_str(), r.others.as_slice()), ("kept-202", ["kept-201".to_string()].as_slice()));
-    assert!(r.message().contains("kept-201"), "{}", r.message());
-    assert!(alive(a.id()), "the other keeper is left alone");
-    let _ = b.wait();
+    assert!(r.failed.is_empty(), "{:?}", r.failed);
+    let by_host = |h: &str| r.adopted.iter().find(|x| x.host == h).unwrap();
+    assert_eq!(by_host("kept-203").sessions, ["default"], "the newest keeper keeps the plain name");
+    assert_eq!(by_host("kept-202").sessions, ["default-2"]);
+    assert_eq!(by_host("kept-201").sessions, ["default-3"]);
+    assert_eq!(by_host("kept-201").renamed, [("default".to_string(), "default-3".to_string())]);
+    assert!(r.message().contains("default->default-3"), "{}", r.message());
+    assert_eq!(wm.config().history_session, "default", "the newest keeper's active session is active");
+    for (name, pid) in [("default", pid_c), ("default-2", pid_b), ("default-3", pid_a)] {
+        let dump = wm.session_window_dump(name);
+        assert_eq!(dump.len(), 1, "{name}");
+        assert_eq!(dump[0].1, Some(pid), "{name}: same shell");
+        assert!(String::from_utf8_lossy(&dump[0].2).contains(&format!("PID={pid}.")), "{name}: content kept");
+        assert!(alive(pid), "{name}: nothing was signalled");
+    }
+    // Every keeper is consumed, so a later quit cannot accumulate them.
+    for h in [&mut a, &mut b, &mut c] {
+        let _ = h.wait();
+    }
+    assert!(discover_kept_hosts(&d).is_empty());
+    assert!(alive(pid_a) && alive(pid_b) && alive(pid_c));
+    // Window ids stay usable: a new window in a renamed session does not clash with the adopted one.
+    wm.switch_or_create_session("default-3").expect("switch");
+    assert_eq!(wm.active_pane().child_pid(), Some(pid_a));
     wm.keep_sessions_on_exit(false);
     drop(wm);
-    let _ = run(&d, &["daemon", "stop", "kept-201", "--force"]);
-    let _ = (a.kill(), a.wait());
+    for p in [pid_a, pid_b, pid_c] {
+        unsafe { libc::kill(p as i32, libc::SIGKILL) };
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_failing_keeper_is_left_untouched_and_the_others_are_still_adopted() {
+    let d = dir("fail");
+    let (mut good, pid_good) = kept_host_one_session(&d, "kept-301");
+    std::thread::sleep(Duration::from_millis(1100));
+    // A keeper whose only window already exited cannot be transferred whole: the pull fails.
+    let mut bad = spawn_host(&d, "kept-302");
+    wait_for("bad host", || ctl(&d, "kept-302", "workspace.status", "{}").is_some());
+    assert!(ctl(&d, "kept-302", "pane.exec", r#"{"command":"exit"}"#).is_some());
+    std::thread::sleep(Duration::from_millis(1500));
+    wait_for("both registered", || discover_kept_hosts(&d).len() == 2);
+    assert_eq!(discover_kept_hosts(&d)[0].name, "kept-302", "the failing one is tried first");
+
+    let mut wm = ui();
+    let r = reattach_to_kept_host(&mut wm, &d).unwrap().unwrap();
+    assert_eq!(r.adopted.len(), 1);
+    assert_eq!(r.adopted[0].host, "kept-301");
+    assert_eq!(r.adopted[0].sessions, ["default"], "a failed pull must not consume the name");
+    assert_eq!(r.failed.len(), 1);
+    assert_eq!(r.failed[0].0, "kept-302");
+    assert!(r.message().contains("could not adopt 'kept-302'"), "{}", r.message());
+    assert_eq!(wm.active_pane().child_pid(), Some(pid_good));
+    let _ = good.wait();
+    assert!(alive(bad.id()), "the failed keeper keeps running");
+    assert!(ctl(&d, "kept-302", "workspace.status", "{}").is_some(), "and still answers");
+    assert_eq!(discover_kept_hosts(&d).len(), 1, "only the failed keeper remains");
+    wm.keep_sessions_on_exit(false);
+    drop(wm);
+    unsafe { libc::kill(pid_good as i32, libc::SIGKILL) };
+    stop(&d, "kept-302", &mut bad);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn only_failing_keepers_report_an_error_and_start_fresh() {
+    let d = dir("allbad");
+    let mut bad = spawn_host(&d, "kept-401");
+    wait_for("bad host", || ctl(&d, "kept-401", "workspace.status", "{}").is_some());
+    assert!(ctl(&d, "kept-401", "pane.exec", r#"{"command":"exit"}"#).is_some());
+    std::thread::sleep(Duration::from_millis(1500));
+    wait_for("registered", || discover_kept_hosts(&d).len() == 1);
+    let mut wm = ui();
+    let e = reattach_to_kept_host(&mut wm, &d).unwrap_err();
+    assert!(e.contains("kept-401"), "{e}");
+    assert_eq!(wm.pane_count(), 1, "the fresh workspace is untouched");
+    wm.keep_sessions_on_exit(false);
+    drop(wm);
+    stop(&d, "kept-401", &mut bad);
     let _ = std::fs::remove_dir_all(&d);
 }

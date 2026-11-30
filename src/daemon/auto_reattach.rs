@@ -1,12 +1,17 @@
-//! Auto-reattach (unix): starting the interactive UI pulls the live terminals of a kept host back
-//! into the new UI, so quitting only ever stops the UI (`daemon::quit_handoff` is the other half).
+//! Auto-reattach (unix): starting the interactive UI pulls the live terminals of every kept host
+//! back into the new UI, so quitting only ever stops the UI (`daemon::quit_handoff` is the other half).
 //!
 //! Discovery lists live `kept-*` session hosts through the daemon registry (dead entries are
-//! pruned there). The newest one is asked, over its private control socket, to transfer every
-//! session to a `--takeover`-style listener bound by the UI (`session.transfer {takeover, retire}`);
-//! the PTY master fds travel over `SCM_RIGHTS`, so every shell keeps its PID and nothing is
-//! signalled. The kept host retires afterwards, so at most one keeper exists at any time: a later
-//! quit starts a fresh `kept-<pid>` and the consumed one is already gone.
+//! pruned there). Newest first, each is asked, over its private control socket, to transfer every
+//! session to a listener bound by the UI (`session.transfer {to, takeover, retire}`); the PTY
+//! master fds travel over `SCM_RIGHTS`, so every shell keeps its PID and nothing is signalled.
+//! The first host adopted replaces the UI's pristine startup session (`takeover`, and its active
+//! session becomes active); later hosts are added beside it, and a session name that is already
+//! taken gets the first free `-2`, `-3`, ... suffix (every keeper names its session `default`).
+//! Window ids are per session, so they never collide. A consumed keeper retires afterwards. A host
+//! that fails is left exactly as it was (the transfer rolls back on its side) and the others are
+//! still adopted. The previous UIs' control-socket paths are re-pointed at this UI
+//! (`api::stable_socket`) so shells' `BILTERM_SOCKET` keeps working.
 
 use std::path::PathBuf;
 #[cfg(unix)]
@@ -36,28 +41,54 @@ pub struct KeptHost {
     pub socket: PathBuf,
 }
 
-/// What a reattach brought back.
+/// What adopting one kept host brought back.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReattachReport {
+pub struct AdoptedHost {
     pub host: String,
+    /// Session names as they now exist in this UI.
     pub sessions: Vec<String>,
+    /// `(name on the keeper, name here)` for sessions that had to be renamed.
+    pub renamed: Vec<(String, String)>,
     pub panes: usize,
     pub pids: Vec<u32>,
-    /// Other live kept hosts that were left alone (`bilterm attach <name>` reaches them).
-    pub others: Vec<String>,
+}
+
+/// What a reattach brought back.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ReattachReport {
+    pub adopted: Vec<AdoptedHost>,
+    /// Hosts that could not be adopted (left running untouched) and why.
+    pub failed: Vec<(String, String)>,
 }
 
 impl ReattachReport {
+    pub fn sessions(&self) -> Vec<String> {
+        self.adopted.iter().flat_map(|a| a.sessions.iter().cloned()).collect()
+    }
+
+    pub fn pids(&self) -> Vec<u32> {
+        self.adopted.iter().flat_map(|a| a.pids.iter().copied()).collect()
+    }
+
+    pub fn panes(&self) -> usize {
+        self.adopted.iter().map(|a| a.panes).sum()
+    }
+
     /// One-line status text for the status bar.
     pub fn message(&self) -> String {
+        let hosts: Vec<&str> = self.adopted.iter().map(|a| a.host.as_str()).collect();
         let mut m = format!(
-            "Reattached {} terminal(s) in {} session(s) from background host '{}' (same shells, nothing restarted)",
-            self.panes,
-            self.sessions.len(),
-            self.host
+            "Reattached {} terminal(s) in {} session(s) from background host(s) {} (same shells, nothing restarted)",
+            self.panes(),
+            self.sessions().len(),
+            hosts.join(", ")
         );
-        if !self.others.is_empty() {
-            m.push_str(&format!("; other kept host(s) still running: {} (bilterm attach <name>)", self.others.join(", ")));
+        let renamed: Vec<String> = self.adopted.iter().flat_map(|a| a.renamed.iter().map(move |(f, t)| format!("{f}->{t} ({})", a.host))).collect();
+        if !renamed.is_empty() {
+            m.push_str(&format!("; renamed: {}", renamed.join(", ")));
+        }
+        for (h, why) in &self.failed {
+            m.push_str(&format!("; could not adopt '{h}' ({why}), left running: bilterm attach {h}"));
         }
         m
     }
@@ -90,14 +121,17 @@ pub fn discover_kept_hosts(runtime_dir: &Path) -> Vec<KeptHost> {
     out
 }
 
-/// Pulls every session of `host` into `wm` (replacing its pristine startup session).
+/// Pulls every session of `host` into `wm`. `first`: the workspace is still pristine, so the
+/// host's sessions replace its startup session (otherwise they are added, renaming collisions).
+/// `n` makes the listener name unique, so a slow earlier host can never deliver into a later one.
 #[cfg(unix)]
-pub fn adopt_from(wm: &mut WindowManager, runtime_dir: &Path, host: &KeptHost) -> Result<ReattachReport, String> {
-    let me = format!("ui-{}", std::process::id());
-    let listener = TransferListener::bind(runtime_dir, &me, SocketKind::Takeover).map_err(|e| format!("cannot listen for the transfer: {e}"))?;
+pub fn adopt_from(wm: &mut WindowManager, runtime_dir: &Path, host: &KeptHost, first: bool, n: usize) -> Result<AdoptedHost, String> {
+    let me = format!("ui-{}-{n}", std::process::id());
+    let kind = if first { SocketKind::Takeover } else { SocketKind::Accept };
+    let listener = TransferListener::bind(runtime_dir, &me, kind).map_err(|e| format!("cannot listen for the transfer: {e}"))?;
     wm.set_transfer_receiver(true);
     let (tx, rx) = mpsc::channel();
-    let (sock, params) = (host.socket.clone(), format!("{{\"all\":true,\"to\":\"{me}\",\"takeover\":true,\"retire\":true}}"));
+    let (sock, params) = (host.socket.clone(), format!("{{\"all\":true,\"to\":\"{me}\",\"takeover\":{first},\"retire\":true}}"));
     std::thread::Builder::new()
         .name("reattach-rpc".into())
         .spawn(move || {
@@ -108,7 +142,7 @@ pub fn adopt_from(wm: &mut WindowManager, runtime_dir: &Path, host: &KeptHost) -
     let mut result = Err("the kept host did not deliver its sessions in time".to_string());
     while Instant::now() < end {
         if let Some(stream) = listener.accept_blocking(Duration::from_millis(100)) {
-            match serve_connection(wm, stream, SocketKind::Takeover) {
+            match serve_connection(wm, stream, kind) {
                 Ok(Some((names, _))) => {
                     result = Ok(names);
                     break;
@@ -131,16 +165,35 @@ pub fn adopt_from(wm: &mut WindowManager, runtime_dir: &Path, host: &KeptHost) -
     let list = |k: &str| reply.as_ref().and_then(|v| v.get(k)).and_then(|a| a.as_array().map(<[_]>::to_vec)).unwrap_or_default();
     let pids: Vec<u32> = list("pids").iter().filter_map(|x| x.as_i64().map(|n| n as u32)).collect();
     let panes = reply.as_ref().and_then(|v| v.get("panes")).and_then(crate::api::json::JsonValue::as_i64).map_or(pids.len(), |n| n as usize);
-    Ok(ReattachReport { host: host.name.clone(), sessions, panes, pids, others: Vec::new() })
+    let original: Vec<String> = list("sessions").iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
+    let renamed = if original.len() == sessions.len() {
+        original.into_iter().zip(sessions.iter().cloned()).filter(|(a, b)| a != b).collect()
+    } else {
+        Vec::new()
+    };
+    // Shells of this keeper's UI still hold its control-socket paths: answer on them.
+    crate::api::stable_socket::adopt_aliases(runtime_dir, &host.name);
+    Ok(AdoptedHost { host: host.name.clone(), sessions, renamed, panes, pids })
 }
 
-/// Startup entry: reattach to the newest live kept host, if any. `Ok(None)` when none exists.
+/// Startup entry: adopt every live kept host, newest first. `Ok(None)` when none exists; `Err` only
+/// when hosts exist but none could be adopted. A failing host never blocks the others.
 #[cfg(unix)]
 pub fn reattach_to_kept_host(wm: &mut WindowManager, runtime_dir: &Path) -> Result<Option<ReattachReport>, String> {
     let hosts = discover_kept_hosts(runtime_dir);
-    let Some((newest, rest)) = hosts.split_first() else { return Ok(None) };
-    let mut report = adopt_from(wm, runtime_dir, newest)?;
-    report.others = rest.iter().map(|h| h.name.clone()).collect();
+    if hosts.is_empty() {
+        return Ok(None);
+    }
+    let mut report = ReattachReport::default();
+    for (n, host) in hosts.iter().enumerate() {
+        match adopt_from(wm, runtime_dir, host, report.adopted.is_empty(), n) {
+            Ok(a) => report.adopted.push(a),
+            Err(e) => report.failed.push((host.name.clone(), e)),
+        }
+    }
+    if report.adopted.is_empty() {
+        return Err(report.failed.iter().map(|(h, e)| format!("{h}: {e}")).collect::<Vec<_>>().join("; "));
+    }
     Ok(Some(report))
 }
 

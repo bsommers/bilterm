@@ -43,9 +43,13 @@ pub fn hand_off_sessions(wm: &mut WindowManager, runtime_dir: &Path) -> Result<O
         let _ = child.wait();
         return Err(e);
     }
+    // The shells keep our control-socket paths in their environment: leave them for the next UI,
+    // before the keeper can be adopted (`api::stable_socket`).
+    let _ = crate::api::stable_socket::record_for_keeper(runtime_dir, &name);
     match transfer::transfer_sessions_with(wm, &names, &take_sock, true, TransferOpts::default(), WindowManager::commit_transfer_on_exit) {
         Ok(r) => Ok(Some(HandoffReport { daemon: name, sessions: r.sessions, panes: r.panes, pids: r.pids })),
         Err(e) => {
+            crate::api::stable_socket::forget_keeper(runtime_dir, &name);
             let _ = child.kill();
             let _ = child.wait();
             Err(e)

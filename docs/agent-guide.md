@@ -7,7 +7,7 @@ structured interfaces instead of screen scraping or blind `sleep` loops. This te
 ### 1. Pick an interface
 - **CLI** (always available in a pane): `bilterm agent|pane|workspace|coords ...` and
   `bilterm ctl <METHOD> [JSON_PARAMS]`. Inside a pane `BILTERM_SOCKET` already points at the right
-  instance and `BILTERM_PANE_ID` is your own pane (excluded from `@` selectors).
+  instance (a stable path that follows the UI across quit and reattach) and `BILTERM_PANE_ID` is your own pane (excluded from `@` selectors).
 - **MCP** (`bilterm --mcp`): tools `bilterm_workspace_status`, `bilterm_inspect_pane`,
   `bilterm_exec_command`, `bilterm_send_keys`, `bilterm_colon_command`, `bilterm_agent_control`,
   `bilterm_agent_mail`, `bilterm_fleet_exec`, `bilterm_daemon`; resources `bilterm://state`,

@@ -115,7 +115,8 @@ Quitting the UI (`Ctrl+Q`, `:quit`, window close) never ends a terminal: every l
 
 - `bilterm --fresh`: start a new workspace this once and leave the keeper running (`bilterm attach kept-<pid>` still reaches it). `auto_reattach = false` in `config.toml` (or `:set auto_reattach false`) turns reattach off permanently. `-n`, `-B` and `-a` starts never reattach.
 - `:quit --end` (RPC `wm.command {":quit --end"}`, MCP `bilterm_colon_command`): quit AND end every terminal; nothing is kept. `bilterm daemon stop kept-<pid>` ends a keeper you do not want; `bilterm daemon list` shows them.
-- Several keepers (only possible after `--fresh` or an opt-out): the newest is reattached, the others are named in the status line and stay running.
+- Several keepers (after `--fresh`, an opt-out, or a crash): all are adopted, newest first. Every keeper calls its session `default`, so later ones become `default-2`, `default-3`, ... (the status line lists the renames). A keeper that cannot be adopted is left running untouched and named in the status line; `bilterm attach <name>` still reaches it.
+- `bilterm ctl` inside an old shell: shells keep the `BILTERM_SOCKET` they were started with, so it is a stable path (`<runtime>/stable/<id>.sock`, a symlink) that whichever UI owns the shells re-points at its live socket. It survives any number of quit/reattach cycles, including shells started by a pre-upgrade UI (`instances/<pid>.sock`). It is private (`0700` directory, `0600` alias record, same-uid socket) and only ever links paths under the runtime directory.
 - Not kept, as before: sessions that contain an exited or remote window close on quit (tracked in #211); Windows has no handoff. Shells keep the `BILTERM_SOCKET` of the UI that started them, so `bilterm ctl` from inside an old shell needs `--daemon-name` or a new shell.
 
 ## Known gaps

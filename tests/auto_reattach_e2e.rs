@@ -170,6 +170,65 @@ fn quit_then_start_returns_to_the_same_shell_and_keeps_a_single_keeper() {
     cleanup(&env, &[shell]);
 }
 
+/// `BILTERM_SOCKET` as the (surviving) shell itself holds it.
+fn shell_env_socket(shell: u32) -> Option<PathBuf> {
+    let raw = std::fs::read(format!("/proc/{shell}/environ")).ok()?;
+    raw.split(|b| *b == 0).filter_map(|kv| std::str::from_utf8(kv).ok()?.strip_prefix("BILTERM_SOCKET=").map(PathBuf::from)).next()
+}
+
+/// `bilterm ctl workspace.status` with only the shell's original `BILTERM_SOCKET`.
+fn ctl_with_env_socket(env: &Env, sock: &std::path::Path) -> String {
+    let o = Command::new(EXE)
+        .args(["ctl", "workspace.status", "{}"])
+        .env("BILTERM_SOCKET", sock)
+        .env("BILTERM_RUNTIME_DIR", &env.rt)
+        .env_remove("BILTERM_DAEMON")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr)
+}
+
+#[test]
+fn shells_original_socket_env_reaches_the_live_ui_after_every_quit_and_reattach() {
+    let env = Env::new("sock");
+    let mut ui = start_ui(&env, &[]);
+    std::thread::sleep(Duration::from_secs(3));
+    let mut sock = None;
+    wait_for("the UI's own shell and its env", || {
+        // The first UI's shell is a child of the UI process.
+        let kids = std::fs::read_to_string(format!("/proc/{p}/task/{p}/children", p = ui.pid())).unwrap_or_default();
+        sock = kids.split_whitespace().filter_map(|k| k.parse::<u32>().ok()).find_map(shell_env_socket);
+        sock.is_some()
+    });
+    let sock = sock.unwrap();
+    assert!(sock.parent().is_some_and(|p| p.ends_with("stable")), "shells get the stable path, got {sock:?}");
+    wait_for("UI A serves the shell's path", || ctl_with_env_socket(&env, &sock).contains("pane_count"));
+    ui.send(b":quit!\r");
+    ui.wait_exit();
+    let k1 = only_new_keeper(&env, &[]);
+    let mut shell = None;
+    wait_for("keeper shell pid", || {
+        shell = kept_shell(&env, &k1);
+        shell.is_some()
+    });
+    let shell = shell.unwrap();
+    assert_eq!(shell_env_socket(shell).as_deref(), Some(sock.as_path()), "the shell keeps its original environment");
+    assert!(!ctl_with_env_socket(&env, &sock).contains("pane_count"), "no UI is running, the path is stale");
+
+    // Two further generations: the very same env value keeps working every time.
+    let mut prev = vec![k1];
+    for _ in 0..2 {
+        let mut ui = start_ui(&env, &[]);
+        wait_for("the previous keeper to retire", || !prev.iter().any(|k| kept_names(&env).contains(k)));
+        wait_for("the new UI serves the shell's original path", || ctl_with_env_socket(&env, &sock).contains("pane_count"));
+        assert!(alive(shell));
+        ui.send(b":quit!\r");
+        ui.wait_exit();
+        prev = vec![only_new_keeper(&env, &[])];
+    }
+    cleanup(&env, &[shell]);
+}
+
 #[test]
 fn fresh_and_config_opt_out_and_quit_end_terminates() {
     let env = Env::new("opt");
@@ -209,15 +268,15 @@ fn fresh_and_config_opt_out_and_quit_end_terminates() {
     }
     std::fs::remove_file(cfg_dir.join("config.toml")).unwrap();
 
-    // Attached to a keeper, `:quit --end` ends that keeper's terminals too.
+    // Every keeper is adopted now; `:quit --end` ends all of the adopted terminals.
     let mut ui = start_ui(&env, &[]);
-    wait_for("newest keeper consumed", || !kept_names(&env).contains(&k2));
+    wait_for("all keepers consumed", || kept_names(&env).is_empty());
     std::thread::sleep(Duration::from_secs(1));
+    assert!(alive(s1) && alive(s2), "adopting signals nothing");
     ui.send(b":quit --end\r");
     ui.wait_exit();
-    wait_for("the adopted shell to end", || !alive(s2));
-    assert_eq!(kept_names(&env), vec![k1.clone()], "only the untouched keeper remains");
-    assert!(alive(s1));
+    wait_for("the adopted shells to end", || !alive(s1) && !alive(s2));
+    assert!(kept_names(&env).is_empty(), "`:quit --end` keeps nothing");
     cleanup(&env, &[s1, s2]);
 }
 
