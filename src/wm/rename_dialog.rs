@@ -410,6 +410,11 @@ impl WindowManager {
                             self.cancel_rename_dialog();
                             return true;
                         }
+                        'v' => {
+                            if let Some(clip) = crate::clipboard::get_system_clipboard() {
+                                self.handle_rename_dialog_paste(&clip);
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -432,6 +437,25 @@ impl WindowManager {
             .map(|d| d.current_input.clone())
             && let Some(ir) = self.window_manage.inline_rename.as_mut()
         {
+            ir.current_input = new_input;
+        }
+        true
+    }
+
+    /// Inserts sanitized single-line pasted text into the open rename/move dialog. Returns `true` if open.
+    pub fn handle_rename_dialog_paste(&mut self, pasted_text: &str) -> bool {
+        let Some(d) = self.window_manage.rename_dialog.as_mut() else {
+            return false;
+        };
+        let clean: String = crate::vt::sanitize_paste_bytes(pasted_text)
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
+        for ch in clean.chars() {
+            d.insert_char(ch);
+        }
+        let new_input = d.current_input.clone();
+        if let Some(ir) = self.window_manage.inline_rename.as_mut() {
             ir.current_input = new_input;
         }
         true
