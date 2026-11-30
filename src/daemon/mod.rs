@@ -27,6 +27,7 @@ pub mod transfer;
 #[cfg(unix)]
 pub mod restart_live;
 pub mod quit_handoff;
+pub mod auto_reattach;
 
 pub mod liveness;
 

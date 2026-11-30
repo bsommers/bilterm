@@ -30,7 +30,7 @@ pub const HELP_LINES: &[(&str, &str)] = &[
     ("Alt+O / :spotlight", "Cycle Focal Spotlight (Circle/Ellipse × Fuzzy/Pixelated)"),
     ("Alt+Shift+O / :focalzoom", "Cycle Focal Zoom Lens (1.25x -> 1.50x -> 2.00x -> 3.00x -> Off)"),
     ("Alt+Shift+] / Alt+Shift+[", "Grow / shrink Focal Spotlight or Focal Zoom radius"),
-    ("Ctrl+Q / :quit / :quit!", "Exit Bilterm (:quit honors Exit Guard; :quit! forces exit)"),
+    ("Ctrl+Q / :quit / :quit! / :quit --end", "Exit Bilterm (:quit honors Exit Guard and keeps terminals running for the next start; :quit! forces exit; :quit --end also ends every terminal)"),
     ("═══ MASTER CONTROL PROGRAM (:mcp) & EXIT GUARD ═══", ""),
     (":mcp / :mcp status", "Open MCP Root Console (↑/↓/Enter, J/K=Move, </>=Parent, +=Win, n=Branch, f=Freeze, m/d, Esc)"),
     (":mcp tree", "Show hierarchical SessionTree in MCP floating/push-out window"),

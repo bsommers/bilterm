@@ -965,6 +965,12 @@ pub fn execute_wm_colon_command(wm: &mut WindowManager, cmd: ColonCommand) -> bo
             )));
             false
         }
+        ColonCommand::QuitEnd => {
+            // Explicit like `:quit!`: bypasses Exit Guard, then ends every terminal instead of keeping them.
+            wm.maybe_autosave_layout();
+            wm.end_sessions_on_exit();
+            true
+        }
         ColonCommand::Quit => {
             wm.maybe_autosave_layout();
             if wm.intercept_prompt_exit_if_needed("exit") {

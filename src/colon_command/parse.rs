@@ -847,6 +847,7 @@ pub fn parse_colon_command(input: &str) -> Option<Result<ColonCommand, String>> 
         }
         "respawn-pane" | "respawn" => Some(Ok(ColonCommand::RespawnPaneInPlace)),
         "quit!" | "q!" | "exit!" => Some(Ok(ColonCommand::ForceQuit)),
+        "quit" | "q" if parts.get(1) == Some(&"--end") => Some(if parts.len() == 2 { Ok(ColonCommand::QuitEnd) } else { Err("Usage: :quit [--end]".to_string()) }),
         "quit" | "q" => Some(Ok(ColonCommand::Quit)),
         _ => None,
     }

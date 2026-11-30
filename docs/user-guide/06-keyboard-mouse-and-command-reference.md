@@ -336,7 +336,7 @@ The previous defaults stay available on the `legacy` profile and, for one releas
 | `:move` | `:winmove` | `<left\|right\|up\|down\|reset\|<dx> [dy]> [amt]` | Move floating Z-Stack window or swap tiled panes |
 | `:equalize` | `:cascade` | *(none)* | Reset all tiled split dividers to equal 50/50 ratios and reset Z-Stack cascade positions |
 | `:quake` | `:guake` | *(none)* | Toggle persistent top-anchored Guake/Quake drop-down quick terminal |
-| `:quit` | `:q` | *(none)* | Cleanly exit Bilterm |
+| `:quit` | `:q` | `[--end]` | Cleanly exit Bilterm; terminals keep running in a background host and the next start reattaches. `--end` also ends every terminal |
 
 ### 6.2 Floating Command Prompt, Modes, History & Scrollback
 

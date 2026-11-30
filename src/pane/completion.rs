@@ -754,7 +754,7 @@ const COLON_COMMANDS: &[(&str, &[&str])] = &[
     (":say", &["stop", "status", "voices", "--voice ", "--speed ", "--pitch ", "--wav "]),
     (":speak", &["stop", "status", "voices", "--voice ", "--speed ", "--pitch ", "--wav "]),
     (":tts", &["stop", "status", "voices", "--voice ", "--speed ", "--pitch ", "--wav "]),
-    (":quit", &[]),
+    (":quit", &["--end"]),
     (":quit!", &[]),
     (":q", &[]),
     (":q!", &[]),

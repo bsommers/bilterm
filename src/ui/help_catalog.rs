@@ -323,6 +323,7 @@ pub const PALETTE_CATALOG: &[(&str, &str, &str)] = &[
     (":help", "Ctrl+X ? / F1", "Open Borland Turbo Vision Quick Reference Help"),
     (":quit", "Ctrl+Q", "Cleanly exit Bilterm (honors Exit Guard)"),
     (":quit!", "—", "Force immediate exit bypassing Exit Guard"),
+    (":quit --end", "—", "Quit AND end every terminal, bypassing Exit Guard (plain :quit keeps them running in a background host and the next start reattaches)"),
     (":appearance obsidian", "—", "Look: Obsidian (modern dark default)"),
     (":appearance midnight", "—", "Look: Midnight"),
     (":appearance arctic", "—", "Look: Arctic (light)"),
