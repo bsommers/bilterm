@@ -671,7 +671,24 @@ impl Widget for WorkspaceWidget<'_> {
                     None => frame_title,
                 };
                 let mut frame_palette = pane_palette.clone();
-                if non_legacy && cfg.appearance.focus_ring {
+                if non_legacy && cfg.appearance.border == design::BorderWeight::Hairline {
+                    let is_light = matches!(
+                        design::AppearanceProfile::resolve(cfg),
+                        design::AppearanceProfile::Arctic
+                    );
+                    frame_palette.inactive_border_fg = if is_light {
+                        Color::Rgb(196, 204, 214)
+                    } else {
+                        Color::Rgb(46, 54, 66)
+                    };
+                    if !cfg.appearance.focus_ring {
+                        frame_palette.active_border_fg = if is_light {
+                            Color::Rgb(128, 140, 156)
+                        } else {
+                            Color::Rgb(92, 108, 128)
+                        };
+                    }
+                } else if non_legacy && cfg.appearance.focus_ring {
                     frame_palette.active_border_fg = design::DesignTokens::from_palette(&pane_palette).accent;
                 }
                 chrome::render_borland_frame_ext(
