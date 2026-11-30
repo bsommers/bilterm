@@ -47,6 +47,7 @@ pub const MENUBAR_CATEGORIES: &[MenuCategory] = &[
             mi("Session Processes & CWD...", ":session info", 'P'),
             mi("Toggle Auto-Relaunch Apps", ":session processes", 'A'),
             mi("Quit", ":quit", 'Q'),
+            mi("Rename Session...", ":session rename", 'E'),
         ],
     },
     MenuCategory {
@@ -68,6 +69,7 @@ pub const MENUBAR_CATEGORIES: &[MenuCategory] = &[
             mi("Toggle Stack/Tile", ":layout cycle", 'G'),
             mi("Window Mode", ":wmode", 'M'),
             mi("Copy Coordinate", ":coords copy", 'O'),
+            mi("Rename Window...", ":window rename", 'E'),
         ],
     },
     MenuCategory {

@@ -245,7 +245,7 @@ fn lesson_4_toggleable_version_badge_in_oia_and_help_modal_without_snapshot_poll
     let oia_line: String = (0..viewport.width)
         .map(|x| pane_buf[(x, status_row)].symbol())
         .collect();
-    let expected_ver = concat!("v", env!("CARGO_PKG_VERSION"));
+    let expected_ver = concat!("v", env!("BILTERM_VERSION"));
     assert!(
         oia_line.contains(expected_ver),
         "expected {expected_ver} in 3270-OIA status bar when :version on is active:\n{oia_line}"

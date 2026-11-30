@@ -119,6 +119,11 @@ pub struct DrawerConfig {
     /// as before), `1` = always one line, `2` = always two lines (title, then telemetry). Navigator
     /// uses [`Self::row_lines`].
     pub classic_row_lines: u8,
+    /// Color-code drawer rows by session using a restrained per-session accent rail.
+    pub color_by_session: bool,
+    /// Optional per-session color overrides (`session_name -> "#RRGGBB" | "blue" | "teal" | ...`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub session_colors: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for DrawerConfig {
@@ -133,6 +138,8 @@ impl Default for DrawerConfig {
             navigator_width_cols: 28,
             row_lines: 2,
             classic_row_lines: 0,
+            color_by_session: true,
+            session_colors: std::collections::BTreeMap::new(),
         }
     }
 }

@@ -282,8 +282,8 @@ fn role(cfg: &BiltermConfig, palette: &ThemePalette, role: ColorRole, legacy: Co
     }
 }
 
-const CHORD_COL_MAX: usize = 12;
-const LABEL_COL_MAX: usize = 16;
+const CHORD_COL_MAX: usize = 14;
+const LABEL_COL_MAX: usize = 30;
 
 /// Geometry of the popup: `(outer rect, columns, rows per column)`; `None` when `area` is too small.
 pub fn panel_layout(area: Rect, rows: &[WhichKeyRow]) -> Option<(Rect, usize, usize)> {
@@ -294,7 +294,7 @@ pub fn panel_layout(area: Rect, rows: &[WhichKeyRow]) -> Option<(Rect, usize, us
     let chord_w = width_of(&|r| r.chord.chars().count()).min(CHORD_COL_MAX);
     let label_w = width_of(&|r| r.label.chars().count()).min(LABEL_COL_MAX);
     let col_w = chord_w + 1 + label_w + 2;
-    let usable = usize::from(area.width.saturating_sub(4)).min(96);
+    let usable = usize::from(area.width.saturating_sub(4)).min(136);
     let cols = (usable / col_w).max(1);
     let max_rows = usize::from(area.height.saturating_sub(4)).max(1);
     let per_col = rows.len().div_ceil(cols).min(max_rows);
@@ -415,5 +415,16 @@ mod tests {
         let zoom = rows.iter().find(|r| r.label == "Zoom").expect("zoom row");
         assert!(zoom.chord.starts_with("z"), "{}", zoom.chord);
         assert!(zoom.chord.contains("F5"));
+    }
+
+    #[test]
+    fn which_key_panel_is_wide_enough_for_longer_labels() {
+        let rows = vec![WhichKeyRow {
+            chord: "Ctrl+Shift+V".to_string(),
+            label: "Paste OS clipboard cleanly".to_string(),
+            group: "leader",
+        }];
+        let (rect, _cols, _per_col) = panel_layout(Rect::new(0, 0, 160, 40), &rows).expect("layout");
+        assert!(rect.width >= 40, "expected wider panel for full label, got {}", rect.width);
     }
 }

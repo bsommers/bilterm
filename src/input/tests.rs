@@ -650,3 +650,47 @@ fn legacy_child_bytes_are_unchanged_for_modified_and_special_keys() {
         assert_eq!(got, *want, "{code:?}+{mods:?} must encode to legacy bytes for a child without kitty flags");
     }
 }
+
+#[test]
+fn wm_paste_routes_to_open_rename_dialog_palette_and_find_modals() {
+    let mut wm = WindowManager::new_headless(24, 80);
+    wm.active_pane_mut().prompt_mut().set_text("");
+
+    // 1. Rename dialog open -> paste goes into dialog input, not active pane prompt
+    wm.open_window_rename_dialog(None);
+    if let Some(d) = wm.rename_dialog_mut() {
+        d.clear();
+    }
+    handle_wm_paste_event(&mut wm, "win-\x1b[31malpha\n").unwrap();
+    assert_eq!(wm.rename_dialog().unwrap().current_input, "win- [31malpha");
+    assert!(wm.active_pane().prompt().text().is_empty());
+    wm.cancel_rename_dialog();
+
+    // 2. Palette modal open -> paste appends to palette query and resets selection
+    *wm.modal_mut() = crate::wm::Modal::Palette {
+        query: ":".to_string(),
+        selected: 3,
+    };
+    handle_wm_paste_event(&mut wm, "zoom\r\n").unwrap();
+    match wm.modal() {
+        crate::wm::Modal::Palette { query, selected } => {
+            assert_eq!(query, ":zoom");
+            assert_eq!(*selected, 0);
+        }
+        other => panic!("expected Palette modal, got {other:?}"),
+    }
+    assert!(wm.active_pane().prompt().text().is_empty());
+
+    // 3. Find modal open -> paste appends to find query and resets selection
+    let cmd = crate::colon_command::parse_colon_command(":find session").unwrap().unwrap();
+    let _ = crate::colon_command::execute_wm_colon_command(&mut wm, cmd);
+    handle_wm_paste_event(&mut wm, "work\n").unwrap();
+    match wm.modal() {
+        crate::wm::Modal::Find { query, selected, .. } => {
+            assert_eq!(query, "work");
+            assert_eq!(*selected, 0);
+        }
+        other => panic!("expected Find modal, got {other:?}"),
+    }
+    assert!(wm.active_pane().prompt().text().is_empty());
+}
