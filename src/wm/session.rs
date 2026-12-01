@@ -375,9 +375,7 @@ impl WindowManager {
                     for pid in pane_ids {
                         let _ = self.remove_pane(pid);
                     }
-                    if self.tmux_link.fleet_node.as_deref() == Some(name) {
-                        self.tmux_link_forget();
-                    }
+                    self.forget_slot_of_node(name);
                 }
                 FleetNodeKind::HostProfile { .. } => {}
             }

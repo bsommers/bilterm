@@ -10,6 +10,7 @@ use crate::wm::find_cmd::{FindKind, FindOp};
 use crate::wm::session_find::SessionFindOp;
 use crate::wm::keyboard_focus::FocusOp;
 use crate::wm::link_cmd::RemoteLinkOp;
+use crate::wm::tmux_manage_cmd::{RemoteRef, RemoteTmuxOp};
 use crate::wm::session_map::SessionMapOp;
 use crate::wm::clipboard_window::ClipboardWindowOp;
 use crate::wm::traffic_monitor::TrafficMonitorOp;
@@ -292,6 +293,12 @@ pub const DEFAULT_GLOBAL_BINDINGS: &[(KeyModifiers, KeyCode, Action)] = &[
     // Reconnect the tmux link (`:ssh-tmux reconnect`): Ctrl+Alt+R, also reserved in raw passthrough.
     (KeyModifiers::CONTROL.union(KeyModifiers::ALT), KeyCode::Char('r'), Action::RemoteLink(RemoteLinkOp::Reconnect)),
     (KeyModifiers::CONTROL.union(KeyModifiers::ALT), KeyCode::Char('R'), Action::RemoteLink(RemoteLinkOp::Reconnect)),
+    // Remote tmux manager (`:tmux manager toggle`): Ctrl+Alt+Q; new window on the focused remote: Ctrl+Alt+C.
+    // The leader keyspace is full, so these are global chords (also reserved in raw passthrough).
+    (KeyModifiers::CONTROL.union(KeyModifiers::ALT), KeyCode::Char('q'), Action::RemoteTmux(RemoteTmuxOp::Toggle)),
+    (KeyModifiers::CONTROL.union(KeyModifiers::ALT), KeyCode::Char('Q'), Action::RemoteTmux(RemoteTmuxOp::Toggle)),
+    (KeyModifiers::CONTROL.union(KeyModifiers::ALT), KeyCode::Char('c'), Action::RemoteTmux(RemoteTmuxOp::NewWindow { at: RemoteRef { remote: None, session: None }, name: None })),
+    (KeyModifiers::CONTROL.union(KeyModifiers::ALT), KeyCode::Char('C'), Action::RemoteTmux(RemoteTmuxOp::NewWindow { at: RemoteRef { remote: None, session: None }, name: None })),
     (KeyModifiers::NONE, KeyCode::F(7), Action::DrawerToggle),
     (KeyModifiers::NONE, KeyCode::F(11), Action::VisualStyleCommand(None)),
     (KeyModifiers::ALT, KeyCode::F(12), Action::FkeyModeCommand(None)),

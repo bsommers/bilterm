@@ -66,48 +66,38 @@ impl WindowManager {
         let dest = profile.destination.clone();
         crate::remote::validate_destination(&dest)?;
 
-        // Check if a fleet node for the link was removed via `disconnect_fleet_node` (`:remote disconnect`):
+        // Links whose fleet node was removed via `:remote disconnect` are forgotten first.
+        self.reap_forgotten_slots();
         if let Some(ref fname) = self.tmux_link.fleet_node
             && !self.fleet.nodes.contains_key(fname)
         {
             self.tmux_link_forget();
         }
 
-        if self.tmux_link.machine.state().is_active() {
-            let (cur_dest, cur_session) = self
-                .tmux_link
-                .target
-                .as_ref()
-                .map(|t| (t.dest().to_string(), t.session.clone()))
-                .unwrap_or_default();
-            return Err(BiltermError::Tmux(format!(
-                "a tmux link to {}/{} is already active; run :ssh-tmux disconnect first",
-                sanitize_display(&cur_dest, NAME_CAP),
-                sanitize_display(&cur_session, NAME_CAP)
-            )));
-        }
-
-        // If an inactive link record exists (`Failed`, `Detached`, `Ended`), same target reuses the
-        // primary pane via `link_reconnect`; a different target is refused until `tmux_link_forget`.
-        if let Some(existing) = self.tmux_link.target.as_ref() {
-            if existing.dest() == dest && existing.session == session_name {
-                if let Some(id) = self.tmux_link.primary_pane
-                    && self.panes.contains_key(&id)
-                {
-                    self.link_reconnect();
-                    return Ok(id);
-                }
-            } else {
-                let (cur_dest, cur_session) = (existing.dest().to_string(), existing.session.clone());
+        // The same `dest/session` is one link: refused while active, reconnected when not.
+        if let Some(idx) = self.slot_of_target(&dest, session_name) {
+            let active = self.with_slot(idx, |wm| wm.tmux_link.machine.state().is_active());
+            if active {
                 return Err(BiltermError::Tmux(format!(
-                    "a tmux link to {}/{} is already configured; run :remote disconnect tmux-{}-{} first",
-                    sanitize_display(&cur_dest, NAME_CAP),
-                    sanitize_display(&cur_session, NAME_CAP),
-                    sanitize_display(&cur_dest, NAME_CAP),
-                    sanitize_display(&cur_session, NAME_CAP)
+                    "a tmux link to {}/{} is already active; run :ssh-tmux disconnect first",
+                    sanitize_display(&dest, NAME_CAP),
+                    sanitize_display(session_name, NAME_CAP)
                 )));
             }
+            let primary = self.with_slot(idx, |wm| {
+                let id = wm.tmux_link.primary_pane.filter(|id| wm.panes.contains_key(id));
+                if id.is_some() {
+                    wm.link_reconnect_one();
+                }
+                id
+            });
+            if let Some(id) = primary {
+                return Ok(id);
+            }
         }
+
+        // Another remote: park the record in use; this connect gets a fresh one.
+        self.begin_new_slot();
 
         let new_id = self.split_focused_remote_pane(SplitDirection::Vertical)?;
         let badge = format!("{dest}/{session_name}");
@@ -179,7 +169,11 @@ impl WindowManager {
     /// state: a link whose fleet node was removed is forgotten eagerly (`disconnect_fleet_node`)
     /// or on the next tick, never reported as `Idle` while its transport is still running.
     pub fn tmux_link_state(&self) -> &LinkState {
-        self.tmux_link.machine.state()
+        // The focused pane's remote answers; the active record otherwise.
+        match self.link_view_of_pane(self.active_pane_id()) {
+            Some(v) if v.index > 0 => self.link_slots[v.index - 1].link.machine.state(),
+            _ => self.tmux_link.machine.state(),
+        }
     }
 
     /// Installs the connector used to start (and restart) transports.
@@ -497,6 +491,11 @@ impl WindowManager {
     /// One link tick: driver pump, `poll_tmux_control`, pumps, machine deadlines, banners.
     /// Returns `true` when something visible changed.
     pub fn tick_tmux_link(&mut self, now_ms: u64) -> bool {
+        self.tick_all_links(now_ms)
+    }
+
+    /// Tick of the active record only (one remote); [`WindowManager::tick_tmux_link`] runs it for every slot.
+    pub(crate) fn tick_one_link(&mut self, now_ms: u64) -> bool {
         if let Some(ref fname) = self.tmux_link.fleet_node
             && !self.fleet.nodes.contains_key(fname)
         {
@@ -562,6 +561,7 @@ impl WindowManager {
         }
 
         // 3. I/O pumps (plan 13):
+        self.pump_inventory(now_ms);
         self.pump_tmux_flow();
         self.pump_tmux_input(now_ms);
         self.discover_idle_panes();
@@ -668,6 +668,12 @@ impl WindowManager {
 
     /// Reconnects now, resetting the attempt counter and spawning immediately from any state.
     pub fn link_reconnect(&mut self) -> String {
+        let idx = self.slot_of_pane(self.active_pane_id()).unwrap_or(0);
+        self.with_slot(idx, |wm| wm.link_reconnect_one())
+    }
+
+    /// [`WindowManager::link_reconnect`] for the active record.
+    pub(crate) fn link_reconnect_one(&mut self) -> String {
         if let Some(ref fname) = self.tmux_link.fleet_node
             && !self.fleet.nodes.contains_key(fname)
         {
@@ -698,6 +704,12 @@ impl WindowManager {
 
     /// Stops the link, keeping the remote tmux session and the mapped panes.
     pub fn link_disconnect(&mut self) -> String {
+        let idx = self.slot_of_pane(self.active_pane_id()).unwrap_or(0);
+        self.with_slot(idx, |wm| wm.link_disconnect_one())
+    }
+
+    /// [`WindowManager::link_disconnect`] for the active record.
+    pub(crate) fn link_disconnect_one(&mut self) -> String {
         if let Some(ref fname) = self.tmux_link.fleet_node
             && !self.fleet.nodes.contains_key(fname)
         {
@@ -731,7 +743,19 @@ impl WindowManager {
 
     /// Snapshot for `:ssh-tmux info`, `remote.link` and the drawer.
     pub fn tmux_link_summary(&self) -> LinkSummary {
-        let l = &self.tmux_link;
+        // The focused pane's remote answers; the active record otherwise.
+        match self.slot_of_pane(self.active_pane_id()) {
+            Some(i) if i > 0 => self.summary_of(&self.link_slots[i - 1].link, &self.link_slots[i - 1].bridge),
+            _ => self.summary_of(&self.tmux_link, &self.tmux_bridge),
+        }
+    }
+
+    /// One summary per linked remote, active record first.
+    pub fn tmux_link_summaries(&self) -> Vec<LinkSummary> {
+        self.link_views().iter().map(|v| self.summary_of(v.link, v.bridge)).collect()
+    }
+
+    fn summary_of(&self, l: &TmuxLinkState, bridge: &crate::tmux::TmuxControlBridge) -> LinkSummary {
         if let Some(ref fname) = l.fleet_node
             && !self.fleet.nodes.contains_key(fname)
         {
@@ -747,7 +771,7 @@ impl WindowManager {
             max_attempts: l.machine.policy().max_attempts,
             retry_in_ms: l.machine.retry_in_ms(now),
             primary_pane: l.primary_pane,
-            stale_panes: self.tmux_bridge.stale_panes(),
+            stale_panes: bridge.stale_panes(),
             last_exit: l.last_exit.as_ref().map(|d| LinkExitSummary {
                 cause: disconnect_text(d),
                 class: exit_class_str(d.class),
@@ -761,8 +785,7 @@ impl WindowManager {
         if let Some(t) = l.target.as_ref() {
             s.dest = Some(sanitize_display(t.dest(), NAME_CAP));
             s.session = Some(sanitize_display(&t.session, NAME_CAP));
-            s.panes = self
-                .tmux_bridge
+            s.panes = bridge
                 .mapped_panes()
                 .into_iter()
                 .map(|(t, p)| (p, t))
@@ -790,8 +813,9 @@ impl WindowManager {
 
     /// `true` when `id` is mapped in the bridge (or is the primary) while the link is `Connected`.
     pub fn pane_is_linked(&self, id: PaneId) -> bool {
-        matches!(self.tmux_link.machine.state(), LinkState::Connected { .. })
-            && (self.tmux_link.primary_pane == Some(id)
-                || self.tmux_bridge.bilterm_to_tmux.contains_key(&id))
+        self.link_views().iter().any(|v| {
+            matches!(v.link.machine.state(), LinkState::Connected { .. })
+                && (v.link.primary_pane == Some(id) || v.bridge.bilterm_to_tmux.contains_key(&id))
+        })
     }
 }

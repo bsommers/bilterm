@@ -170,20 +170,18 @@ fn connect_tmux_is_honest() {
 }
 
 #[test]
-fn second_connect_is_an_error() {
+fn same_target_twice_is_an_error_other_target_is_a_second_link() {
     let mut p = plane();
     p.dispatch_method("remote.connect_tmux", &j(r#"{"target":"me@box","session":"main"}"#)).unwrap();
     let panes = p.wm.pane_count();
     let err = p
-        .dispatch_method("remote.connect_tmux", &j(r#"{"target":"you@other","session":"x"}"#))
+        .dispatch_method("remote.connect_tmux", &j(r#"{"target":"me@box","session":"main"}"#))
         .unwrap_err();
     assert!(err.contains("already active"), "{err}");
     assert_eq!(p.wm.pane_count(), panes);
-    let err = p
-        .dispatch_method("remote.connect_ssh", &j(r#"{"target":"you@other","tmux_session":"x"}"#))
-        .unwrap_err();
-    assert!(err.contains("already active"), "{err}");
-    assert_eq!(p.wm.pane_count(), panes);
+    p.dispatch_method("remote.connect_ssh", &j(r#"{"target":"you@other","tmux_session":"x"}"#)).unwrap();
+    assert_eq!(p.wm.pane_count(), panes + 1);
+    assert_eq!(p.wm.tmux_link_summaries().len(), 2);
 }
 
 #[test]

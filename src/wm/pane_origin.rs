@@ -114,7 +114,7 @@ impl WindowManager {
     pub fn pane_origin(&self, id: PaneId) -> PaneOrigin {
         let Some(pane) = self.panes.get(&id) else { return PaneOrigin::local() };
         if let Some(t) = pane.remote_target() {
-            let kind = if t.contains('/') || self.tmux_bridge.bilterm_to_tmux.contains_key(&id) { OriginKind::TmuxLink } else { OriginKind::Ssh };
+            let kind = if t.contains('/') || self.link_views_all().iter().any(|v| v.bridge.bilterm_to_tmux.contains_key(&id)) { OriginKind::TmuxLink } else { OriginKind::Ssh };
             return PaneOrigin::new(kind, Some(host_of(t)));
         }
         for node in self.fleet.nodes.values() {
@@ -127,8 +127,8 @@ impl WindowManager {
             }
         }
         // A pane mapped to a tmux link has the link's `dest/session` badge; a plain local tmux does not.
-        if self.tmux_bridge.bilterm_to_tmux.contains_key(&id)
-            && let Some(b) = self.tmux_bridge.badge()
+        if let Some(v) = self.link_views_all().into_iter().find(|v| v.bridge.bilterm_to_tmux.contains_key(&id))
+            && let Some(b) = v.bridge.badge()
         {
             return PaneOrigin::new(OriginKind::TmuxLink, Some(host_of(b)));
         }

@@ -369,7 +369,7 @@ impl WindowManager {
     }
     /// tmux `%N` pane id bound to `id` by the control bridge; `None` for non-tmux windows.
     pub fn tmux_pane_of(&self, id: PaneId) -> Option<String> {
-        self.tmux_bridge.bilterm_to_tmux.get(&id).map(|n| format!("%{n}"))
+        self.link_views_all().iter().find_map(|v| v.bridge.bilterm_to_tmux.get(&id)).map(|n| format!("%{n}"))
     }
     /// Resolves `target` (wildcards on `None` levels) to matching windows.
     ///

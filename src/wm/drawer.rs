@@ -614,7 +614,7 @@ impl WindowManager {
             if is_ssh { transport_badges.push("🌐 SSH".to_string()); }
             if let Some(tag) = self.pane_origin_tag(id) { transport_badges.push(tag); }
             let is_tmux = pane.title().contains("TMUX")
-                || (self.tmux_bridge.bilterm_to_tmux.contains_key(&id) && (id != 1 || pane.title().contains("TMUX")))
+                || (self.link_views_all().iter().any(|v| v.bridge.bilterm_to_tmux.contains_key(&id)) && (id != 1 || pane.title().contains("TMUX")))
                 || self.fleet.nodes.values().any(
                     |n| matches!(&n.kind, FleetNodeKind::SshTmux { pane_ids, .. } if pane_ids.contains(&id)),
                 );

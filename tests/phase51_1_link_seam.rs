@@ -83,14 +83,19 @@ fn tracer_headless_link_adopts_primary_pane_and_reports_connected() {
 }
 
 #[test]
-fn second_link_is_refused_with_clear_error() {
+fn second_target_gets_its_own_link_and_the_same_target_is_refused() {
     let mut wm = WindowManager::new_headless(24, 80);
     wm.connect_ssh_tmux("me@box", "main", vec![]).unwrap();
     let before = wm.pane_count();
-    let err = wm.connect_ssh_tmux("you@other", "x", vec![]).unwrap_err().to_string();
+    // Same dest/session while active: refused with a clear error, nothing created.
+    let err = wm.connect_ssh_tmux("me@box", "main", vec![]).unwrap_err().to_string();
     assert!(err.contains("already active"), "{err}");
     assert!(err.contains(":ssh-tmux disconnect"), "{err}");
     assert_eq!(wm.pane_count(), before);
+    // Another remote is a second, independent link (remote tmux manager).
+    wm.connect_ssh_tmux("you@other", "x", vec![]).unwrap();
+    assert_eq!(wm.pane_count(), before + 1);
+    assert_eq!(wm.tmux_link_summaries().len(), 2);
 }
 
 #[test]
