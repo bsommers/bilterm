@@ -254,7 +254,7 @@ impl WindowManager {
         let args = profile.build_ssh_args(control_dir.as_deref())?;
         let new_id = self.split_focused(SplitDirection::Vertical)?;
         let dest = profile.destination.clone();
-        if !self.headless_mode {
+        if !self.model_only_panes() {
             let (rows, cols) = self
                 .panes
                 .get(&new_id)

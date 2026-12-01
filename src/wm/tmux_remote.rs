@@ -14,8 +14,11 @@ impl WindowManager {
     /// remote (ssh-tmux) panes are fed by the link and must not spawn or write to a local shell.
     pub fn split_focused_remote_pane(&mut self, direction: SplitDirection) -> Result<PaneId> {
         let prev = std::mem::replace(&mut self.headless_mode, true);
+        // A PTY-owning host must not spawn a local shell for a remote pane either.
+        let prev_host = std::mem::replace(&mut self.host_ptys, false);
         let res = self.split_focused(direction);
         self.headless_mode = prev;
+        self.host_ptys = prev_host;
         res
     }
 

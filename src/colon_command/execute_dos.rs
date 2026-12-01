@@ -105,7 +105,7 @@ pub(super) fn execute_dos_op(wm: &mut WindowManager, action: crate::action::Acti
         }
         return;
     }
-    if ops::is_long_running(&cmd) && !wm.is_headless() {
+    if ops::is_long_running(&cmd) && wm.runs_background_jobs() {
         let job_cmd = cmd;
         let started = wm.spawn_dos_job(name, move || {
             let r = ops::run_cmd(&job_cmd);

@@ -480,6 +480,14 @@ async fn real_main() -> color_eyre::Result<()> {
                 .map_err(bilterm::error::BiltermError::Config)?;
             // We hold the daemon lock, so any state file already here is a previous crash's leftover.
             bilterm::daemon::host::remove_host_state(&state_path);
+            let mut wm = wm;
+            // The host is the one place that owns the workspace: it loads the user's config.
+            let (host_cfg, cfg_err) =
+                bilterm::wm::host_parity::load_host_config(switch_value(&args, &["-c", "--config"]).map(PathBuf::from));
+            if let Some(e) = cfg_err {
+                eprintln!("bilterm: {e}");
+            }
+            wm.apply_host_config(host_cfg);
             let p = AutomationControlPlane::new(wm, ratatui::layout::Rect::new(0, 0, 80, 24))
                 .with_host_state_file(daemon_name, state_path);
             #[cfg(unix)]
