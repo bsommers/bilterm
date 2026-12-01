@@ -139,7 +139,7 @@ This applies both to a first `:ssh-tmux <user@host> <session>` that attaches to 
 
 ### 4.6.1 What Survives a Disconnect
 
-The remote tmux session, and everything running in it, is left running in every case below. Bilterm never sends `kill-session`, `kill-server` or `kill-window`, and it sets `destroy-unattached off` on the session it attaches to.
+The remote tmux session, and everything running in it, is left running in every case below. Bilterm never sends `kill-session`, `kill-server` or `kill-window` on its own (only when you run `:tmux kill-session` / `kill-window`, see [Chapter 17](17-remote-tmux-manager.md)), and it sets `destroy-unattached off` on the session it attaches to.
 
 | Event | Remote session | Bilterm |
 |---|---|---|

@@ -245,7 +245,7 @@ fn catalog_lists_the_examples() {
 fn menu_items_run_the_verbs() {
     let tmux_cat = 5; // Tmux is category 5
     let count = menubar_category_item_count(tmux_cat);
-    assert_eq!(count, 8, "Tmux category must have 8 items (4 existing + 4 new)");
+    assert_eq!(count, 12, "Tmux category must have 12 items (4 existing + 4 link + 4 remote tmux manager)");
 
     // Existing 4 items preserved in order
     assert_eq!(menubar_item_command(tmux_cat, 0), Some(":broadcast"));
@@ -309,7 +309,7 @@ fn menu_activation_reaches_apply() {
 #[test]
 fn category_titles_and_indices_unchanged() {
     // Tmux category index is 5; Help category index is 6
-    assert_eq!(menubar_category_item_count(5), 8, "Tmux category has 8 items");
+    assert_eq!(menubar_category_item_count(5), 12, "Tmux category has 12 items");
 
     // Help category is still at index 6
     assert_eq!(
