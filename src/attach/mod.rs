@@ -22,6 +22,7 @@ pub mod listener;
 pub mod msg;
 pub mod registry;
 pub mod view;
+pub mod screen_grid;
 pub mod session;
 pub mod wire_grid;
 pub mod size_owner;
@@ -30,6 +31,8 @@ pub mod size_owner;
 mod frame_tests;
 #[cfg(test)]
 mod compose_tests;
+#[cfg(test)]
+mod input_route_tests;
 #[cfg(test)]
 mod v2_golden_tests;
 #[cfg(test)]

@@ -56,6 +56,8 @@ pub fn start_attach(runtime_dir: &Path, name: &str, plane: &mut AutomationContro
     plane.set_attach_hub(hub.clone());
     let (req_tx, req_rx) = tokio::sync::mpsc::channel(IN_QUEUE_FRAMES);
     plane.set_attach_requests(req_rx);
+    let (compose_tx, compose_rx) = tokio::sync::mpsc::channel(IN_QUEUE_FRAMES);
+    plane.set_compose_requests(compose_rx);
     let host = Arc::new(HostInfo {
         name: name.to_string(),
         pid: std::process::id(),
@@ -63,7 +65,7 @@ pub fn start_attach(runtime_dir: &Path, name: &str, plane: &mut AutomationContro
         caps: Vec::new(),
         requests: Some(req_tx),
         hub: Some(hub.clone()),
-        compose: None, // enabled when the host compositor lands (thin-client PR 3)
+        compose: Some(compose_tx), // `compose` cap on: the plane composes `@screen` and applies `Event`s
     });
     let (tx, rx) = watch::channel(false);
     let task = tokio::spawn(async move {

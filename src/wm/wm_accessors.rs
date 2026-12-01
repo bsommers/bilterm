@@ -19,6 +19,18 @@ impl WindowManager {
         self.attach_origin = on;
     }
 
+    /// Test-only: starts (or restarts) recording every applied `Action`.
+    #[cfg(test)]
+    pub fn trace_actions(&mut self) {
+        self.action_trace = Some(Vec::new());
+    }
+
+    /// Test-only: the `Action`s applied since [`Self::trace_actions`], as debug strings.
+    #[cfg(test)]
+    pub fn take_action_trace(&mut self) -> Vec<String> {
+        self.action_trace.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
     pub fn is_attach_origin(&self) -> bool {
         self.attach_origin
     }

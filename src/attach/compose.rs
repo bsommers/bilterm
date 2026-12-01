@@ -293,6 +293,9 @@ pub enum ComposeRequest {
     Event { client: u64, ev: ClientEvent },
     Info { client: u64, info: ClientInfo },
     Env { client: u64, vars: Vec<(String, String)> },
+    /// A chunked paste exceeded its limit: drop the chunks buffered so far for `client`, and (when
+    /// `more`) the rest of that paste up to its final chunk.
+    PasteAbort { client: u64, more: bool },
 }
 
 pub type ComposeSink = tokio::sync::mpsc::Sender<ComposeRequest>;

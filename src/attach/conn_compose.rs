@@ -33,7 +33,7 @@ pub(super) fn handle(slot: &ClientSlot, host: &HostInfo, limits: &mut Limits, ms
                 let Some(hub) = &host.hub else {
                     return unsupported();
                 };
-                return match hub.resize(client, *cols, *rows) {
+                return match hub.resize_event(client, *cols, *rows) {
                     Ok(()) => Step::Continue,
                     Err(SizeError::BadDims(_)) => soft_step(ErrorCode::LimitExceeded, "terminal size out of bounds"),
                     Err(SizeError::ReadOnly) => soft_step(ErrorCode::ReadOnly, "read-only client"),
@@ -50,6 +50,8 @@ pub(super) fn handle(slot: &ClientSlot, host: &HostInfo, limits: &mut Limits, ms
                     limits.paste_total = 0;
                 }
                 if over {
+                    // Tell the plane to drop the chunks it already holds for this paste.
+                    let _ = sink.try_send(ComposeRequest::PasteAbort { client, more: *more });
                     return soft_step(ErrorCode::LimitExceeded, "paste too large");
                 }
             } else if let (ClientEvent::Key { .. } | ClientEvent::Mouse { .. }, Some(h)) = (&ev, &host.hub) {

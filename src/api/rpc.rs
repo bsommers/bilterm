@@ -212,6 +212,8 @@ pub struct AutomationControlPlane {
     pub(super) attach_requests: Option<tokio::sync::mpsc::Receiver<crate::attach::input::HostRequest>>,
     /// Streaming rendezvous with attach connections (`T-A6`); `None` without `--attach`.
     pub(super) attach_hub: Option<std::sync::Arc<crate::attach::hub::AttachHub>>,
+    /// v2 composed-screen input/publish state (`host_compose`); `None` without `--attach`.
+    pub(super) compose: Option<super::host_compose::ComposeState>,
     /// Name of the daemon this plane serves when it was started WITHOUT `--host-ptys` (its panes
     /// have no shell); command-sending RPCs then fail loudly instead of reporting success.
     pub(super) no_pty_daemon: Option<String>,
@@ -269,6 +271,7 @@ impl AutomationControlPlane {
             host_persist: None,
             attach_requests: None,
             attach_hub: None,
+            compose: None,
             no_pty_daemon: None,
             #[cfg(unix)]
             transfer_listener: None,

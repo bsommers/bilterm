@@ -9,6 +9,7 @@ pub mod handover;
 mod master_writer;
 #[cfg(unix)]
 mod reader;
+pub mod client_env;
 pub mod line_discipline;
 pub mod shell_integration;
 pub mod wake;
@@ -109,6 +110,7 @@ pub fn live_child_env(
 /// Injects `BILTERM_SOCKET`, `BILTERM_INSTANCE_PID`, `BILTERM_WORKSPACE_ID` and
 /// `BILTERM_PANE_ID` into a child's environment map (overriding inherited stale values).
 pub fn inject_live_env(env: &mut BTreeMap<String, String>, pane_id: usize) {
+    client_env::apply_active(env);
     let sock = live_socket();
     if sock.is_none() {
         env.remove("BILTERM_SOCKET");
