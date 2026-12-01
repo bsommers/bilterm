@@ -135,3 +135,23 @@ fn unknown_duplicate_and_capacity() {
     }
     assert_eq!(s.register(999, Role::Ro, 10, 10, ms(0)), Err(SizeError::TooManyClients));
 }
+
+#[test]
+fn resize_event_only_resizes_for_the_owner() {
+    let mut s = SizeOwner::default();
+    s.register(1, Role::Rw, 100, 30, ms(0)).unwrap();
+    s.register(2, Role::Rw, 90, 28, ms(1000)).unwrap(); // newest rw owns
+    assert_eq!((s.owner(), s.applied_size()), (Some(2), Some((90, 28))));
+    // Bystander: recorded, nothing applied, owner unchanged.
+    assert_eq!(s.resize_event(1, 120, 40, ms(5000)).unwrap(), Outcome::default());
+    assert_eq!((s.owner(), s.applied_size()), (Some(2), Some((90, 28))));
+    // Owner resize applies as usual (debounced after the previous apply).
+    assert_eq!(s.resize_event(2, 70, 20, ms(6000)).unwrap().apply, Some((70, 20)));
+    // Bystander types: takes ownership and its recorded size applies.
+    assert_eq!(s.activity(1, ms(7000)).unwrap().apply, Some((120, 40)));
+    // Errors: bad dims, ro, unknown.
+    assert!(matches!(s.resize_event(2, 0, 5, ms(8000)), Err(SizeError::BadDims(_))));
+    s.register(3, Role::Ro, 10, 10, ms(8000)).unwrap();
+    assert_eq!(s.resize_event(3, 20, 20, ms(8000)), Err(SizeError::ReadOnly));
+    assert_eq!(s.resize_event(9, 20, 20, ms(8000)), Err(SizeError::UnknownClient));
+}

@@ -251,6 +251,9 @@ pub struct WindowManager {
     api_origin: bool,
     /// True while applying an `Act` that came from an attach client (never allowed to kick).
     attach_origin: bool,
+    /// Test-only record of every applied `Action` (parity harness); `None` = off.
+    #[cfg(test)]
+    action_trace: Option<Vec<String>>,
     /// Optional attached `tmux -CC` Control Mode subprocess (`TMUX-03`, `ARCH-R05`).
     pub(crate) tmux_control: Option<crate::tmux::TmuxControlSubprocess>,
     /// Bi-directional `tmux -CC` Control Mode parser/router (`TMUX-03`, `ARCH-R05`).
@@ -436,6 +439,8 @@ impl WindowManager {
             command_data: None,
             api_origin: false,
             attach_origin: false,
+            #[cfg(test)]
+            action_trace: None,
             tmux_control: None,
             tmux_bridge: crate::tmux::TmuxControlBridge::new(),
             tmux_link: crate::tmux::link::TmuxLinkState::default(),
@@ -502,6 +507,10 @@ impl WindowManager {
 
     /// Executes a unified [`Action`] against the workspace and active pane (`ARCH-R01.1`).
     pub fn apply(&mut self, action: Action) -> Result<AppAction> {
+        #[cfg(test)]
+        if let Some(t) = self.action_trace.as_mut() {
+            t.push(format!("{action:?}"));
+        }
         // Any action may create, rename or delete a saved session: drop the Navigator's snapshot
         // before and after so rows rebuilt during or right after it are fresh (WR-05).
         self.drawer.invalidate_saved_sessions();

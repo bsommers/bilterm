@@ -5,6 +5,7 @@ mod agents_window;
 pub mod browser_keys;
 mod editor_keys;
 pub mod chord;
+pub mod client_event;
 pub mod clipboard_window;
 pub mod clipboard_window_keys;
 pub mod traffic_monitor;

@@ -45,6 +45,10 @@ impl AutomationControlPlane {
         self.attach_hub = Some(hub);
     }
 
+    pub(super) fn attach_reply_pub(&self, client: u64, code: crate::attach::msg::ErrorCode, message: String) {
+        self.attach_reply(client, code, message);
+    }
+
     fn attach_reply(&self, client: u64, code: crate::attach::msg::ErrorCode, message: String) {
         if let Some(h) = &self.attach_hub {
             h.reply(client, code, message);

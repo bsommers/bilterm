@@ -135,6 +135,25 @@ impl AttachHub {
         Ok(())
     }
 
+    /// v2 `Resize` event (see [`SizeOwner::resize_event`]): only the size owner's resize applies.
+    pub fn resize_event(&self, id: ClientId, cols: u16, rows: u16) -> Result<(), SizeError> {
+        let now = self.now();
+        let mut st = self.lock();
+        let out = st.owner.resize_event(id, cols, rows, now)?;
+        Self::note(&mut st, out.apply);
+        Ok(())
+    }
+
+    /// Size the host currently runs at (the size owner's last applied one).
+    pub fn applied_size(&self) -> Option<(u16, u16)> {
+        self.lock().owner.applied_size()
+    }
+
+    /// True while `id` is attached to the hub.
+    pub fn is_member(&self, id: ClientId) -> bool {
+        self.lock().replies.contains_key(&id)
+    }
+
     /// An `rw` client typed: it becomes the size owner.
     pub fn activity(&self, id: ClientId) {
         let now = self.now();

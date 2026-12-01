@@ -117,6 +117,23 @@ impl SizeOwner {
         Ok(self.reconcile(now))
     }
 
+    /// A v2 `Resize` event: the current owner (or any `rw` client while nobody owns) resizes as
+    /// `Resize` does; any other `rw` client only has its size recorded (applied if it later
+    /// becomes owner by typing), so a bystander window being dragged never resizes the host.
+    pub fn resize_event(&mut self, id: ClientId, cols: u16, rows: u16, now: Duration) -> Result<Outcome, SizeError> {
+        if self.owner.is_none() || self.owner == Some(id) {
+            return self.resize(id, cols, rows, now);
+        }
+        validate_dims(cols, rows)?;
+        let e = self.clients.iter_mut().find(|c| c.id == id).ok_or(SizeError::UnknownClient)?;
+        if e.role == Role::Ro {
+            return Err(SizeError::ReadOnly);
+        }
+        e.cols = cols;
+        e.rows = rows;
+        Ok(Outcome::default())
+    }
+
     /// `Input` from a client: an `rw` sender becomes owner. `ro` input is a no-op here
     /// (the input path rejects it separately).
     pub fn activity(&mut self, id: ClientId, now: Duration) -> Result<Outcome, SizeError> {

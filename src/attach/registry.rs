@@ -113,8 +113,17 @@ impl ClientRegistry {
         }
     }
 
+    pub fn contains(&self, id: u64) -> bool {
+        self.clients.contains_key(&id)
+    }
+
     pub fn is_attached(&self, id: u64) -> bool {
         self.clients.get(&id).is_some_and(|c| c.session.is_some())
+    }
+
+    /// Number of clients attached to the composed `@screen` session.
+    pub fn screen_clients(&self) -> usize {
+        self.clients.values().filter(|c| c.session.as_deref() == Some(super::compose::SCREEN_SESSION)).count()
     }
 
     /// The role the client attached with; `None` before `Attach`.
