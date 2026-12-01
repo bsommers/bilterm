@@ -23,7 +23,7 @@ pub fn execute_daemon_command(wm: &mut WindowManager, op: &DaemonSupervisorOp) -
     };
 
     // With a UI attached, start/stop wait on a worker; the result arrives as a status message.
-    if !wm.is_headless() {
+    if wm.runs_background_jobs() {
         let job = match op {
             DaemonSupervisorOp::Start { name, restart, limits, host_ptys } => Some(DaemonJob::Start {
                 name: name.clone().unwrap_or_else(|| "default".to_string()),

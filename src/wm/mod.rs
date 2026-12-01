@@ -26,6 +26,7 @@ pub mod agents_list_cmd;
 pub mod agents_geometry;
 pub mod agents_list_geometry;
 mod host_mode;
+pub mod host_parity;
 #[cfg(unix)]
 pub mod session_transfer;
 mod exit_handoff;
@@ -909,10 +910,10 @@ impl WindowManager {
         if self.tick_tmux_link(link_ms) {
             changed = true;
         }
-        if !self.headless_mode && self.tick_cursor_blink(Instant::now()) {
+        if self.runs_ui_effects() && self.tick_cursor_blink(Instant::now()) {
             changed = true;
         }
-        if !self.headless_mode && self.tick_lightcycle(Instant::now()) {
+        if self.runs_ui_effects() && self.tick_lightcycle(Instant::now()) {
             changed = true;
         }
         self.update_drawer_telemetry();

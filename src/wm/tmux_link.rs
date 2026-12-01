@@ -245,7 +245,7 @@ impl WindowManager {
             .map(|a| redact_ssh_argv(&a))
             .unwrap_or_default();
 
-        if self.tmux_link.connector.is_none() && self.headless_mode {
+        if self.tmux_link.connector.is_none() && self.model_only_panes() {
             // Headless without an injected connector: keep the `Connecting to ...` status on the
             // primary pane and wait for tests to attach a `from_channels` transport if desired.
             self.tmux_link.generation += 1;
@@ -265,7 +265,7 @@ impl WindowManager {
             "link.connect"
         );
 
-        if !self.headless_mode {
+        if self.runs_ui_effects() {
             self.tmux_link.machine.jitter_pct = crate::tmux::reconnect::LINK_JITTER_PCT;
         }
         let size = self.default_size;

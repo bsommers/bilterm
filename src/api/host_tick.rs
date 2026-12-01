@@ -83,7 +83,8 @@ impl AutomationControlPlane {
         let transferred = self.serve_transfers();
         #[cfg(not(unix))]
         let transferred = false;
-        let changed = self.wm.poll_all_ptys() | drained | resized | transferred;
+        let housekeeping = self.wm.ui_housekeeping_tick(Instant::now());
+        let changed = self.wm.poll_all_ptys() | drained | resized | transferred | housekeeping;
         let composed = self.compose_publish();
         self.attach_publish();
         let changed = changed | composed;
