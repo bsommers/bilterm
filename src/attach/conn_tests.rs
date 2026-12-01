@@ -16,7 +16,7 @@ use super::msg::*;
 use super::registry::SharedRegistry;
 
 fn host() -> Arc<HostInfo> {
-    Arc::new(HostInfo { name: "h".into(), pid: 7, version: "t".into(), caps: vec![], requests: None, hub: None })
+    Arc::new(HostInfo { name: "h".into(), pid: 7, version: "t".into(), caps: vec![], requests: None, hub: None, compose: None })
 }
 
 fn fast() -> ConnConfig {
@@ -113,7 +113,7 @@ async fn version_skew_is_refused_with_host_range() {
     let mut h = start(fast());
     h.peer.send(&hello(50, 60)).await;
     match h.peer.recv().await.unwrap() {
-        HostMsg::Refuse { host_proto_min, host_proto_max, .. } => assert_eq!((host_proto_min, host_proto_max), (1, 1)),
+        HostMsg::Refuse { host_proto_min, host_proto_max, .. } => assert_eq!((host_proto_min, host_proto_max), (1, 2)),
         m => panic!("{m:?}"),
     }
     assert_eq!(h.task.await.unwrap(), ConnEnd::Refused);

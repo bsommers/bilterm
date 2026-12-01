@@ -64,7 +64,7 @@ impl ConnStream {
                     }
                 }
             }
-            let pump = self.session.pump(&published.frames, now);
+            let pump = self.session.pump_published(published, now);
             for m in &pump.msgs {
                 if !out.push(m) {
                     return StreamEnd::Overflow;

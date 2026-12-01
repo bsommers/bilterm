@@ -10,7 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use super::diff::{ClientPaneView, DiffOutcome, PaneFrame};
-use super::layout::WireLayout;
+use super::wire_grid::WireDelta;
+use super::compose::SCREEN_PANE;
+use super::layout::{WireLayout, WirePaneInfo};
 use super::limits::*;
 use super::msg::{HostMsg, PaneId, Role};
 
@@ -51,6 +53,8 @@ struct PaneSync {
     view: Option<ClientPaneView>,
     blocked_since: Option<Duration>,
     resync_forced: bool,
+    /// Title last sent for this pane (composed screen only).
+    title: Option<String>,
 }
 
 impl PaneSync {
@@ -66,13 +70,20 @@ pub struct ClientSession {
     state: SessionState,
     last_layout: Option<WireLayout>,
     panes: BTreeMap<PaneId, PaneSync>,
+    /// Composed mode (`Attach{session:"@screen"}`): the only pane is the virtual screen.
+    screen: bool,
 }
 
 impl ClientSession {
     /// `pane_filter` is capped at `MAX_PANE_FILTER` entries (extra ids are ignored).
     pub fn new(role: Role, pane_filter: Option<&[PaneId]>) -> Self {
         let filter = pane_filter.map(|f| f.iter().copied().take(MAX_PANE_FILTER).collect());
-        Self { role, filter, state: SessionState::Active, last_layout: None, panes: BTreeMap::new() }
+        Self { role, filter, state: SessionState::Active, last_layout: None, panes: BTreeMap::new(), screen: false }
+    }
+
+    /// A composed-screen session: it is only ever sent the virtual `SCREEN_PANE`.
+    pub fn new_screen(role: Role) -> Self {
+        Self { screen: true, ..Self::new(role, None) }
     }
 
     pub fn role(&self) -> Role {
@@ -160,63 +171,93 @@ impl ClientSession {
         self.panes.retain(|id, _| live.contains(id));
 
         for id in live {
-            let frame = &frames.panes[&id];
-            let s = frame.snapshot();
-            if s.rows > MAX_ATTACH_ROWS || s.cols > MAX_ATTACH_COLS {
-                continue; // never ship (or hash-track) a grid beyond the wire clamp
-            }
-            let ps = self.panes.entry(id).or_default();
-            if ps.inflight() >= MAX_UNACKED_FRAMES as u64 {
-                let since = *ps.blocked_since.get_or_insert(now);
-                let blocked = now.saturating_sub(since);
-                if blocked >= KICK_DEADLINE {
-                    out.kick = true;
-                } else if blocked >= LAG_DEADLINE && !ps.resync_forced {
-                    ps.resync_forced = true;
-                    ps.view = None; // drop diff tracking; one Snapshot when the window frees
-                    out.resynced.push(id);
-                }
-                continue;
-            }
-            match ps.view.as_mut() {
-                None => {
-                    ps.sent_seq += 1;
-                    out.msgs.push(HostMsg::Snapshot {
-                        pane: id,
-                        seq: ps.sent_seq,
-                        generation: s.generation,
-                        body: frame.to_wire_grid().to_body(),
-                    });
-                    ps.view = Some(ClientPaneView::of(frame));
-                }
-                Some(view) => {
-                    let base_gen = view.generation;
-                    match view.advance(frame) {
-                        DiffOutcome::Unchanged => {}
-                        DiffOutcome::Delta(d) => {
-                            ps.sent_seq += 1;
-                            out.msgs.push(HostMsg::Delta {
-                                pane: id,
-                                base_gen,
-                                generation: s.generation,
-                                seq: ps.sent_seq,
-                                body: d.to_body(),
-                            });
-                        }
-                        DiffOutcome::NeedSnapshot => {
-                            ps.sent_seq += 1;
-                            out.msgs.push(HostMsg::Snapshot {
-                                pane: id,
-                                seq: ps.sent_seq,
-                                generation: s.generation,
-                                body: frame.to_wire_grid().to_body(),
-                            });
-                            ps.view = Some(ClientPaneView::of(frame));
-                        }
-                    }
-                }
-            }
+            self.sync_pane(id, &frames.panes[&id], now, &mut out);
         }
         out
+    }
+
+    /// What this client is owed from one published tick: the composed screen for an `@screen`
+    /// session, otherwise the per-pane frames. A composed session whose host has published no
+    /// screen yet (or whose grid exceeds the wire clamp) is owed nothing.
+    pub fn pump_published(&mut self, p: &super::hub::Published, now: Duration) -> Pump {
+        if !self.screen {
+            return self.pump(&p.frames, now);
+        }
+        let mut out = Pump::default();
+        let Some(frame) = p.screen.as_deref().filter(|_| self.state == SessionState::Active) else {
+            return out;
+        };
+        let snap = frame.snapshot();
+        let layout = WireLayout {
+            panes: vec![WirePaneInfo {
+                id: SCREEN_PANE,
+                title: String::new(), // the title rides in the grid body, so title changes never resend Layout
+                rows: snap.rows,
+                cols: snap.cols,
+                read_only: self.role == Role::Ro,
+            }],
+            z_order: vec![SCREEN_PANE],
+            active: SCREEN_PANE,
+        };
+        if self.last_layout.as_ref() != Some(&layout) {
+            out.msgs.push(HostMsg::Layout { body: layout.to_body() });
+            self.last_layout = Some(layout);
+        }
+        self.sync_pane(SCREEN_PANE, frame, now, &mut out);
+        out
+    }
+
+    /// Diffs one pane against what this client has and appends what it is owed to `out`.
+    pub(super) fn sync_pane(&mut self, id: PaneId, frame: &PaneFrame, now: Duration, out: &mut Pump) {
+        let s = frame.snapshot();
+        if s.rows > MAX_ATTACH_ROWS || s.cols > MAX_ATTACH_COLS {
+            return; // never ship (or hash-track) a grid beyond the wire clamp
+        }
+        let ps = self.panes.entry(id).or_default();
+        if ps.inflight() >= MAX_UNACKED_FRAMES as u64 {
+            let since = *ps.blocked_since.get_or_insert(now);
+            let blocked = now.saturating_sub(since);
+            if blocked >= KICK_DEADLINE {
+                out.kick = true;
+            } else if blocked >= LAG_DEADLINE && !ps.resync_forced {
+                ps.resync_forced = true;
+                ps.view = None; // drop diff tracking; one Snapshot when the window frees
+                out.resynced.push(id);
+            }
+            return;
+        }
+        let title_changed = frame.title().is_some() && ps.title.as_deref() != frame.title();
+        let snapshot = |ps: &mut PaneSync, out: &mut Pump| {
+            ps.sent_seq += 1;
+            let mut body = frame.to_wire_grid().to_body();
+            if let Some(t) = frame.title() {
+                body.insert("title".into(), t.into());
+                ps.title = Some(t.to_string());
+            }
+            out.msgs.push(HostMsg::Snapshot { pane: id, seq: ps.sent_seq, generation: s.generation, body });
+            ps.view = Some(ClientPaneView::of(frame));
+        };
+        let Some(view) = ps.view.as_mut() else {
+            snapshot(ps, out);
+            return;
+        };
+        let base_gen = view.generation;
+        let delta = match view.advance(frame) {
+            DiffOutcome::NeedSnapshot => {
+                snapshot(ps, out);
+                return;
+            }
+            DiffOutcome::Delta(d) => Some(d),
+            DiffOutcome::Unchanged => title_changed.then(WireDelta::default),
+        };
+        if let Some(d) = delta {
+            ps.sent_seq += 1;
+            let mut body = d.to_body();
+            if let (true, Some(t)) = (title_changed, frame.title()) {
+                body.insert("title".into(), t.into());
+                ps.title = Some(t.to_string());
+            }
+            out.msgs.push(HostMsg::Delta { pane: id, base_gen, generation: s.generation, seq: ps.sent_seq, body });
+        }
     }
 }

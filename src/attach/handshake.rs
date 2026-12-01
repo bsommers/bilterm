@@ -12,13 +12,18 @@ pub struct Refusal(pub String);
 
 /// Picks the protocol version for a client advertising `[client_min, client_max]`.
 pub fn negotiate(client_min: u16, client_max: u16) -> Result<u16, Refusal> {
+    negotiate_with(client_min, client_max, HOST_PROTO_MIN, HOST_PROTO_MAX)
+}
+
+/// As [`negotiate`] for a host speaking `[host_min, host_max]` (an older host, or a test double).
+pub fn negotiate_with(client_min: u16, client_max: u16, host_min: u16, host_max: u16) -> Result<u16, Refusal> {
     if client_min == 0 || client_min > client_max {
         return Err(Refusal(format!("invalid protocol range {client_min}..{client_max}")));
     }
-    let picked = client_max.min(HOST_PROTO_MAX);
-    if picked < client_min.max(HOST_PROTO_MIN) {
+    let picked = client_max.min(host_max);
+    if picked < client_min.max(host_min) {
         return Err(Refusal(format!(
-            "no common attach protocol: client {client_min}..{client_max}, host {HOST_PROTO_MIN}..{HOST_PROTO_MAX}; upgrade or restart the host"
+            "no common attach protocol: client {client_min}..{client_max}, host {host_min}..{host_max}; upgrade or restart the host"
         )));
     }
     Ok(picked)
@@ -33,6 +38,9 @@ mod tests {
         let cases: &[(u16, u16, Option<u16>)] = &[
             (1, 1, Some(1)),
             (1, 9, Some(HOST_PROTO_MAX)),
+            (1, 1, Some(1)),
+            (2, 2, Some(2)),
+            (1, 2, Some(2)),
             (0, 1, None),
             (2, 1, None),
             (HOST_PROTO_MAX + 1, HOST_PROTO_MAX + 5, None),

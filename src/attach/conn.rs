@@ -12,13 +12,14 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
+use super::compose::{ComposeSink, CAP_COMPOSE, SCREEN_SESSION};
 use super::frame::{Direction, Frame, FrameError, FrameReader, HANDSHAKE_MAX_PAYLOAD};
-use super::handshake::{HOST_PROTO_MAX, HOST_PROTO_MIN, negotiate};
+use super::handshake::{negotiate_with, HOST_PROTO_MAX, HOST_PROTO_MIN};
 use super::hub::AttachHub;
 use super::input::{HostRequest, InputError, RequestSink, TokenBucket, decode_input_b64};
 use super::limits::validate_dims;
 use super::limits::{
-    HANDSHAKE_MAX_BYTES, HANDSHAKE_TIMEOUT, INPUT_BURST_BYTES, INPUT_RATE_BYTES_PER_SEC, MAX_ACT_PER_SEC, MAX_MISSED_PINGS,
+    CONTROL_BURST, EVENT_BURST, HANDSHAKE_MAX_BYTES, HANDSHAKE_TIMEOUT, MAX_CONTROL_PER_SEC, MAX_EVENTS_PER_SEC, INPUT_BURST_BYTES, INPUT_RATE_BYTES_PER_SEC, MAX_ACT_PER_SEC, MAX_MISSED_PINGS,
     PING_INTERVAL,
 };
 use super::msg::{ByeReason, ClientMsg, ErrorCode, HostMsg, MsgError, Role};
@@ -45,6 +46,9 @@ pub struct HostInfo {
     pub requests: Option<RequestSink>,
     /// Streaming rendezvous with the control plane; `None` = control-only (no screen data).
     pub hub: Option<Arc<AttachHub>>,
+    /// Bounded queue for accepted v2 `Event`/`ClientInfo`/`Env`; `Some` is what makes the host
+    /// advertise the `compose` capability (it also needs `hub`).
+    pub compose: Option<ComposeSink>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -57,6 +61,13 @@ pub struct ConnConfig {
     pub input_burst: usize,
     /// Sustained `Act` messages per second (burst equals one second's worth).
     pub act_per_sec: u32,
+    /// Sustained composed-mode `Event`s per second (burst `EVENT_BURST`-scaled) and
+    /// `ClientInfo`/`Env` messages per second.
+    pub events_per_sec: u32,
+    pub control_per_sec: u32,
+    /// Highest protocol version this host will negotiate (default: the build's). Lowering it
+    /// makes the host behave as an older build, which is how the version matrix is tested.
+    pub max_proto: u16,
 }
 
 impl Default for ConnConfig {
@@ -68,6 +79,9 @@ impl Default for ConnConfig {
             input_rate: INPUT_RATE_BYTES_PER_SEC,
             input_burst: INPUT_BURST_BYTES,
             act_per_sec: MAX_ACT_PER_SEC,
+            events_per_sec: MAX_EVENTS_PER_SEC,
+            control_per_sec: MAX_CONTROL_PER_SEC,
+            max_proto: HOST_PROTO_MAX,
         }
     }
 }
@@ -160,21 +174,28 @@ where
         rx: Rx { reader: FrameReader::with_max_payload(HANDSHAKE_MAX_PAYLOAD), ready: VecDeque::new(), read_total: 0 },
         cfg,
     };
-    match timeout(cfg.handshake_timeout, handshake(&mut io, &slot, &host)).await {
+    let neg = match timeout(cfg.handshake_timeout, handshake(&mut io, &slot, &host)).await {
         Err(_) => {
             io.send_error(ErrorCode::BadRequest, "handshake timeout").await;
             return ConnEnd::HandshakeTimeout;
         }
         Ok(Err(end)) => return end,
-        Ok(Ok(())) => {}
-    }
+        Ok(Ok(neg)) => neg,
+    };
     // Hello accepted: widen the cap for later headers; buffered/queued bytes are kept so a
     // pipelined follow-up frame is not lost.
     io.rx.reader.set_max_payload(Direction::ClientToHost.max_payload());
-    control_loop(&mut io, &slot, &host, &mut shutdown).await
+    control_loop(&mut io, &slot, &host, &mut shutdown, neg).await
 }
 
-async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(io: &mut Io<S>, slot: &ClientSlot, host: &HostInfo) -> Result<(), ConnEnd> {
+/// What `Hello` settled on.
+#[derive(Clone, Copy, Debug)]
+struct Negotiated {
+    /// Proto >= 2, both sides listed `compose`, and the host can serve it.
+    compose: bool,
+}
+
+async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(io: &mut Io<S>, slot: &ClientSlot, host: &HostInfo) -> Result<Negotiated, ConnEnd> {
     let frame = match io.next_frame().await {
         Ok(Some(f)) => f,
         Ok(None) => return Err(ConnEnd::Eof),
@@ -199,25 +220,30 @@ async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(io: &mut Io<S>, slot: &Cli
         io.send_error(ErrorCode::BadRequest, "expected Hello").await;
         return Err(ConnEnd::HandshakeInvalid);
     };
-    let proto = match negotiate(proto_min, proto_max) {
+    let proto = match negotiate_with(proto_min, proto_max, HOST_PROTO_MIN, io.cfg.max_proto.clamp(HOST_PROTO_MIN, HOST_PROTO_MAX)) {
         Ok(p) => p,
         Err(r) => {
             io.send(&refuse(r.0)).await;
             return Err(ConnEnd::Refused);
         }
     };
+    let compose = proto >= 2 && host.compose.is_some() && host.hub.is_some() && caps.iter().any(|c| c == CAP_COMPOSE);
     slot.registry().lock().set_hello(slot.id(), client_kind, client_name, caps);
+    let mut host_caps: Vec<String> = host.caps.iter().filter(|c| *c != CAP_COMPOSE).cloned().collect();
+    if compose {
+        host_caps.push(CAP_COMPOSE.to_string());
+    }
     let ok = HostMsg::HelloOk {
         proto,
         host_version: host.version.clone(),
         host_name: host.name.clone(),
         host_pid: host.pid,
-        caps: host.caps.clone(),
+        caps: host_caps,
         // Session/pane listing arrives with `Layout` (T-A4); nothing to report from here.
         sessions: Vec::new(),
         client_id: slot.id(),
     };
-    if io.send(&ok).await { Ok(()) } else { Err(ConnEnd::WriteFailed) }
+    if io.send(&ok).await { Ok(Negotiated { compose }) } else { Err(ConnEnd::WriteFailed) }
 }
 
 fn refuse(reason: String) -> HostMsg {
@@ -245,7 +271,7 @@ fn soft(out: &mut OutQueue, code: ErrorCode, text: &str) -> bool {
 }
 
 /// Streaming state created by a successful `Attach` when the host has a hub.
-struct Streaming {
+pub(super) struct Streaming {
     conn: ConnStream,
     frames: watch::Receiver<Arc<super::hub::Published>>,
     replies: tokio::sync::mpsc::Receiver<HostMsg>,
@@ -262,6 +288,7 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
     slot: &ClientSlot,
     host: &HostInfo,
     shutdown: &mut watch::Receiver<bool>,
+    neg: Negotiated,
 ) -> ConnEnd {
     let Io { stream, rx, cfg } = io;
     let cfg = *cfg;
@@ -271,6 +298,10 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
     let mut limits = Limits {
         input: TokenBucket::new(cfg.input_rate, cfg.input_burst),
         act: TokenBucket::new(cfg.act_per_sec as usize, cfg.act_per_sec as usize),
+        events: TokenBucket::new(cfg.events_per_sec as usize, (cfg.events_per_sec.max(1) * EVENT_BURST / MAX_EVENTS_PER_SEC) as usize),
+        control: TokenBucket::new(cfg.control_per_sec as usize, (cfg.control_per_sec.max(1) * CONTROL_BURST / MAX_CONTROL_PER_SEC) as usize),
+        compose: neg.compose,
+        paste_total: 0,
     };
     let mut streaming: Option<StreamState> = None;
     let mut frames_rx: Option<watch::Receiver<Arc<super::hub::Published>>> = None;
@@ -405,19 +436,25 @@ async fn next_reply(s: &mut Option<tokio::sync::mpsc::Receiver<HostMsg>>) -> Opt
 }
 
 /// Per-connection rate limiters.
-struct Limits {
-    input: TokenBucket,
-    act: TokenBucket,
+pub(super) struct Limits {
+    pub(super) input: TokenBucket,
+    pub(super) act: TokenBucket,
+    pub(super) events: TokenBucket,
+    pub(super) control: TokenBucket,
+    /// `compose` was negotiated: v2 messages and `@screen` are allowed.
+    pub(super) compose: bool,
+    /// Bytes of the paste currently being chunked in (`Paste.more`); reset when it completes.
+    pub(super) paste_total: usize,
 }
 
-enum Step {
+pub(super) enum Step {
     Continue,
     Soft(ErrorCode, String),
     Attached(Box<Streaming>),
     End(ConnEnd),
 }
 
-fn soft_step(code: ErrorCode, text: &str) -> Step {
+pub(super) fn soft_step(code: ErrorCode, text: &str) -> Step {
     Step::Soft(code, text.to_string())
 }
 
@@ -438,6 +475,10 @@ fn handle(
             if validate_dims(cols, rows).is_err() {
                 return soft_step(ErrorCode::LimitExceeded, "terminal size out of bounds");
             }
+            let screen = session == SCREEN_SESSION;
+            if screen && !limits.compose {
+                return soft_step(ErrorCode::BadRequest, "compose capability not negotiated");
+            }
             let joined = match &host.hub {
                 Some(h) => match h.join(slot.id(), role, cols, rows) {
                     Ok(j) => Some(j),
@@ -450,7 +491,10 @@ fn handle(
             slot.registry().lock().set_attached(slot.id(), session, role, cols, rows);
             match joined {
                 Some(j) => Step::Attached(Box::new(Streaming {
-                    conn: ConnStream::new(ClientSession::new(role, pane_filter.as_deref()), j.guard),
+                    conn: ConnStream::new(
+                        if screen { ClientSession::new_screen(role) } else { ClientSession::new(role, pane_filter.as_deref()) },
+                        j.guard,
+                    ),
                     frames: j.frames,
                     replies: j.replies,
                 })),
@@ -466,6 +510,9 @@ fn handle(
             }
         }
         ClientMsg::ClipboardReply { .. } => Step::Continue,
+        m @ (ClientMsg::Event { .. } | ClientMsg::ClientInfo { .. } | ClientMsg::Env { .. }) => {
+            super::conn_compose::handle(slot, host, limits, m)
+        }
         ClientMsg::Ack { pane, seq } => match stream {
             Some(s) => match s.session.on_ack(pane, seq) {
                 Ok(()) | Err(AckError::UnknownPane) => Step::Continue,
@@ -529,12 +576,12 @@ fn handle(
     }
 }
 
-fn unsupported() -> Step {
+pub(super) fn unsupported() -> Step {
     soft_step(ErrorCode::UnknownMessage, "not supported by this host build yet")
 }
 
 /// Input and `Act` need a completed `Attach` with the `rw` role; `ro` observers are refused.
-fn require_rw(slot: &ClientSlot) -> Result<(), Step> {
+pub(super) fn require_rw(slot: &ClientSlot) -> Result<(), Step> {
     match slot.registry().lock().role_of(slot.id()) {
         Some(Role::Rw) => Ok(()),
         Some(Role::Ro) => Err(soft_step(ErrorCode::ReadOnly, "read-only client")),
@@ -542,8 +589,16 @@ fn require_rw(slot: &ClientSlot) -> Result<(), Step> {
     }
 }
 
+pub(super) fn enqueue_compose(sink: &ComposeSink, req: super::compose::ComposeRequest) -> Step {
+    match sink.try_send(req) {
+        Ok(()) => Step::Continue,
+        Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => soft_step(ErrorCode::RateLimited, "host busy"),
+        Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => Step::End(ConnEnd::HostShutdown),
+    }
+}
+
 /// Never awaits the plane: a full queue is back-pressure on this client, not a stall.
-fn enqueue(sink: &RequestSink, req: HostRequest) -> Step {
+pub(super) fn enqueue(sink: &RequestSink, req: HostRequest) -> Step {
     match sink.try_send(req) {
         Ok(()) => Step::Continue,
         Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => soft_step(ErrorCode::RateLimited, "host busy"),
