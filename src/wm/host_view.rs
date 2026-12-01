@@ -11,7 +11,7 @@ use crate::vt::snapshot::GridSnapshot;
 
 /// Borrowed, read-only view of a host workspace.
 pub struct HostView<'a> {
-    wm: &'a WindowManager,
+    pub(super) wm: &'a WindowManager,
 }
 
 impl WindowManager {

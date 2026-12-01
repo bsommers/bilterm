@@ -13,6 +13,8 @@ impl WindowManager {
         let pane = CompositePane::spawn(1, PtyConfig { rows, cols, ..Default::default() })?;
         let mut wm = Self::from_initial_pane(pane, true);
         wm.host_ptys = true;
+        // The host composes cell frames for clients (`host_compose`): panes keep cell-grid geometry.
+        wm.tui_cell_grid_mode = true;
         Ok(wm)
     }
 
