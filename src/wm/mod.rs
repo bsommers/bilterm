@@ -192,6 +192,8 @@ pub enum Modal {
     ExitGuard(crate::pane::ExitGuardState),
     /// Unified registry Find window (`:find agent|session|history`, Phase 50.1).
     Find { kind: find_cmd::FindKind, query: String, selected: usize },
+    /// Remote tmux manager window (`:tmux manager`, Ctrl+Alt+Q): remotes -> sessions -> windows.
+    TmuxManager { selected: usize, confirm_kill: bool },
 }
 
 /// Workspace focus target without `PaneId 0` sentinel collision (`ARCH-R02.4`).
