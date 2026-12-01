@@ -479,6 +479,8 @@ impl AutomationControlPlane {
             "agents.demo" => self.rpc_agents_demo(params),
             "session.map" => self.rpc_session_map(params),
             "remote.link" => self.rpc_remote_link(params),
+            "tmux.list" => self.rpc_tmux_list(params),
+            "tmux.op" => self.rpc_tmux_op(params),
             "find.agents" => self.find_rpc(FindKind::Agent, params),
             "find.sessions" => self.find_rpc(FindKind::Session, params),
             "find.history" => self.find_rpc(FindKind::History, params),
