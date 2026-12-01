@@ -322,7 +322,7 @@ fn category_titles_and_indices_unchanged() {
     let area_24 = Rect::new(0, 0, 80, 24);
     let rect_24 = menubar_dropdown_rect(5, area_24);
     assert!(rect_24.height <= 24, "dropdown height must be clamped to workspace height");
-    assert_eq!(rect_24.height, 10, "12 items + 2 borders = 14 rows");
+    assert_eq!(rect_24.height, 14, "12 items + 2 borders = 14 rows");
     // Phase 63-02: the pull-down is wider so the computed accelerator fits at the right.
     assert!(rect_24.width <= bilterm::ui::modals::MENUBAR_DROPDOWN_WIDTH, "dropdown width must be <= MENUBAR_DROPDOWN_WIDTH");
 
