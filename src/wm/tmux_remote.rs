@@ -25,23 +25,7 @@ impl WindowManager {
     /// `:ssh-tmux prefill`: puts the active pane into a clean command-prompt state with
     /// `:ssh-tmux ` typed, whatever mode it was in (modal, copy mode, raw passthrough, ...).
     pub(crate) fn prefill_ssh_tmux_prompt(&mut self) {
-        self.close_modal();
-        let pane = self.active_pane_mut();
-        if pane.copy_mode().active {
-            pane.exit_copy_mode();
-        }
-        if pane.hints_mode().active {
-            pane.exit_hints_mode();
-        }
-        pane.clear_canvas_search();
-        pane.prompt_mut().cancel_fuzzy_search();
-        pane.prompt_mut().history_popup_open = false;
-        pane.set_link_raw_input(false);
-        let prompt = pane.prompt_mut();
-        prompt.manual_raw_override = false;
-        prompt.force_command_prompt = true;
-        prompt.set_text(":ssh-tmux ");
-        pane.set_status_message(Some("Type <user@host> [session] and press Enter".to_string()));
+        self.prefill_prompt_text(":ssh-tmux ", "Type <user@host> [session] and press Enter");
     }
 
     /// While connected with the link's primary pane still unmapped (idle remote session: no

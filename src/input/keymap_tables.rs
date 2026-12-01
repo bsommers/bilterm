@@ -625,6 +625,44 @@ pub fn find_modal_key_action(key: KeyEvent) -> Option<Action> {
     }
 }
 
+/// Declarative key table of the Remote tmux manager window, consulted while
+/// `Modal::TmuxManager` is open. Every row lowers to `Action::RemoteTmux` and runs through
+/// `WindowManager::apply` (`ARCH-R01`); each op has a `:tmux manager <verb>` colon twin. The
+/// global chord `Ctrl+Alt+Q` (toggle) closes the window while it is open.
+pub const TMUX_MANAGER_BINDINGS: &[(KeyModifiers, KeyCode, Action)] = &[
+    (KeyModifiers::NONE, KeyCode::Esc, Action::RemoteTmux(RemoteTmuxOp::Close)),
+    (KeyModifiers::NONE, KeyCode::Char('q'), Action::RemoteTmux(RemoteTmuxOp::Close)),
+    (KeyModifiers::NONE, KeyCode::Up, Action::RemoteTmux(RemoteTmuxOp::Move(-1))),
+    (KeyModifiers::NONE, KeyCode::Char('k'), Action::RemoteTmux(RemoteTmuxOp::Move(-1))),
+    (KeyModifiers::NONE, KeyCode::Down, Action::RemoteTmux(RemoteTmuxOp::Move(1))),
+    (KeyModifiers::NONE, KeyCode::Char('j'), Action::RemoteTmux(RemoteTmuxOp::Move(1))),
+    (KeyModifiers::NONE, KeyCode::PageUp, Action::RemoteTmux(RemoteTmuxOp::Move(-10))),
+    (KeyModifiers::NONE, KeyCode::PageDown, Action::RemoteTmux(RemoteTmuxOp::Move(10))),
+    (KeyModifiers::NONE, KeyCode::Home, Action::RemoteTmux(RemoteTmuxOp::Move(i16::MIN))),
+    (KeyModifiers::NONE, KeyCode::End, Action::RemoteTmux(RemoteTmuxOp::Move(i16::MAX))),
+    (KeyModifiers::NONE, KeyCode::Enter, Action::RemoteTmux(RemoteTmuxOp::Activate)),
+    (KeyModifiers::NONE, KeyCode::Char('n'), Action::RemoteTmux(RemoteTmuxOp::NewWindowSel)),
+    (KeyModifiers::NONE, KeyCode::Char('s'), Action::RemoteTmux(RemoteTmuxOp::NewSessionSel)),
+    (KeyModifiers::NONE, KeyCode::Char('d'), Action::RemoteTmux(RemoteTmuxOp::DetachSel)),
+    (KeyModifiers::NONE, KeyCode::Char('x'), Action::RemoteTmux(RemoteTmuxOp::KillSel)),
+    (KeyModifiers::NONE, KeyCode::Char('r'), Action::RemoteTmux(RemoteTmuxOp::RenameSel)),
+    (KeyModifiers::NONE, KeyCode::Char('R'), Action::RemoteTmux(RemoteTmuxOp::RefreshSel)),
+    (KeyModifiers::NONE, KeyCode::F(5), Action::RemoteTmux(RemoteTmuxOp::RefreshSel)),
+];
+
+/// Looks up `key` in [`TMUX_MANAGER_BINDINGS`] (SHIFT dropped for `Char`/`BackTab`). `None` for
+/// unbound keys, which the window swallows (Tab is a deliberate no-op).
+pub fn tmux_manager_key_action(key: KeyEvent) -> Option<Action> {
+    let mods = match key.code {
+        KeyCode::Char(_) | KeyCode::BackTab => key.modifiers - KeyModifiers::SHIFT,
+        _ => key.modifiers,
+    };
+    TMUX_MANAGER_BINDINGS
+        .iter()
+        .find(|(m, code, _)| *m == mods && *code == key.code)
+        .map(|(_, _, action)| action.clone())
+}
+
 /// Declarative copy mode entry chords (Phase 63 re-points per OS).
 pub const COPY_ENTRY_CHORDS: &[(KeyModifiers, KeyCode, Action)] = &[
     (

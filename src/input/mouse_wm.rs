@@ -211,10 +211,22 @@ pub(super) fn handle_modal_mouse_event(
 
     let modal_outer = wm.active_modal_rect(workspace_area)?;
     if !rect_contains(modal_outer, mouse.column, mouse.row) {
+        if matches!(wm.modal(), crate::wm::Modal::TmuxManager { .. })
+            && matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left))
+        {
+            let close = crate::action::Action::RemoteTmux(crate::wm::tmux_manage_cmd::RemoteTmuxOp::Close);
+            let _ = wm.apply(close);
+            return Some(AppAction::Handled);
+        }
         return None;
     }
     if matches!(wm.modal(), crate::wm::Modal::Find { .. })
         && let Some(a) = crate::input::find_modal::handle_find_modal_mouse(wm, mouse, modal_outer, workspace_area)
+    {
+        return Some(a);
+    }
+    if matches!(wm.modal(), crate::wm::Modal::TmuxManager { .. })
+        && let Some(a) = crate::input::tmux_manager_keys::handle_tmux_manager_mouse(wm, mouse, modal_outer)
     {
         return Some(a);
     }
