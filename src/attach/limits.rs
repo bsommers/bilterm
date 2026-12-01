@@ -31,6 +31,22 @@ pub const MAX_ACT_CMD_BYTES: usize = 4096;
 pub const MAX_CLIPBOARD_BYTES: usize = 1024 * 1024;
 /// Bytes a client may send before the handshake completes (pre-auth bound).
 pub const HANDSHAKE_MAX_BYTES: usize = 4096;
+/// Max raw text bytes in one composed-mode `Paste` event chunk. Kept at `MAX_INPUT_BYTES` so even
+/// worst-case JSON escaping (6x for control characters) stays under `MAX_CLIENT_FRAME_BYTES`.
+pub const MAX_PASTE_CHUNK_BYTES: usize = MAX_INPUT_BYTES;
+/// Max total bytes of one chunked paste (`Paste.more = true` chain); matches the clipboard ceiling.
+pub const MAX_PASTE_TOTAL_BYTES: usize = MAX_CLIPBOARD_BYTES;
+/// Max bytes of a `Key.code` name and of `Key.text` (one grapheme cluster of composed input).
+pub const MAX_KEY_STRING_BYTES: usize = 32;
+/// Max entries in `Env.vars`.
+pub const MAX_ENV_VARS: usize = 32;
+/// Max bytes of an `Env` variable name.
+pub const MAX_ENV_NAME_BYTES: usize = 64;
+/// Max bytes of an `Env` variable value (`PATH`-like and socket paths fit).
+pub const MAX_ENV_VALUE_BYTES: usize = 4096;
+/// Max entries in `ClientInfo.graphics`, and bytes per entry / per other `ClientInfo` string.
+pub const MAX_INFO_GRAPHICS: usize = 16;
+pub const MAX_INFO_STRING_BYTES: usize = 32;
 /// Time allowed for the handshake to complete.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -47,6 +63,13 @@ pub const MAX_MISSED_PINGS: u32 = 3;
 pub const INPUT_RATE_BYTES_PER_SEC: usize = 1024 * 1024;
 pub const INPUT_BURST_BYTES: usize = 256 * 1024;
 pub const MAX_ACT_PER_SEC: u32 = 100;
+/// Sustained composed-mode `Event`s per second (key/mouse/focus/resize; paste text is metered
+/// against the input byte bucket as well) and the burst allowed on top.
+pub const MAX_EVENTS_PER_SEC: u32 = 1000;
+pub const EVENT_BURST: u32 = 2000;
+/// Sustained `ClientInfo` + `Env` messages per second (one shared bucket) and burst.
+pub const MAX_CONTROL_PER_SEC: u32 = 4;
+pub const CONTROL_BURST: u32 = 8;
 
 /// Why a size was rejected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

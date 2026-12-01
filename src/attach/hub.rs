@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, watch};
 
+use super::diff::PaneFrame;
 use super::limits::MAX_ATTACH_CLIENTS;
 use super::msg::{ErrorCode, HostMsg};
 use super::session::HostFrames;
@@ -21,7 +22,9 @@ const REPLY_QUEUE: usize = 8;
 /// One tick of host state shared by every client.
 #[derive(Debug, Default)]
 pub struct Published {
-    pub frames: HostFrames,
+    pub frames: Arc<HostFrames>,
+    /// The composed screen for `@screen` clients (`None` until the host publishes one).
+    pub screen: Option<Arc<PaneFrame>>,
     pub owner: Option<ClientId>,
     /// Size the host currently runs at (the size owner's), if any client has set one.
     pub size: Option<(u16, u16)>,
@@ -166,12 +169,25 @@ impl AttachHub {
         st.pending_apply.take()
     }
 
-    /// Plane side: publishes this tick's frames together with the current owner and size.
-    pub fn publish(&self, frames: HostFrames) {
+    fn emit(&self, frames: Arc<HostFrames>, screen: Option<Arc<PaneFrame>>) {
         let (owner, size) = {
             let st = self.lock();
             (st.owner.owner(), st.owner.applied_size())
         };
-        self.tx.send_replace(Arc::new(Published { frames, owner, size }));
+        self.tx.send_replace(Arc::new(Published { frames, screen, owner, size }));
+    }
+
+    /// Plane side: publishes this tick's frames together with the current owner and size. The
+    /// last composed screen (if any) is kept.
+    pub fn publish(&self, frames: HostFrames) {
+        let screen = self.tx.borrow().screen.clone();
+        self.emit(Arc::new(frames), screen);
+    }
+
+    /// Plane side: publishes (or clears) the composed screen served to `@screen` clients; the
+    /// per-pane frames of the last `publish` are kept.
+    pub fn publish_screen(&self, screen: Option<PaneFrame>) {
+        let frames = self.tx.borrow().frames.clone();
+        self.emit(frames, screen.map(Arc::new));
     }
 }

@@ -15,11 +15,25 @@ use crate::vt::snapshot::{CursorSnapshot, GridSnapshot};
 pub struct PaneFrame {
     snap: GridSnapshot,
     hashes: OnceLock<Vec<u64>>,
+    /// Composed-screen title (the virtual `@screen` pane only; `None` for real panes, which carry
+    /// theirs in `Layout`/`Title`). Capped to `MAX_LAYOUT_TITLE_BYTES`.
+    title: Option<String>,
 }
 
 impl PaneFrame {
     pub fn new(snap: GridSnapshot) -> Self {
-        Self { snap, hashes: OnceLock::new() }
+        Self { snap, hashes: OnceLock::new(), title: None }
+    }
+
+    /// A composed-screen frame: the grid plus the host window title.
+    pub fn with_title(snap: GridSnapshot, title: &str) -> Self {
+        let mut f = Self::new(snap);
+        f.title = Some(super::layout::clamp_title(title));
+        f
+    }
+
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
     }
 
     pub fn snapshot(&self) -> &GridSnapshot {

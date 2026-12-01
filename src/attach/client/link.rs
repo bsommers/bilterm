@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::timeout;
 
-use crate::attach::frame::{Direction, Frame, FrameError, FrameReader, ATTACH_PROTO_VERSION};
+use crate::attach::frame::{Direction, Frame, FrameError, FrameReader, ATTACH_PROTO_V1};
 use crate::attach::limits::HANDSHAKE_TIMEOUT;
 use crate::attach::msg::{ClientKind, ClientMsg, ErrorCode, HostMsg, MsgError, Role};
 
@@ -82,7 +82,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
     async fn handshake(&mut self, role: Role, cols: u16, rows: u16) -> Result<(), LinkError> {
         self.send(&ClientMsg::Hello {
             proto_min: 1,
-            proto_max: ATTACH_PROTO_VERSION,
+            proto_max: ATTACH_PROTO_V1, // `bilterm attach` is a v1 client; the thin client (v2) is separate
             client_kind: ClientKind::Tui,
             client_name: "bilterm-attach".into(),
             caps: Vec::new(),

@@ -29,7 +29,7 @@ fn round_trip() {
     let bytes = sample(br#"{"t":"ping","n":1}"#);
     let (f, used) = decode_one(&bytes, MAX_CLIENT_FRAME_BYTES).unwrap().unwrap();
     assert_eq!(used, bytes.len());
-    assert_eq!(f.proto_version, ATTACH_PROTO_VERSION);
+    assert_eq!(f.proto_version, ATTACH_PROTO_V1);
     assert_eq!(f.msg_type(C2H), Some(MsgType::Ping));
     assert_eq!(f.msg_type(Direction::HostToClient), None);
     assert_eq!(f.payload, br#"{"t":"ping","n":1}"#);
@@ -137,7 +137,7 @@ fn msg_type_table_is_unique_and_directional() {
         assert_eq!(MsgType::from_u8(t as u8), Some(t));
         assert_eq!(t.direction() == C2H, (t as u8) < 0x80);
     }
-    assert_eq!(seen.len(), 23);
+    assert_eq!(seen.len(), 26);
 }
 
 #[test]
