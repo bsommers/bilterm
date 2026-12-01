@@ -29,6 +29,7 @@ mod host_mode;
 #[cfg(unix)]
 pub mod session_transfer;
 mod exit_handoff;
+pub mod host_compose;
 pub mod host_view;
 mod attach_resize;
 mod pane_input;
