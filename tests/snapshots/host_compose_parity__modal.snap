@@ -1,0 +1,37 @@
+---
+source: tests/host_compose_parity.rs
+expression: text
+---
+┌⠿[1] alpha [#1] (Z:1/2) ──────────────[_][□][X]─┐╔⠿[2] beta [#2] (Z:2/2) ═══════════════[_][□][X]═╗
+│A┌╣ BILTERM 3270 // CMD [TOP] ╠────────[▲][▼]─┐ │║B╔╣ BILTERM 3270 // CMD [TOP] ╠════════[▲][▼]═╗ ║
+│ │==>                                         │ │║ ║==>                                         ║ ║
+│ └────────────────────────────────────────────┘ │║ ╚════════════════════════════════════════════╝ ║
+│                                                │║                                                ║
+│          ╔ [F1] BILTERM 3270 // TURBO VISION HELP (Up/Down/PgUp/PgDn, Esc/F1[_][□][X]3╗          ║
+│          ║ ═══ LEADER PREFIX (Ctrl+X), DETACH & GLOBAL HOTKEYS ═══                    ║          ║
+│          ║ Ctrl+X <key>                    Universal Leader Prefix (works in Command B║          ║
+│          ║ Ctrl+X ? / F1 / :help           Toggle this interactive Help & :colon Comma║          ║
+│          ║ Ctrl+X D / :detach [name]       Detach client & save the multi-pane window ║          ║
+│          ║ :attach [name] / bilterm -a     Re-attach & restore saved/detached multi-pa║          ║
+│          ║ bilterm ls / bilterm sessions   List live background daemon sockets & saved║          ║
+│          ║ :daemon [list|status|start|stop|switch|prune]Supervise background daemons: ║          ║
+│          ║ Ctrl+P / :palette               Open Fuzzy Command Palette (nucleo-matcher ║          ║
+│          ║ Ctrl+X - / F2 / Alt+H           Split focused composite pane horizontally (║          ║
+│          ║ Ctrl+X | / Alt+V                Split focused composite pane vertically (Le║          ║
+│          ║ :ssh <user@host> [port]         Spawn a new CompositePane connected via SSH║          ║
+│          ║ :ssh-tmux <user@host> [session] Connect pane to remote persistent tmux -CC ║          ║
+│          ║ F11 / :modern / :liquid / :tron / :styleSwitch UI between Classic Retro, Sn║          ║
+│          ║ Ctrl+X z / F5 / Alt+Z           Toggle maximize/zoom on focused pane       ║          ║
+│          ║ Ctrl+X o / F6 / Ctrl+Tab / Alt+TabShuffle pane deck top-to-bottom (next win║          ║
+│          ║ Ctrl+Alt+X / Ctrl+Alt+Z / Ctrl+Alt+Tab / Ctrl+Alt+Shift+TabKeyboard focus a║          ║
+│          ║ Ctrl+X 1..9 / Alt+1..9          Selectively raise & focus pane #1..#9      ║          ║
+│          ║ Ctrl+Alt+B / Leader . / :browserToggle Chrome Engine Web Browser Canvas in ║          ║
+│          ║ Ctrl+Alt+Y / Leader ' / :video  Toggle Video Player Canvas in active pane  ║          ║
+│          ║ Cmd+L / Ctrl+Shift+L / Ctrl+X M / Window mode sToggle Tiled Splits vs Z-Ord║          ║
+│          ╚════════════════════════════════════════════════════════════════════════════◢          ║
+│                                                │║                                                ║
+│                                                │║                                                ║
+│                                                │║                                                ║
+│3270-OIA│ ● READY │ INPUT: CMD BOX │ PIN:TOP │ ⌖│║3270-OIA│ ● READY │ INPUT: CMD BOX │ PIN:TOP │ ⌖║
+└────────────────────────────────────────────────◢╚════════════════════════════════════════════════◢
+style-digest: cff653414d1bb183
