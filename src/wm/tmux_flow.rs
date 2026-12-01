@@ -99,7 +99,7 @@ impl WindowManager {
         let generation = self.tmux_link.generation.to_string();
         if self.tmux_link.aux.notes.get("state_marker_gen") != Some(&generation) {
             self.tmux_link.aux.notes.insert("state_marker_gen".to_string(), generation);
-            let marker = if self.headless_mode {
+            let marker = if self.model_only_panes() {
                 crate::tmux::pane_state::STATE_MARKER.to_string()
             } else {
                 let nanos = self.tmux_link.epoch.elapsed().as_nanos() as u64;

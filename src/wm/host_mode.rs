@@ -15,6 +15,7 @@ impl WindowManager {
         wm.host_ptys = true;
         // The host composes cell frames for clients (`host_compose`): panes keep cell-grid geometry.
         wm.tui_cell_grid_mode = true;
+        wm.apply_host_parity_defaults(rows, cols);
         Ok(wm)
     }
 
