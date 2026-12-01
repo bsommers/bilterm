@@ -63,6 +63,7 @@ pub fn start_attach(runtime_dir: &Path, name: &str, plane: &mut AutomationContro
         caps: Vec::new(),
         requests: Some(req_tx),
         hub: Some(hub.clone()),
+        compose: None, // enabled when the host compositor lands (thin-client PR 3)
     });
     let (tx, rx) = watch::channel(false);
     let task = tokio::spawn(async move {

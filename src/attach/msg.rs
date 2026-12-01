@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::compose::{validate_env, ClientEvent, ClientInfo as ClientInfoBody};
 use super::frame::{encode_frame, Direction, Frame, FrameError, MsgType};
 use super::limits::{self, *};
 
@@ -75,6 +76,12 @@ pub enum ClientMsg {
     Ack { pane: PaneId, seq: u64 },
     Ping { n: u64 },
     ClipboardReply { req_id: u64, #[serde(default)] data_b64: Option<String>, #[serde(default)] denied: bool },
+    /// v2 (`compose`): one input event for the composed screen. `rw` clients only.
+    Event { ev: ClientEvent },
+    /// v2 (`compose`): terminal/window facts; allowed before `Attach`.
+    ClientInfo { info: ClientInfoBody },
+    /// v2 (`compose`): allowlisted environment for panes spawned on this client's behalf.
+    Env { vars: Vec<(String, String)> },
 }
 
 /// Host -> client messages.
@@ -158,6 +165,9 @@ impl ClientMsg {
             Self::Ack { .. } => MsgType::Ack,
             Self::Ping { .. } => MsgType::Ping,
             Self::ClipboardReply { .. } => MsgType::ClipboardReply,
+            Self::Event { .. } => MsgType::Event,
+            Self::ClientInfo { .. } => MsgType::ClientInfo,
+            Self::Env { .. } => MsgType::Env,
         }
     }
 
@@ -200,6 +210,9 @@ impl ClientMsg {
                     Ok(())
                 }
             }
+            Self::Event { ev } => ev.validate(),
+            Self::ClientInfo { info } => info.validate(),
+            Self::Env { vars } => validate_env(vars),
             Self::Detach {} | Self::Ack { .. } | Self::Ping { .. } => Ok(()),
         }
     }
@@ -213,6 +226,9 @@ impl ClientMsg {
     /// Decodes and validates a client -> host frame.
     pub fn decode(frame: &Frame) -> Result<Self, MsgError> {
         let ty = frame.msg_type(Direction::ClientToHost).ok_or(MsgError::UnknownType(frame.type_code))?;
+        if frame.proto_version < ty.min_proto() {
+            return Err(MsgError::UnknownType(frame.type_code)); // a v2 message under a v1 header
+        }
         let msg: Self = parse_payload(frame)?;
         if msg.msg_type() != ty {
             return Err(MsgError::TypeMismatch);
@@ -250,6 +266,9 @@ impl HostMsg {
 
     pub fn decode(frame: &Frame) -> Result<Self, MsgError> {
         let ty = frame.msg_type(Direction::HostToClient).ok_or(MsgError::UnknownType(frame.type_code))?;
+        if frame.proto_version < ty.min_proto() {
+            return Err(MsgError::UnknownType(frame.type_code));
+        }
         let msg: Self = parse_payload(frame)?;
         if msg.msg_type() != ty {
             return Err(MsgError::TypeMismatch);

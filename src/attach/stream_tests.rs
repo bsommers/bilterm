@@ -72,6 +72,7 @@ fn rig() -> Rig {
         caps: vec![],
         requests: Some(tx),
         hub: Some(hub.clone()),
+        compose: None,
     });
     let reg = SharedRegistry::new(MAX_ATTACH_CLIENTS);
     let (sd, _) = watch::channel(false);

@@ -79,10 +79,10 @@ fn msg_type_codes_are_pinned() {
 
 #[test]
 fn golden_rejections() {
-    // Newer proto version, reserved flag, oversize client frame: all rejected from header bytes.
-    let mut v2 = unhex(PING);
-    v2[5] = 2;
-    assert_eq!(decode_one(&v2, MAX_CLIENT_FRAME_BYTES), Err(FrameError::UnsupportedVersion(2)));
+    // Newer proto version (3), reserved flag, oversize client frame: all rejected from header bytes.
+    let mut v3 = unhex(PING);
+    v3[5] = 3;
+    assert_eq!(decode_one(&v3, MAX_CLIENT_FRAME_BYTES), Err(FrameError::UnsupportedVersion(3)));
     let mut fl = unhex(PING);
     fl[7] = 0x02;
     assert_eq!(decode_one(&fl, MAX_CLIENT_FRAME_BYTES), Err(FrameError::BadFlags(2)));

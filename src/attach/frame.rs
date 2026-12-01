@@ -12,8 +12,12 @@ use super::limits::{HANDSHAKE_MAX_BYTES, MAX_ATTACH_FRAME_BYTES, MAX_CLIENT_FRAM
 
 pub const MAGIC: [u8; 4] = *b"BTHS";
 pub const HEADER_LEN: usize = 12;
-/// Protocol version this build speaks.
-pub const ATTACH_PROTO_VERSION: u16 = 1;
+/// Highest protocol version this build speaks (v2 adds the `compose` capability and the
+/// `Event`/`ClientInfo`/`Env` messages; see `docs/plans/thin-client-ui.md` section 2.3).
+pub const ATTACH_PROTO_VERSION: u16 = 2;
+/// The original protocol. Every v1 message type is still stamped with this header version, so an
+/// unmodified v1 peer parses everything a v2 peer sends it for a v1 session.
+pub const ATTACH_PROTO_V1: u16 = 1;
 pub const FLAG_BINARY: u8 = 0b0000_0001;
 pub const FLAG_COMPRESSED: u8 = 0b0000_0010;
 /// Flag bits a v1 peer may set.
@@ -51,6 +55,12 @@ pub enum MsgType {
     Ack = 0x07,
     Ping = 0x08,
     ClipboardReply = 0x09,
+    /// v2: composed-mode input event (`compose` capability).
+    Event = 0x0a,
+    /// v2: client environment facts.
+    ClientInfo = 0x0b,
+    /// v2: allowlisted client environment variables.
+    Env = 0x0c,
     HelloOk = 0x81,
     Refuse = 0x82,
     Layout = 0x83,
@@ -68,9 +78,9 @@ pub enum MsgType {
 }
 
 impl MsgType {
-    pub const ALL: [MsgType; 23] = [
+    pub const ALL: [MsgType; 26] = [
         Self::Hello, Self::Attach, Self::Detach, Self::Input, Self::Act, Self::Resize, Self::Ack,
-        Self::Ping, Self::ClipboardReply, Self::HelloOk, Self::Refuse, Self::Layout, Self::Snapshot,
+        Self::Ping, Self::ClipboardReply, Self::Event, Self::ClientInfo, Self::Env, Self::HelloOk, Self::Refuse, Self::Layout, Self::Snapshot,
         Self::Delta, Self::Scrollback, Self::Bell, Self::Title, Self::Exit, Self::ClipboardSet,
         Self::Resized, Self::Error, Self::Pong, Self::Bye,
     ];
@@ -78,6 +88,15 @@ impl MsgType {
     /// `None` for codes this build does not know (the caller answers `unknown_message`).
     pub fn from_u8(code: u8) -> Option<Self> {
         Self::ALL.iter().copied().find(|t| *t as u8 == code)
+    }
+
+    /// Lowest protocol version in which this message exists; also the header version it is
+    /// stamped with.
+    pub const fn min_proto(self) -> u16 {
+        match self {
+            Self::Event | Self::ClientInfo | Self::Env => 2,
+            _ => ATTACH_PROTO_V1,
+        }
     }
 
     pub const fn direction(self) -> Direction {
@@ -178,7 +197,7 @@ pub fn parse_header(buf: &[u8], max_payload: usize) -> Result<Option<Header>, Fr
     Ok(Some(Header { proto_version, type_code: buf[6], flags, len }))
 }
 
-/// Encodes one frame at the current protocol version, enforcing the direction's cap.
+/// Encodes one frame (header version = the message type's `min_proto`), enforcing the direction's cap.
 pub fn encode_frame(type_code: u8, flags: u8, payload: &[u8], dir: Direction) -> Result<Vec<u8>, FrameError> {
     encode_frame_with_max(type_code, flags, payload, dir.max_payload())
 }
@@ -198,7 +217,8 @@ pub fn encode_frame_with_max(
     }
     let mut out = Vec::with_capacity(HEADER_LEN + payload.len());
     out.extend_from_slice(&MAGIC);
-    out.extend_from_slice(&ATTACH_PROTO_VERSION.to_be_bytes());
+    let version = MsgType::from_u8(type_code).map_or(ATTACH_PROTO_V1, MsgType::min_proto);
+    out.extend_from_slice(&version.to_be_bytes());
     out.push(type_code);
     out.push(flags);
     out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
