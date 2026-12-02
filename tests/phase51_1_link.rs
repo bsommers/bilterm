@@ -338,14 +338,6 @@ fn second_connect_refused_and_same_target_reuses_primary() {
     assert!(matches!(wm.tmux_link_state(), LinkState::Failed { .. }));
     let panes_before = wm.pane_count();
 
-    // Another target while Failed (before forget) is refused:
-    let err = wm
-        .connect_ssh_tmux("other@box", "main", vec![])
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("already"), "{err}");
-    assert_eq!(wm.pane_count(), panes_before);
-
     // Same target + session reuses the primary pane and spawns again:
     let reused = wm.connect_ssh_tmux("me@box", "main", vec![]).unwrap();
     assert_eq!(reused, id);

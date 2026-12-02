@@ -661,6 +661,7 @@ pub fn parse_colon_command(input: &str) -> Option<Result<ColonCommand, String>> 
         }
         "context" => Some(super::parse_context::parse(&parts[1..])),
         "coords" => Some(super::parse_coords::parse(&parts[1..])),
+        "tmux" => Some(super::parse_tmux::parse(&parts[1..])),
         "traffic" | "netmon" => Some(super::parse_traffic::parse(&parts[1..])),
         "clipboard" | "clips" | "clip" | "cb" | "buffers" | "yank-history" | "yank-ring" => {
             Some(super::parse_clipboard::parse(&parts[1..]))

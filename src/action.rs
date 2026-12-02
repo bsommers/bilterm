@@ -191,6 +191,8 @@ pub enum Action {
     RemoteDisconnect(String),
     /// `:ssh-tmux reconnect|disconnect|info|prefill` - the persistent tmux link verbs (Phase 51.1, UNI-R01).
     RemoteLink(crate::wm::link_cmd::RemoteLinkOp),
+    /// `:tmux ...` - remote tmux manager: windows, panes, sessions on linked remotes and the manager window.
+    RemoteTmux(crate::wm::tmux_manage_cmd::RemoteTmuxOp),
     DrawerToggle,
     DrawerFocus,
     DrawerDock(Option<DrawerEdge>),
@@ -569,6 +571,7 @@ impl Action {
             Self::CommandWindow(op) => op.colon_form(),
             Self::ClipboardWindow(op) => op.colon_form(),
             Self::TrafficMonitor(op) => op.colon_form(),
+            Self::RemoteTmux(op) => op.colon_form(),
             Self::KeyboardFocus(op) => op.colon_form(),
             Self::Coords(op) => crate::colon_command::coords_colon_form(op),
             Self::Context(op) => op.colon_form(),

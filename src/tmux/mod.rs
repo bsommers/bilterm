@@ -1,5 +1,6 @@
 pub mod decode;
 pub mod hydrate;
+pub mod inventory;
 pub mod link;
 pub mod reconnect;
 pub mod list_panes;
@@ -320,6 +321,12 @@ pub struct TmuxControlBridge {
     state_marker: Option<String>,
     /// tmux panes paused by the server (`%pause`), waiting for the WM to re-capture and continue.
     paused: BTreeSet<usize>,
+    /// tmux `$N` of the attached session (from `%session-changed`).
+    session_id: Option<usize>,
+    /// A session or window event arrived since the WM last refreshed the remote inventory.
+    pub(crate) inventory_dirty: bool,
+    /// New name of the attached session after a `%session-renamed`, until the WM consumes it.
+    pub(crate) renamed_session: Option<String>,
 }
 
 impl TmuxControlBridge {
@@ -657,20 +664,41 @@ impl TmuxControlBridge {
                 }
             }
             TmuxControlEvent::WindowClose { window_id } => {
+                self.inventory_dirty = true;
                 for p in self.window_panes(*window_id) {
                     self.drop_tmux_pane(p);
                 }
                 self.window_names.remove(window_id);
             }
+            TmuxControlEvent::WindowAdd { .. } => self.inventory_dirty = true,
             TmuxControlEvent::WindowRenamed { window_id, name } => {
+                self.inventory_dirty = true;
                 // Remote-influenced text: bound both the name and the number of tracked windows.
                 if self.window_names.len() < 1024 || self.window_names.contains_key(window_id) {
                     let capped: String = name.chars().take(256).collect();
                     self.window_names.insert(*window_id, capped);
                 }
             }
-            TmuxControlEvent::SessionChanged { name, .. } => {
+            TmuxControlEvent::SessionChanged { session_id, name } => {
+                self.session_id = Some(*session_id);
                 self.active_session_name = Some(name.clone());
+                self.inventory_dirty = true;
+            }
+            TmuxControlEvent::Other(l) if l.starts_with("%sessions-changed") => {
+                self.inventory_dirty = true;
+            }
+            TmuxControlEvent::Other(l) if l.starts_with("%session-renamed ") => {
+                self.inventory_dirty = true;
+                // `%session-renamed $<id> <name>`: only the attached session matters here.
+                let mut it = l["%session-renamed ".len()..].splitn(2, ' ');
+                let id = it.next().and_then(|t| t.strip_prefix('$')).and_then(|n| n.parse::<usize>().ok());
+                if id.is_some() && id == self.session_id
+                    && let Some(name) = it.next()
+                {
+                    let name = crate::vt::sanitize_display(name, inventory::NAME_CAP);
+                    self.active_session_name = Some(name.clone());
+                    self.renamed_session = Some(name);
+                }
             }
             TmuxControlEvent::Exit { reason } => {
                 self.exited = true;

@@ -141,6 +141,10 @@ pub const MENUBAR_CATEGORIES: &[MenuCategory] = &[
             mi("Reconnect link", ":ssh-tmux reconnect", 'E'),
             mi("Disconnect link", ":ssh-tmux disconnect", 'D'),
             mi("Link info", ":ssh-tmux info", 'I'),
+            mi("Remote tmux manager", ":tmux manager toggle", 'M'),
+            mi("New remote window", ":tmux new-window", 'W'),
+            mi("Split remote pane |", ":tmux split h", 'P'),
+            mi("Refresh remote list", ":tmux refresh", 'F'),
         ],
     },
     MenuCategory {

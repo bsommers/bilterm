@@ -90,6 +90,11 @@ pub mod stt_ops;
 pub mod tmux_flow;
 pub mod tmux_io;
 pub mod tmux_link;
+pub mod tmux_slots;
+pub mod tmux_manage;
+pub mod tmux_manage_cmd;
+pub mod tmux_manager;
+pub mod tmux_tree;
 pub mod tmux_remote;
 pub mod traffic;
 pub mod traffic_monitor;
@@ -187,6 +192,8 @@ pub enum Modal {
     ExitGuard(crate::pane::ExitGuardState),
     /// Unified registry Find window (`:find agent|session|history`, Phase 50.1).
     Find { kind: find_cmd::FindKind, query: String, selected: usize },
+    /// Remote tmux manager window (`:tmux manager`, Ctrl+Alt+Q): remotes -> sessions -> windows.
+    TmuxManager { selected: usize, confirm_kill: bool },
 }
 
 /// Workspace focus target without `PaneId 0` sentinel collision (`ARCH-R02.4`).
@@ -261,6 +268,8 @@ pub struct WindowManager {
     pub(crate) tmux_bridge: crate::tmux::TmuxControlBridge,
     /// Persistent SSH + tmux link record: target, state machine, transport (Phase 51.1).
     pub(crate) tmux_link: crate::tmux::link::TmuxLinkState,
+    /// Further remote tmux links, parked while another one is active (`wm::tmux_slots`).
+    pub(crate) link_slots: Vec<tmux_slots::LinkSlot>,
     /// Navigator-style slide-out Sessions / Windows / Panes & Fleet drawer runtime state (`DRW-01`, `DRW-02`).
     pub(crate) drawer: WorkspaceDrawer,
     /// Per-pane agent state tracker (`FLT-01`, Phase 50-03).
@@ -445,6 +454,7 @@ impl WindowManager {
             tmux_control: None,
             tmux_bridge: crate::tmux::TmuxControlBridge::new(),
             tmux_link: crate::tmux::link::TmuxLinkState::default(),
+            link_slots: Vec::new(),
             drawer: WorkspaceDrawer::new(),
             agents: agent_state::AgentTracker::new(),
             lightcycle: lightcycle::LightCycleClock::default(),

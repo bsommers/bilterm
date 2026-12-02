@@ -68,16 +68,18 @@ impl WindowManager {
             }
         }
         collect_pane_cells(&self.quick_terminal.pane, &mut found);
-        if let Some(cell) = self.tmux_link.driver.as_ref().and_then(|d| d.traffic_cell()) {
-            let (dest, session) = match self.tmux_link.target.as_ref() {
-                Some(t) => (host_part(t.dest()), t.session.clone()),
-                None => ("unknown".to_string(), String::new()),
-            };
-            let origin = Origin::TmuxLink { dest, session };
-            found.push((cell, ChannelMeta::new(origin, "tmux-link", None, Role::Wire)));
-        }
-        if let Some(cell) = self.tmux_control.as_ref().and_then(|c| c.traffic.clone()) {
-            found.push((cell, ChannelMeta::new(Origin::TmuxLocal, "tmux-local", None, Role::Wire)));
+        for v in self.link_views_all() {
+            if let Some(cell) = v.link.driver.as_ref().and_then(|d| d.traffic_cell()) {
+                let (dest, session) = match v.link.target.as_ref() {
+                    Some(t) => (host_part(t.dest()), t.session.clone()),
+                    None => ("unknown".to_string(), String::new()),
+                };
+                let origin = Origin::TmuxLink { dest, session };
+                found.push((cell, ChannelMeta::new(origin, "tmux-link", None, Role::Wire)));
+            }
+            if let Some(cell) = v.control.and_then(|c| c.traffic.clone()) {
+                found.push((cell, ChannelMeta::new(Origin::TmuxLocal, "tmux-local", None, Role::Wire)));
+            }
         }
         for (cell, meta) in found {
             self.traffic_meter.adopt(cell, meta);

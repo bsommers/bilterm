@@ -715,6 +715,7 @@ const COLON_COMMANDS: &[(&str, &[&str])] = &[
     (":remote", &["list", "status", "add ", "exec ", "disconnect "]),
     (":ssh", &["list", "-p ", "user@host"]),
     (":ssh-tmux", &["list", "reconnect", "disconnect", "info", "prefill", "user@host"]),
+    (":tmux", &["manager", "list", "refresh", "new-window", "split", "new-session", "attach", "detach", "kill-session", "kill-window", "rename-session", "rename-window", "select-window"]),
     (":modern", &["on", "off", "toggle"]),
     (":liquid", &["on", "off", "toggle"]),
     (":tron", &["on", "off", "toggle"]),

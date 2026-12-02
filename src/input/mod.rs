@@ -18,6 +18,7 @@ mod drawer_drag;
 pub mod drawer_navigator;
 pub mod encode;
 pub mod find_modal;
+pub mod tmux_manager_keys;
 pub mod daemon_window;
 pub mod fonts_window;
 pub mod fonts_window_keys;
@@ -746,8 +747,11 @@ pub fn handle_wm_key_event(wm: &mut WindowManager, raw_key: KeyEvent) -> Result<
         return Ok(AppAction::Handled);
     }
 
-    // Global emergency quit: Ctrl+Q
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('q') {
+    // Global emergency quit: Ctrl+Q (Ctrl+Alt+Q is the remote tmux manager chord)
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && !key.modifiers.contains(KeyModifiers::ALT)
+        && key.code == KeyCode::Char('q')
+    {
         return wm.apply(Action::Quit);
     }
 

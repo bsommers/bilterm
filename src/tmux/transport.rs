@@ -272,4 +272,8 @@ impl LinkConnector for PtyLinkConnector {
             driver: Some(Box::new(driver)),
         })
     }
+
+    fn boxed_clone(&self) -> Option<Box<dyn LinkConnector>> {
+        Some(Box::new(Self { program: self.program.clone() }))
+    }
 }

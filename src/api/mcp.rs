@@ -93,6 +93,7 @@ impl AutomationControlPlane {
                     "bilterm_agents_demo" => Some("agents.demo"),
                     "bilterm_session_map" => Some("session.map"),
                     "bilterm_remote_link" => Some("remote.link"),
+                    "bilterm_tmux" => Some(Self::tmux_method(&args).unwrap_or("")),
                     "bilterm_agent_mail" => Some(Self::agent_mail_method(&args).unwrap_or("")),
                     "bilterm_window_manage" => Some(Self::window_manage_method(&args).unwrap_or("")),
                     "bilterm_daemon" => Some(Self::daemon_method(&args).unwrap_or("")),
@@ -133,6 +134,8 @@ impl AutomationControlPlane {
                             Err("missing or invalid 'action' parameter: hud, replay, watchdog, approve, prompt, last_turn, wait, guide, pane_list, window_list, pane_split, pane_focus, pane_zoom, pane_send, pane_mail_state, pane_mail_ack, remote_status, workspace_list, workspace_select, workspace_new or workspace_rename".to_string())
                         } else if tool_name == "bilterm_keys" {
                             Err("invalid 'action' parameter: list, check, explain, profile, window_mode or menu_open".to_string())
+                        } else if tool_name == "bilterm_tmux" {
+                            Err("invalid 'action' parameter: list, refresh, new_window, split, new_session, attach, detach, kill_session, kill_window, rename_session, rename_window, select_window or manager".to_string())
                         } else if tool_name == "bilterm_traffic" {
                             Err("missing or invalid 'action' parameter: snapshot, history, window, reset, or config".to_string())
                         } else if tool_name == "bilterm_session_find" {
@@ -535,6 +538,19 @@ impl AutomationControlPlane {
                 ],
             ),
             Self::mcp_tool_schema(
+                "bilterm_tmux",
+                "Manage tmux sessions on several ssh-tmux remotes at once: list remotes -> sessions -> windows, create windows / panes / sessions on a remote, attach, detach, kill and rename (same as :tmux in the prompt; windows appear as bilterm panes).",
+                &[
+                    ("action", "string", "list (default) | refresh | new_window | split | new_session | attach | detach | kill_session | kill_window | rename_session | rename_window | select_window | manager"),
+                    ("remote", "string", "Remote destination, profile name or dest/session (default: the focused pane's remote)"),
+                    ("session", "string", "tmux session name (A-Z a-z 0-9 - _)"),
+                    ("window", "string", "tmux window id such as @3 (or 3)"),
+                    ("name", "string", "New session/window name (new_session, new_window, rename_*)"),
+                    ("detach", "boolean", "new_session: create without attaching a link"),
+                    ("horizontal", "boolean", "split: side by side (default true) or stacked"),
+                ],
+            ),
+            Self::mcp_tool_schema(
                 "bilterm_session_find",
                 "Locate panes by OS identifying attributes (shell/foreground PID, process group, session id, pty path, cwd, process name/command, user, env marker, title, screen/scrollback text; all given filters must match) and optionally act on the matches. send skips read-only and password panes and is capped at 16 panes.",
                 &[
@@ -674,6 +690,16 @@ impl AutomationControlPlane {
             "beep" => Some("find.beep"),
             "flash" => Some("find.flash"),
             "select" => Some("find.select"),
+            _ => None,
+        }
+    }
+
+    /// `bilterm_tmux` `action` argument -> `tmux.list` / `tmux.op`; `None` when unknown.
+    fn tmux_method(args: &JsonValue) -> Option<&'static str> {
+        match args.get("action").and_then(JsonValue::as_str).unwrap_or("list") {
+            "list" => Some("tmux.list"),
+            "refresh" | "new_window" | "split" | "new_session" | "attach" | "detach" | "kill_session"
+            | "kill_window" | "rename_session" | "rename_window" | "select_window" | "manager" => Some("tmux.op"),
             _ => None,
         }
     }

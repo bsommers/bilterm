@@ -40,6 +40,7 @@ mod rpc_editor;
 pub mod rpc_handlers;
 pub mod rpc_keys;
 pub mod rpc_link;
+pub mod rpc_tmux;
 pub mod rpc_media;
 pub mod rpc_window;
 pub mod rpc_session_map;
