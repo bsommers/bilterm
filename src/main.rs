@@ -490,8 +490,26 @@ async fn real_main() -> color_eyre::Result<()> {
                 eprintln!("bilterm: {e}");
             }
             wm.apply_host_config(host_cfg);
-            let p = AutomationControlPlane::new(wm, ratatui::layout::Rect::new(0, 0, 80, 24))
+            // Crash recovery (thin-client PR 8): a leftover journal means the previous host died.
+            // A live takeover already carries the sessions, so it never restores.
+            let mut journal = bilterm::wm::host_journal::HostJournalStore::open(&runtime_dir, daemon_name).ok();
+            #[cfg(unix)]
+            let took_over = has_switch(&args, &["--takeover"]);
+            #[cfg(not(unix))]
+            let took_over = false;
+            if let Some(j) = journal.as_mut() {
+                if took_over {
+                    j.discard();
+                } else if let Some(note) = j.recover(&mut wm).notice() {
+                    eprintln!("bilterm: {note}");
+                    wm.set_host_notice(note);
+                }
+            }
+            let mut p = AutomationControlPlane::new(wm, ratatui::layout::Rect::new(0, 0, 80, 24))
                 .with_host_state_file(daemon_name, state_path);
+            if let Some(j) = journal {
+                p = p.with_host_journal(j);
+            }
             #[cfg(unix)]
             let p = p.with_transfer_listener(&runtime_dir, daemon_name);
             p

@@ -113,6 +113,7 @@ src/
 │   ├── tests.rs                # VtParser unit tests
 │   └── scrollback_tests.rs     # ScrollbackGovernor unit tests
 ├── wm/
+│   ├── host_journal.rs         # Host crash-recovery journal (thin-client PR 8): bounded periodic flush, recover on supervised restart
 │   ├── mod.rs                  # Encapsulated WindowManager (private fields, apply(Action), remove_pane, Modal, Focus)
 │   ├── v2_runtime.rs           # v2.1 runtime handlers (:detach, :attach, :mcp interactive actions, :exit-guard, :scroll)
 │   ├── session.rs              # Workspace session save/restore/list (SplitTree + ZStack + prompts + lines), SSH/fleet helpers
