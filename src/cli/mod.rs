@@ -10,6 +10,7 @@ pub mod agent_cmd;
 mod coords_cmd;
 mod editor_cmd;
 mod find_cmd;
+mod tmux_cmd;
 pub mod daemon_cmd;
 pub mod leading_opts;
 
@@ -19,7 +20,7 @@ use std::path::Path;
 use crate::api::JsonValue;
 
 /// Subcommand words owned by this module.
-pub const CLI_COMMANDS: &[&str] = &["agent", "pane", "window", "workspace", "coords", "editor", "find", "repaint"];
+pub const CLI_COMMANDS: &[&str] = &["agent", "pane", "window", "workspace", "coords", "editor", "find", "repaint", "tmux"];
 
 /// True when `first` is one of [`CLI_COMMANDS`].
 pub fn is_cli_command(first: Option<&str>) -> bool {
@@ -63,8 +64,8 @@ pub(crate) struct Parsed {
     pub flags: BTreeMap<String, Option<String>>,
 }
 
-const VALUE_FLAGS: &[&str] = &["timeout-ms", "until", "answer", "direction", "max-bytes", "name", "op", "turn", "lines", "pane", "style", "pid", "pgid", "sid", "pty", "cwd", "cmd", "user", "env", "title", "text", "session", "limit", "act", "send"];
-const BOOL_FLAGS: &[&str] = &["force", "enter", "allow-echo-lock", "blank", "print", "clear", "all"];
+const VALUE_FLAGS: &[&str] = &["timeout-ms", "until", "answer", "direction", "max-bytes", "name", "op", "turn", "lines", "pane", "style", "pid", "pgid", "sid", "pty", "cwd", "cmd", "user", "env", "title", "text", "session", "limit", "act", "send", "remote"];
+const BOOL_FLAGS: &[&str] = &["force", "enter", "allow-echo-lock", "blank", "print", "clear", "all", "detach"];
 
 pub(crate) fn split_args(args: &[String]) -> Result<Parsed, String> {
     let mut pos = Vec::new();
@@ -125,6 +126,7 @@ fn call(method: &str, params: JsonValue) -> RpcCall {
 pub fn usage() -> String {
     "\
 Usage:
+  bilterm tmux list|refresh|manager|new-window|split [h|v]|new-session NAME|attach REMOTE [SESSION]|detach|kill-session|kill-window W|rename-session NEW|rename-window W NEW|select-window W  [--remote R] [--session S] [--name N] [--detach]
   bilterm agent list
   bilterm agent prompt <SELECTOR> <TEXT...>
   bilterm agent wait <SELECTOR> [--until idle|working|blocked|done|errored|attention] [--timeout-ms N]
@@ -175,6 +177,7 @@ pub fn parse(args: &[String], env: &CliEnv) -> Result<RpcCall, String> {
         "coords" => coords_cmd::parse_coords(&p, env),
         "editor" => editor_cmd::parse_editor(&p, env),
         "find" => find_cmd::parse_find(&p, env),
+        "tmux" => tmux_cmd::parse_tmux(&p, env),
         "repaint" | "redraw" => Ok(call("ui.repaint", base_params(env, vec![]))),
         other => Err(format!("unknown command '{other}'\n{}", usage())),
     }

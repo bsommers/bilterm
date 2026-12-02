@@ -187,6 +187,7 @@ pub const HELP_LINES: &[(&str, &str)] = &[
     (":ssh-tmux disconnect", "Stop remote tmux link; remote session keeps running (or x on banner; Ctrl+X Q)"),
     (":ssh-tmux info", "Show tmux link state, retry timer, last exit reason and mapped panes"),
     (":ssh-tmux prefill", "Open prompt prefilled with :ssh-tmux <user@host> [session] (Ctrl+X u)"),
+    (":tmux [manager|list|refresh|new-window|split|new-session|attach|detach|kill-session|kill-window|rename-session|rename-window|select-window]", "Remote tmux manager: several ssh-tmux remotes at once; create windows, panes and sessions on a remote, list / attach / detach / kill / rename (Ctrl+Alt+Q manager, Ctrl+Alt+C new window; menu Tmux > Remote tmux manager; RPC tmux.list / tmux.op; MCP bilterm_tmux)"),
     (":remote list | add | exec | disconnect", "Manage & fan-out commands across SSH / tmux-CC fleet"),
     ("═══ COLON (:) PROMPT, READLINE, HISTORY & BLOCKS ═══", ""),
     (":prompt top | bottom | float <row>", "Pin Floating Command Prompt to Top, Bottom, or row offset"),

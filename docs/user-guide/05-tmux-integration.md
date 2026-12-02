@@ -139,7 +139,7 @@ This applies both to a first `:ssh-tmux <user@host> <session>` that attaches to 
 
 ### 4.6.1 What Survives a Disconnect
 
-The remote tmux session, and everything running in it, is left running in every case below. Bilterm never sends `kill-session`, `kill-server` or `kill-window`, and it sets `destroy-unattached off` on the session it attaches to.
+The remote tmux session, and everything running in it, is left running in every case below. Bilterm never sends `kill-session`, `kill-server` or `kill-window` on its own (only when you run `:tmux kill-session` / `kill-window`, see [Chapter 17](17-remote-tmux-manager.md)), and it sets `destroy-unattached off` on the session it attaches to.
 
 | Event | Remote session | Bilterm |
 |---|---|---|
@@ -154,9 +154,9 @@ While the link is down, typed input is not queued: the pane shows `Link down: in
 
 A host that is literally named `info`, `reconnect`, `disconnect` or `prefill` is reached with `--`: `:ssh-tmux -- info [session]`.
 
-### 4.7 Single Link Guard and Fresh TCP Policy
+### 4.7 Link Guard and Fresh TCP Policy
 
-- **One Link at a Time**: Bilterm currently supports one active remote `tmux -CC` link. Attempting to run `:ssh-tmux` while a link is `Connecting`, `Connected`, or in `Backoff` returns an error: `"a tmux link to <dest>/<session> is already active; run :ssh-tmux disconnect first"`.
+- **One Link per `dest/session`**: Several remotes (and several sessions of one remote) can be linked at once, each with its own reconnect state; see [Chapter 17](17-remote-tmux-manager.md). Running `:ssh-tmux` for a `dest/session` whose link is `Connecting`, `Connected`, or in `Backoff` returns an error: `"a tmux link to <dest>/<session> is already active; run :ssh-tmux disconnect first"`.
 - **Fresh TCP per Reconnect**: Because OpenSSH `ControlMaster` multiplexing is explicitly disabled (`ControlMaster=no`, `ControlPath=none`), each reconnect attempt opens an entirely fresh TCP connection. A dead socket on the host or local network cannot block subsequent retries.
 
 ### 4.8 Remote `tmux` Options That End a Session

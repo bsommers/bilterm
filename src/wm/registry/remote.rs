@@ -20,29 +20,31 @@ pub fn transport_of(wm: &WindowManager, id: PaneId) -> TransportInfo {
     };
     let osc7 = pane.vt().reported_cwd().is_some();
     let mut info = TransportInfo::local();
+    // The remote this pane belongs to (several links can be open); the active record otherwise.
+    let views = wm.link_views_all();
+    let view = views.iter().find(|v| v.owns(id)).unwrap_or(&views[0]);
+    let (link, bridge, control) = (view.link, view.bridge, view.control);
 
     if let Some(target) = pane.remote_target() {
         match target.split_once('/') {
             Some((host, session)) => {
                 info.transport = Transport::SshTmux;
                 let linked = wm.pane_is_linked(id)
-                    && control_matches_link(wm)
-                    && !wm.tmux_bridge.exited;
+                    && control_matches_link(link, bridge, control)
+                    && !bridge.exited;
                 info.metadata_only = !linked;
-                info.host = wm
-                    .tmux_link
+                info.host = link
                     .target
                     .as_ref()
                     .map(|t| clean(t.dest()))
                     .or_else(|| Some(clean(host)));
-                info.tmux_session = wm
-                    .tmux_link
+                info.tmux_session = link
                     .target
                     .as_ref()
                     .map(|t| clean(&t.session))
                     .or_else(|| Some(clean(session)));
                 if linked {
-                    info.tmux_pane = wm.tmux_bridge.bilterm_to_tmux.get(&id).copied();
+                    info.tmux_pane = bridge.bilterm_to_tmux.get(&id).copied();
                 }
             }
             None => {
@@ -55,12 +57,12 @@ pub fn transport_of(wm: &WindowManager, id: PaneId) -> TransportInfo {
         return info;
     }
 
-    if let Some(&tmux_pane) = wm.tmux_bridge.bilterm_to_tmux.get(&id)
-        && let Some(ref link_target) = wm.tmux_link.target
-        && control_matches_link(wm)
-        && (wm.tmux_link.primary_pane == Some(id) || id != 1 || pane.title().contains("TMUX"))
+    if let Some(&tmux_pane) = bridge.bilterm_to_tmux.get(&id)
+        && let Some(ref link_target) = link.target
+        && control_matches_link(link, bridge, control)
+        && (link.primary_pane == Some(id) || id != 1 || pane.title().contains("TMUX"))
     {
-        let linked = wm.pane_is_linked(id) && wm.tmux_control.is_some() && !wm.tmux_bridge.exited;
+        let linked = wm.pane_is_linked(id) && control.is_some() && !bridge.exited;
         info.transport = Transport::SshTmux;
         info.metadata_only = !linked;
         info.host = Some(clean(link_target.dest()));
@@ -75,14 +77,14 @@ pub fn transport_of(wm: &WindowManager, id: PaneId) -> TransportInfo {
 
     // `tmux_bridge::new()` hard-maps `%0 -> pane 1`; only trust the map while a control stream
     // is attached, so a fresh bridge never mislabels a local pane.
-    if wm.tmux_control.is_some()
-        && let Some(&tmux_pane) = wm.tmux_bridge.bilterm_to_tmux.get(&id)
+    if control.is_some()
+        && let Some(&tmux_pane) = bridge.bilterm_to_tmux.get(&id)
     {
         info.transport = Transport::Tmux;
         info.tmux_pane = Some(tmux_pane);
-        info.tmux_session = wm.tmux_bridge.active_session_name.as_deref().map(clean);
-        info.tmux_window = wm.tmux_bridge.window_of(tmux_pane).map(|w| {
-            match wm.tmux_bridge.window_name(w).map(clean).filter(|n| !n.is_empty()) {
+        info.tmux_session = bridge.active_session_name.as_deref().map(clean);
+        info.tmux_window = bridge.window_of(tmux_pane).map(|w| {
+            match bridge.window_name(w).map(clean).filter(|n| !n.is_empty()) {
                 Some(name) => format!("@{w}:{name}"),
                 None => format!("@{w}"),
             }
@@ -92,17 +94,19 @@ pub fn transport_of(wm: &WindowManager, id: PaneId) -> TransportInfo {
     info
 }
 
-/// True when an attached `tmux_control` stream belongs to the active `tmux_link` target.
-fn control_matches_link(wm: &WindowManager) -> bool {
-    let Some(ref target) = wm.tmux_link.target else {
+/// True when an attached `tmux_control` stream belongs to the link's target.
+fn control_matches_link(
+    link: &crate::tmux::link::TmuxLinkState,
+    bridge: &crate::tmux::TmuxControlBridge,
+    control: Option<&crate::tmux::TmuxControlSubprocess>,
+) -> bool {
+    let Some(ref target) = link.target else {
         return false;
     };
-    if let Some(ref active) = wm.tmux_bridge.active_session_name {
+    if let Some(ref active) = bridge.active_session_name {
         return active == &target.session;
     }
-    wm.tmux_control
-        .as_ref()
-        .is_some_and(|ctrl| ctrl.session_name == target.session)
+    control.is_some_and(|ctrl| ctrl.session_name == target.session)
 }
 
 /// Display-safe, bounded copy of attacker-influenced text (T-50.1-12).

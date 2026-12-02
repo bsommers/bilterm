@@ -25,7 +25,8 @@ pub const FIND_TITLE: &str = " FIND ";
 /// Minimum workspace area the modal needs to be drawn at all.
 pub const FIND_MIN_AREA: (u16, u16) = (40, 8);
 
-fn render_frame(
+pub(super) fn render_frame(
+    title: &str,
     rect: Rect,
     bounds: Rect,
     cfg: &BiltermConfig,
@@ -42,7 +43,7 @@ fn render_frame(
     if cfg.is_glass() {
         apply_frosted_glass_surface(buf, rect, palette.window_frame_bg, palette);
     }
-    render_borland_frame_styled(rect, FIND_TITLE, true, cfg.window_outline, palette, glyphs, buf);
+    render_borland_frame_styled(rect, title, true, cfg.window_outline, palette, glyphs, buf);
 }
 
 /// Tab chip labels, indexed by `FindKind::index` (`Agent`, `Session`, `History`).
@@ -81,7 +82,7 @@ fn clip_chip(x: u16, y: u16, want: u16, bounds: Rect) -> Rect {
 }
 
 /// Lays chips with the given label widths left to right, one blank cell apart, inside `row`.
-fn chips_in_row<const N: usize>(row: Rect, labels: [&str; N]) -> [Rect; N] {
+pub(super) fn chips_in_row<const N: usize>(row: Rect, labels: [&str; N]) -> [Rect; N] {
     let mut x = row.x;
     labels.map(|label| {
         let want = label.chars().count() as u16;
@@ -150,7 +151,7 @@ pub(super) fn render_find_modal(
     let Some(outer) = wm.active_modal_rect(workspace_area) else {
         return;
     };
-    render_frame(outer, workspace_area, cfg, palette, glyphs, buf);
+    render_frame(FIND_TITLE, outer, workspace_area, cfg, palette, glyphs, buf);
     let inner = inset_window_frame(outer);
     if is_empty(inner) {
         return;
@@ -166,19 +167,19 @@ pub(super) fn render_find_modal(
 }
 
 /// Colours and glyph choices shared by the Find window parts.
-struct FindStyles {
-    base: Style,
-    dim: Style,
-    accent: Style,
-    chip: Style,
-    chip_active: Style,
-    selected: Style,
+pub(super) struct FindStyles {
+    pub(super) base: Style,
+    pub(super) dim: Style,
+    pub(super) accent: Style,
+    pub(super) chip: Style,
+    pub(super) chip_active: Style,
+    pub(super) selected: Style,
     ascii: bool,
     modern: bool,
 }
 
 impl FindStyles {
-    fn new(cfg: &BiltermConfig, palette: &ThemePalette, glyphs: &GlyphSet) -> Self {
+    pub(super) fn new(cfg: &BiltermConfig, palette: &ThemePalette, glyphs: &GlyphSet) -> Self {
         let bg = palette.window_frame_bg;
         let fg = palette.text_fg.unwrap_or(Color::White);
         let modern = AppearanceProfile::resolve(cfg) != AppearanceProfile::Legacy;
@@ -203,7 +204,7 @@ impl FindStyles {
         }
     }
 
-    fn ellipsis(&self) -> char {
+    pub(super) fn ellipsis(&self) -> char {
         if self.ascii { '~' } else { '…' }
     }
 
@@ -217,7 +218,7 @@ impl FindStyles {
 }
 
 /// Replaces control and bidi-override characters with `?` (T-50.1-14); one char in, one char out.
-fn clean(text: &str) -> String {
+pub(super) fn clean(text: &str) -> String {
     text.chars()
         .map(|c| {
             let bidi = matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}');
@@ -227,7 +228,7 @@ fn clean(text: &str) -> String {
 }
 
 /// `text` cut to at most `max` display cells, ending in `ellipsis` when something was dropped.
-fn truncate(text: &str, max: usize, ellipsis: char) -> String {
+pub(super) fn truncate(text: &str, max: usize, ellipsis: char) -> String {
     if UnicodeWidthStr::width(text) <= max {
         return text.to_string();
     }
@@ -250,7 +251,7 @@ fn truncate(text: &str, max: usize, ellipsis: char) -> String {
 }
 
 /// Draws `text` from `(x, y)` up to column `limit` (exclusive); returns the next free column.
-fn put(buf: &mut Buffer, x: u16, y: u16, limit: u16, text: &str, style: Style) -> u16 {
+pub(super) fn put(buf: &mut Buffer, x: u16, y: u16, limit: u16, text: &str, style: Style) -> u16 {
     let mut x = x;
     for c in text.chars() {
         let w = UnicodeWidthChar::width(c).unwrap_or(0) as u16;
@@ -270,11 +271,11 @@ fn put(buf: &mut Buffer, x: u16, y: u16, limit: u16, text: &str, style: Style) -
     x
 }
 
-fn rect_end(r: Rect) -> u16 {
+pub(super) fn rect_end(r: Rect) -> u16 {
     r.x.saturating_add(r.width)
 }
 
-fn is_empty(r: Rect) -> bool {
+pub(super) fn is_empty(r: Rect) -> bool {
     r.width == 0 || r.height == 0
 }
 

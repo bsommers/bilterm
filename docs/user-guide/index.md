@@ -44,6 +44,8 @@ Welcome to the official User Guide for **Bilterm (`v3.2.0`)** — the Rust + Rat
     - `--headless --host-ptys --attach`, `bilterm attach <host|sock> [--ro]`, detach/pane keys, exit codes, limits, security model and known gaps.
 16. **[Chapter 16: Retro Speech](16-retro-speech.md)**
     - `:say` and `bilterm say`: an offline 1980s-style formant speech synthesizer (robot, tron, votrax, sam, dectalk voices), speed and pitch, WAV output, limits, `speech.*` RPC and `bilterm_speech` MCP.
+17. **[Chapter 17: The Remote tmux Manager](17-remote-tmux-manager.md)**
+    - Several `:ssh-tmux` remotes at once, new windows / panes / sessions on a remote, `:tmux`, `Ctrl+Alt+Q` manager window (text and GUI), `bilterm tmux`, `tmux.list` / `tmux.op` RPC and `bilterm_tmux` MCP.
 
 ---
 

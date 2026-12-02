@@ -120,7 +120,7 @@ impl LinkState {
         }
     }
 
-    /// `true` while a link owns the single tmux slot (P-01).
+    /// `true` while the link owns its remote (a transport exists or is being retried).
     pub fn is_active(&self) -> bool {
         matches!(
             self,
@@ -228,6 +228,12 @@ pub struct LinkTransport {
 pub trait LinkConnector: Send {
     /// `size` is `(rows, cols)`.
     fn connect(&mut self, target: &LinkTarget, size: (u16, u16)) -> std::io::Result<LinkTransport>;
+
+    /// A connector for another link slot (several remotes at once). `None` = this connector
+    /// cannot be shared; the new slot then uses the default PTY transport.
+    fn boxed_clone(&self) -> Option<Box<dyn LinkConnector>> {
+        None
+    }
 }
 
 /// Spare per-link state for later plans; they edit `tmux_link.rs`/`tmux_io.rs` only, so state
@@ -260,7 +266,7 @@ pub struct LinkAux {
     pub sent_sizes: std::collections::BTreeMap<Option<usize>, (u16, u16)>,
 }
 
-/// All link state held by the `WindowManager` (one link at a time, P-01).
+/// All link state held by the `WindowManager` (the ACTIVE slot; further remotes are parked, see `wm::tmux_slots`).
 pub struct TmuxLinkState {
     pub target: Option<LinkTarget>,
     pub machine: LinkMachine,
@@ -278,6 +284,8 @@ pub struct TmuxLinkState {
     pub last_resize: Option<(u16, u16)>,
     pub down_reported_generation: Option<u64>,
     pub aux: LinkAux,
+    /// Sessions and windows of the remote (remote tmux manager).
+    pub inventory: crate::tmux::inventory::RemoteInventory,
 }
 
 impl Default for TmuxLinkState {
@@ -299,6 +307,7 @@ impl Default for TmuxLinkState {
             last_resize: None,
             down_reported_generation: None,
             aux: LinkAux::default(),
+            inventory: Default::default(),
         }
     }
 }

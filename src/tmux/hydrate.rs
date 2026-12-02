@@ -67,6 +67,10 @@ pub enum ReplyKind {
     CapturePane { tmux_pane: usize },
     /// `list-panes -s -F "#{window_id} #{pane_id} #{window_name}"` pane discovery.
     ListPanes,
+    /// `list-sessions` of the remote tmux manager inventory.
+    ListSessions,
+    /// `list-windows -a` of the remote tmux manager inventory.
+    ListWindows,
     /// `display-message -p` screen state of every pane, sent just before the captures. Its reply
     /// identifies itself by its marker (see [`ReplyCorrelator::set_state_marker`]) and takes no
     /// place in the FIFO.

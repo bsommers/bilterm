@@ -23,6 +23,7 @@ pub mod daemon_window_ui;
 pub mod exit_guard_ui;
 pub mod file_browser;
 pub mod find_ui;
+pub mod tmux_manager_ui;
 pub mod fonts_window_ui;
 pub mod gui_font;
 #[cfg(target_os = "macos")]
@@ -839,6 +840,13 @@ impl Widget for WorkspaceWidget<'_> {
             && workspace_area.height >= find_ui::FIND_MIN_AREA.1
         {
             find_ui::render_find_modal(self.wm, workspace_area, cfg, &palette, &glyphs, buf);
+        }
+
+        if self.wm.is_tmux_manager_visible()
+            && workspace_area.width >= tmux_manager_ui::MIN_AREA.0
+            && workspace_area.height >= tmux_manager_ui::MIN_AREA.1
+        {
+            tmux_manager_ui::render_tmux_manager(self.wm, workspace_area, cfg, &palette, &glyphs, buf);
         }
 
         which_key_ui::render_which_key(self.wm, workspace_area, cfg, &palette, &glyphs, buf);

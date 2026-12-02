@@ -144,6 +144,13 @@ impl WindowManager {
                 .insert("mapped_tmux_ids".to_string(), current_key);
             if has_new_pane {
                 self.tmux_link.aux.last_new_pane_ms = now_ms;
+                // A window or split made through `:tmux` takes the focus once its pane maps.
+                if self.tmux_link.aux.notes.remove("focus_new").is_some()
+                    && let Some(&(_, pane)) =
+                        mapped.iter().find(|(t, _)| !prev_set.contains(t.to_string().as_str()))
+                {
+                    self.focus_and_raise(pane);
+                }
             }
         }
     }
@@ -279,7 +286,19 @@ impl WindowManager {
             }
         }
 
-        let pane_ids: Vec<PaneId> = self.panes.keys().copied().collect();
+        let mut pane_ids: Vec<PaneId> = self.panes.keys().copied().collect();
+        if !self.link_slots.is_empty() {
+            // Several remotes: this pump only serves the panes of its own remote.
+            let own: BTreeSet<PaneId> = self
+                .tmux_link
+                .primary_pane
+                .into_iter()
+                .chain(self.tmux_bridge.bilterm_to_tmux.keys().copied())
+                .chain(self.tmux_bridge.stale_panes())
+                .chain(self.tmux_link.orphans.iter().copied())
+                .collect();
+            pane_ids.retain(|id| own.contains(id));
+        }
         let state = *self.tmux_link.machine.state();
         let has_target = self.tmux_link.target.is_some();
 
@@ -434,6 +453,10 @@ impl WindowManager {
                 if reply.ok {
                     self.apply_list_panes_reply(&reply.lines);
                 }
+                continue;
+            }
+            if matches!(reply.kind, ReplyKind::ListSessions | ReplyKind::ListWindows) {
+                self.apply_inventory_reply(&reply, now_ms);
                 continue;
             }
             if reply.kind == ReplyKind::PaneStates {

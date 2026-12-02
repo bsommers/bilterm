@@ -32,6 +32,8 @@ mod parse_daemon;
 mod parse_find;
 pub mod parse_keys;
 mod parse_link;
+mod parse_tmux;
+mod execute_tmux;
 pub mod parse_media;
 mod parse_script;
 mod parse_focus;
@@ -56,6 +58,7 @@ pub use execute_window::{execute_session_manage, execute_window_manage};
 pub use execute_wm::execute_wm_colon_command;
 pub use parse::parse_colon_command;
 pub use parse_coords::colon_form as coords_colon_form;
+pub use execute_tmux::tmux_tree_json;
 pub use parse_window::{parse_session_manage_command, parse_window_manage_command};
 
 /// Type alias preserving `ColonCommand` compatibility while unifying on [`crate::action::Action`] (`ARCH-R01`).

@@ -34,6 +34,8 @@ pub const RPC_METHODS: &[&str] = &[
     "remote.connect_ssh",
     "remote.connect_tmux",
     "remote.link",
+    "tmux.list",
+    "tmux.op",
     "fleet.register",
     "fleet.list",
     "fleet.exec",
