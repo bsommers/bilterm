@@ -37,6 +37,24 @@ pub fn running_exe() -> io::Result<PathBuf> {
     }
 }
 
+/// Puts the command's child in a new session (`setsid`) so it has no controlling terminal and a
+/// closing terminal or login shell never signals it. Unix only; a no-op elsewhere.
+pub fn detach_session(cmd: &mut std::process::Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: `setsid` is async-signal-safe and touches no Rust state between fork and exec.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = cmd;
+}
+
 /// Sanitizes an arbitrary session name into a safe `[A-Za-z0-9_-]+` identifier,
 /// defaulting to `"default"` if empty (`SEC-R01`).
 pub fn sanitize_session_name(session: &str) -> String {

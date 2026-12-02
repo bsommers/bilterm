@@ -384,6 +384,10 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
                         if !out.push(&m) {
                             break ConnEnd::WriteFailed;
                         }
+                        // A `Bye` pushed by the control plane (`ClientQuit`) ends this connection after it is flushed.
+                        if matches!(m, HostMsg::Bye { .. }) {
+                            break ConnEnd::Detached;
+                        }
                     }
                     None => replies_rx = None,
                 }

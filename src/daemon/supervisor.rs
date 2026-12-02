@@ -397,6 +397,11 @@ pub fn spawn_daemon_limited(exe: &Path, runtime_dir: &Path, name: &str, mode: Re
 
 /// [`spawn_daemon_limited`] plus `host_ptys`: the daemon owns real PTYs (`--headless --host-ptys`).
 pub fn spawn_daemon_opts(exe: &Path, runtime_dir: &Path, name: &str, mode: RestartMode, mem: MemoryLimits, host_ptys: bool) -> io::Result<(u32, PathBuf)> {
+    spawn_daemon_full(exe, runtime_dir, name, mode, mem, host_ptys, false)
+}
+
+/// [`spawn_daemon_opts`] plus `attach`: the host also serves the attach protocol (`--host-ptys --attach`).
+pub fn spawn_daemon_full(exe: &Path, runtime_dir: &Path, name: &str, mode: RestartMode, mem: MemoryLimits, host_ptys: bool, attach: bool) -> io::Result<(u32, PathBuf)> {
     let mem = mem.validate().map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
     validate_safe_name(name)
         .map_err(|e| io::Error::new(ErrorKind::InvalidInput, format!("invalid daemon name: {e}")))?;
@@ -416,6 +421,9 @@ pub fn spawn_daemon_opts(exe: &Path, runtime_dir: &Path, name: &str, mode: Resta
     }
     if host_ptys {
         cmd.arg("--host-ptys");
+        if attach {
+            cmd.arg("--attach");
+        }
     }
     cmd.arg("--runtime-dir")
         .arg(runtime_dir)
@@ -425,7 +433,12 @@ pub fn spawn_daemon_opts(exe: &Path, runtime_dir: &Path, name: &str, mode: Resta
 
     #[cfg(unix)]
     {
-        cmd.process_group(0);
+        if host_ptys {
+            // A host outlives every terminal and login shell: its own session, no controlling tty.
+            crate::daemon::process::detach_session(&mut cmd);
+        } else {
+            cmd.process_group(0);
+        }
     }
 
     let mut child = cmd.spawn()?;
@@ -475,6 +488,11 @@ pub fn ensure_started_opts(runtime_dir: &Path, name: &str, mode: RestartMode, me
 
 /// [`ensure_started_exe_limited`] plus `host_ptys`.
 pub fn ensure_started_exe_opts(exe: &Path, runtime_dir: &Path, name: &str, mode: RestartMode, mem: MemoryLimits, host_ptys: bool) -> io::Result<DaemonStartResult> {
+    ensure_started_exe_full(exe, runtime_dir, name, mode, mem, host_ptys, false)
+}
+
+/// [`ensure_started_exe_opts`] plus `attach` (a new spawn serves the attach protocol).
+pub fn ensure_started_exe_full(exe: &Path, runtime_dir: &Path, name: &str, mode: RestartMode, mem: MemoryLimits, host_ptys: bool, attach: bool) -> io::Result<DaemonStartResult> {
     mem.validate().map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
     validate_safe_name(name)
         .map_err(|e| io::Error::new(ErrorKind::InvalidInput, format!("invalid daemon name: {e}")))?;
@@ -513,7 +531,7 @@ pub fn ensure_started_exe_opts(exe: &Path, runtime_dir: &Path, name: &str, mode:
             format!("daemon '{name}' is restarting after a crash (supervisor PID {}); `daemon stop {name}` cancels it", rec.supervisor_pid),
         ));
     }
-    spawn_daemon_opts(exe, runtime_dir, name, mode, mem, host_ptys)?;
+    spawn_daemon_full(exe, runtime_dir, name, mode, mem, host_ptys, attach)?;
     let start = Instant::now();
     while start.elapsed() < Duration::from_millis(3000) {
         std::thread::sleep(Duration::from_millis(25));

@@ -126,6 +126,11 @@ impl ClientRegistry {
         self.clients.values().filter(|c| c.session.as_deref() == Some(super::compose::SCREEN_SESSION)).count()
     }
 
+    /// Ids of the clients attached to the composed `@screen` session.
+    pub fn screen_client_ids(&self) -> Vec<u64> {
+        self.clients.values().filter(|c| c.session.as_deref() == Some(super::compose::SCREEN_SESSION)).map(|c| c.id).collect()
+    }
+
     /// The role the client attached with; `None` before `Attach`.
     pub fn role_of(&self, id: u64) -> Option<Role> {
         self.clients.get(&id).and_then(|c| c.role)

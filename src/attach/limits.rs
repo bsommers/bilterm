@@ -56,6 +56,8 @@ pub const MAX_UNACKED_FRAMES: usize = 4;
 pub const OUT_QUEUE_FRAMES: usize = 8;
 pub const OUT_QUEUE_BYTES: usize = 16 * 1024 * 1024;
 pub const IN_QUEUE_FRAMES: usize = 32;
+/// Composed-mode requests queued for the control plane. Larger than `IN_QUEUE_FRAMES`: a fast typist or a key-repeat burst delivers dozens of events inside one 25 ms host tick and each is a separate message that must not be dropped.
+pub const COMPOSE_QUEUE_FRAMES: usize = 2048;
 pub const LAG_DEADLINE: Duration = Duration::from_secs(5);
 pub const KICK_DEADLINE: Duration = Duration::from_secs(30);
 pub const PING_INTERVAL: Duration = Duration::from_secs(15);

@@ -171,6 +171,13 @@ impl AttachHub {
         }
     }
 
+    /// Sends `msg` to one client (host-originated notices: clipboard, bell, `Bye{client_quit}`).
+    /// Dropped when its queue is full or it left. Returns whether it was queued.
+    pub fn send_to(&self, id: ClientId, msg: HostMsg) -> bool {
+        let tx = self.lock().replies.get(&id).cloned();
+        tx.is_some_and(|tx| tx.try_send(msg).is_ok())
+    }
+
     pub fn has_clients(&self) -> bool {
         !self.lock().replies.is_empty()
     }

@@ -27,6 +27,7 @@ pub mod secure_fs;
 pub mod speech;
 pub mod stt;
 pub mod swarm;
+pub mod thin;
 pub mod tmux;
 pub mod traffic;
 pub mod ui;

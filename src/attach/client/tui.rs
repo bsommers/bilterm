@@ -69,7 +69,7 @@ fn out(code: i32, message: impl Into<String>) -> Outcome {
 /// Exit code for a failed connect/handshake.
 pub fn code_for(e: &LinkError) -> i32 {
     match e {
-        LinkError::Refused(_) | LinkError::Host(..) | LinkError::Handshake(_) => EXIT_REFUSED,
+        LinkError::Refused(_) | LinkError::Host(..) | LinkError::Handshake(_) | LinkError::HostTooOld { .. } => EXIT_REFUSED,
         LinkError::Frame(_) | LinkError::Msg(_) => EXIT_PROTOCOL,
         LinkError::Io(_) | LinkError::Eof => EXIT_IO,
     }
@@ -82,6 +82,7 @@ pub fn bye_outcome(r: ByeReason) -> Outcome {
         ByeReason::Kicked => out(EXIT_KICKED, "kicked by the host"),
         ByeReason::LaggedResyncFailed => out(EXIT_KICKED, "disconnected: this client fell too far behind"),
         ByeReason::IdleTimeout => out(EXIT_KICKED, "disconnected: idle timeout"),
+        ByeReason::ClientQuit => out(EXIT_DETACHED, ""),
         ByeReason::Unknown => out(EXIT_KICKED, "disconnected by the host"),
     }
 }
@@ -285,7 +286,7 @@ async fn reconnect(
                 return Ok(());
             }
             // The host answered but does not want us: retrying will not help.
-            Err(e @ (LinkError::Refused(_) | LinkError::Host(..) | LinkError::Handshake(_))) => return Err(e),
+            Err(e @ (LinkError::Refused(_) | LinkError::Host(..) | LinkError::Handshake(_) | LinkError::HostTooOld { .. })) => return Err(e),
             Err(e) => last = e,
         }
     }

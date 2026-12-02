@@ -63,6 +63,11 @@ impl crate::wm::WindowManager {
         true
     }
 
+    /// Asks the host terminal to ring its bell (the UI writes BEL; a thin-client host sends `Bell`).
+    pub fn ring_host_bell(&mut self) {
+        self.session_find.host_bell = true;
+    }
+
     /// Takes the pending "ring the host terminal bell" request (the app writes BEL).
     pub fn take_host_bell(&mut self) -> bool {
         std::mem::take(&mut self.session_find.host_bell)

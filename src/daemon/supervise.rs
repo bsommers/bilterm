@@ -290,6 +290,8 @@ pub struct ProcessRunner {
     grace_ms: u64,
     cause: Option<ExitCause>,
     host_ptys: bool,
+    /// The spawned host also serves the attach protocol (`--attach`; thin clients need it).
+    attach: bool,
 }
 
 impl ProcessRunner {
@@ -309,12 +311,19 @@ impl ProcessRunner {
             grace_ms: env_ms("BILTERM_LIMIT_GRACE_MS", limits::DEFAULT_GRACE_MS),
             cause: None,
             host_ptys: false,
+            attach: false,
         }
     }
 
     /// The spawned host owns real PTYs (`--host-ptys`).
     pub fn with_host_ptys(mut self, on: bool) -> Self {
         self.host_ptys = on;
+        self
+    }
+
+    /// The spawned host also serves attach on `host-<name>.attach.sock` (`--attach`; needs host PTYs).
+    pub fn with_attach(mut self, on: bool) -> Self {
+        self.attach = on;
         self
     }
 
@@ -425,6 +434,9 @@ impl HostRunner for ProcessRunner {
         let mut host_args = vec!["--daemon".to_string(), "--name".to_string(), self.name.clone(), "-l".to_string(), listen];
         if self.host_ptys {
             host_args.push("--host-ptys".to_string());
+            if self.attach {
+                host_args.push("--attach".to_string());
+            }
         }
         let limited = self.limits.max_bytes.is_some();
         let mut cmd = if limited && self.backend == LimitBackend::SystemdScope {
@@ -446,7 +458,11 @@ impl HostRunner for ProcessRunner {
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
+            if self.host_ptys {
+                crate::daemon::process::detach_session(&mut cmd);
+            } else {
+                cmd.process_group(0);
+            }
         }
         let child = cmd.spawn()?;
         let pid = child.id();
@@ -532,13 +548,14 @@ impl HostRunner for ProcessRunner {
 }
 
 /// `bilterm supervisor --name N [--runtime-dir D] [--restart never|on-crash] [--memory-max BYTES]
-/// [--memory-high BYTES]`; returns the exit code.
+/// [--memory-high BYTES] [--host-ptys [--attach]]`; returns the exit code.
 pub fn run_cli(args: &[String]) -> i32 {
     let mut name = "default".to_string();
     let mut dir: Option<PathBuf> = None;
     let mut mode = RestartMode::Never;
     let (mut mem_max, mut mem_high) = (None, None);
     let mut host_ptys = false;
+    let mut attach = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let v = |it: &mut std::slice::Iter<String>| it.next().cloned();
@@ -551,6 +568,7 @@ pub fn run_cli(args: &[String]) -> i32 {
                 None => return fail("--restart needs a value"),
             },
             "--host-ptys" => host_ptys = true,
+            "--attach" => attach = true,
             "--memory-max" => mem_max = v(&mut it),
             "--memory-high" => mem_high = v(&mut it),
             other => return fail(&format!("unknown supervisor option '{other}'")),
@@ -571,7 +589,7 @@ pub fn run_cli(args: &[String]) -> i32 {
         Ok(l) => l,
         Err(e) => return fail(&e),
     };
-    let mut runner = ProcessRunner::new(&runtime_dir, &name, exe).with_host_ptys(host_ptys);
+    let mut runner = ProcessRunner::new(&runtime_dir, &name, exe).with_host_ptys(host_ptys).with_attach(host_ptys && attach);
     if !mem.is_unlimited() {
         let sel = limits::select_backend_for_host();
         tracing::info!(daemon = %name, backend = sel.backend.as_str(), note = %sel.note, "memory limits");

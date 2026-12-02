@@ -52,6 +52,8 @@ pub enum ByeReason {
     Kicked,
     LaggedResyncFailed,
     IdleTimeout,
+    /// v2 (`compose`): the client's own input asked to quit (`:quit`, Ctrl-quit): detach it; the host and every terminal keep running.
+    ClientQuit,
     #[serde(other)]
     Unknown,
 }
