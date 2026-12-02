@@ -22,6 +22,7 @@ pub use types::*;
 
 pub mod host;
 pub mod host_inspect;
+pub mod hostlog;
 #[cfg(unix)]
 pub mod transfer;
 #[cfg(unix)]

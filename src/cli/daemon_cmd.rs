@@ -30,7 +30,12 @@ pub enum DaemonCmd {
     Transfer { from: String, sessions: Vec<String>, all: bool, to: String },
     /// `restart --live [NAME]`: new process takes over every session of host NAME.
     Restart { name: String },
+    /// `logs [NAME] [-n N] [-f]`: the host's log file (`<runtime>/logs/host-NAME.log`); NAME defaults to `main`.
+    Logs { name: String, lines: usize, follow: bool },
 }
+
+/// Lines `daemon logs` prints when `-n` is not given.
+pub const DEFAULT_LOG_LINES: usize = 200;
 
 /// Usage text for `bilterm daemon`.
 pub fn usage() -> String {
@@ -51,6 +56,9 @@ Usage:
                                             used and printed. Refuses a NAME that already exists
   bilterm daemon stop [NAME] [--force]      Stop daemon NAME (SIGTERM; --force = SIGKILL)
   bilterm daemon status [NAME] [--json]     Show one daemon (exit 0 running, 3 otherwise)
+  bilterm daemon logs [NAME] [-n N] [-f]    Show the last N (default 200) lines of a session host's log
+                                            (NAME defaults to 'main'; -f follows; RUST_LOG sets verbosity
+                                            for a host started afterwards). File: <runtime>/logs/host-NAME.log
   bilterm daemon transfer [SESSION...|--all] --to DEST [--from NAME]
                                             Move live sessions (shells keep running, same PIDs) from host
                                             NAME to host DEST (both need --host-ptys; unix only)
@@ -100,10 +108,16 @@ pub fn parse_daemon_args(args: &[String], target: Option<&str>) -> Result<Daemon
     let mut restart = RestartMode::Never;
     let (mut mem_max, mut mem_high): (Option<String>, Option<String>) = (None, None);
     let (mut live, mut all, mut to, mut from): (bool, bool, Option<String>, Option<String>) = (false, false, None, None);
+    let (mut follow, mut lines): (bool, Option<usize>) = (false, None);
     let mut args_it = args.iter();
     while let Some(a) = args_it.next() {
         match a.as_str() {
             "--live" => live = true,
+            "--follow" => follow = true,
+            "-n" | "--lines" => {
+                let v = args_it.next().ok_or_else(|| format!("-n needs a line count\n{}", usage()))?;
+                lines = Some(v.parse().map_err(|_| format!("-n needs a line count, got '{v}'\n{}", usage()))?);
+            }
             "--all" => all = true,
             "--to" => to = Some(args_it.next().ok_or_else(|| format!("--to needs a daemon name\n{}", usage()))?.clone()),
             "--from" => from = Some(args_it.next().ok_or_else(|| format!("--from needs a daemon name\n{}", usage()))?.clone()),
@@ -159,6 +173,12 @@ pub fn parse_daemon_args(args: &[String], target: Option<&str>) -> Result<Daemon
             Ok(DaemonCmd::New { name: explicit.map(str::to_string), restart, limits, host_ptys, json })
         }
         "stop" => Ok(DaemonCmd::Stop { name: name()?, force }),
+        "logs" => {
+            let n = pos.get(1).copied().or(target).unwrap_or("main");
+            validate_safe_name(n).map_err(|e| format!("invalid daemon name '{n}': {e}"))?;
+            // `-f` is `--force` for `stop`; for `logs` it means follow.
+            Ok(DaemonCmd::Logs { name: n.to_string(), lines: lines.unwrap_or(DEFAULT_LOG_LINES), follow: follow || force })
+        }
         "status" => Ok(DaemonCmd::Status { name: name()?, json }),
         "restart" => Ok(DaemonCmd::Restart { name: name()? }),
         other => Err(format!("unknown daemon subcommand '{other}'\n{}", usage())),
@@ -245,11 +265,39 @@ pub fn run(cmd: &DaemonCmd, runtime_dir: &Path) -> (String, i32) {
         },
         DaemonCmd::Transfer { from, sessions, all, to } => run_transfer(runtime_dir, from, sessions, *all, to),
         DaemonCmd::Restart { name } => run_restart(runtime_dir, name),
+        DaemonCmd::Logs { name, lines, follow } => run_logs(runtime_dir, name, *lines, *follow),
         DaemonCmd::Stop { name, force } => match stop_daemon(runtime_dir, name, *force) {
             Ok(true) => (format!("daemon '{name}' stopped"), 0),
             Ok(false) => (format!("daemon '{name}' was not running"), 0),
             Err(e) => (format!("bilterm: failed to stop daemon '{name}': {e}"), 1),
         },
+    }
+}
+
+/// `daemon logs`: prints the tail (and with `follow`, keeps streaming until interrupted).
+fn run_logs(runtime_dir: &Path, name: &str, lines: usize, follow: bool) -> (String, i32) {
+    use crate::daemon::hostlog;
+    let path = match hostlog::log_path(runtime_dir, name) {
+        Ok(p) => p,
+        Err(e) => return (format!("bilterm: {e}"), 2),
+    };
+    let tail = match hostlog::tail_lines(&path, lines) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return (format!("bilterm: no log for host '{name}' yet ({}); only session hosts (--host-ptys) write one, start it with `bilterm --thin` or `bilterm daemon start {name} --host-ptys`", path.display()), 1);
+        }
+        Err(e) => return (format!("bilterm: cannot read {}: {e}", path.display()), 1),
+    };
+    if !follow {
+        return (tail, 0);
+    }
+    if !tail.is_empty() {
+        println!("{tail}");
+    }
+    let mut out = std::io::stdout();
+    match hostlog::follow(&path, &mut out, || false) {
+        Ok(()) => (String::new(), 0),
+        Err(e) => (format!("bilterm: {e}"), 1),
     }
 }
 
@@ -297,6 +345,32 @@ mod tests {
 
     fn v(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn parses_logs_with_main_as_the_default_host() {
+        let logs = |name: &str, lines, follow| Ok(DaemonCmd::Logs { name: name.into(), lines, follow });
+        assert_eq!(parse_daemon_args(&v(&["logs"]), None), logs("main", DEFAULT_LOG_LINES, false));
+        assert_eq!(parse_daemon_args(&v(&["logs", "main", "-f"]), None), logs("main", DEFAULT_LOG_LINES, true));
+        assert_eq!(parse_daemon_args(&v(&["logs", "--follow", "-n", "5", "beta"]), None), logs("beta", 5, true));
+        assert_eq!(parse_daemon_args(&v(&["logs"]), Some("gamma")), logs("gamma", DEFAULT_LOG_LINES, false));
+        assert!(parse_daemon_args(&v(&["logs", "-n"]), None).unwrap_err().contains("line count"));
+        assert!(parse_daemon_args(&v(&["logs", "-n", "x"]), None).unwrap_err().contains("line count"));
+        assert!(parse_daemon_args(&v(&["logs", "../x"]), None).unwrap_err().contains("invalid daemon name"));
+    }
+
+    #[test]
+    fn logs_reads_the_host_log_tail_and_explains_a_missing_one() {
+        let t = crate::secure_fs::short_tempdir();
+        let (msg, code) = run(&DaemonCmd::Logs { name: "main".into(), lines: 5, follow: false }, t.path());
+        assert_eq!(code, 1);
+        assert!(msg.contains("no log for host 'main'"), "{msg}");
+        let mut log = crate::daemon::hostlog::RotatingLog::open_host(t.path(), "main").unwrap();
+        for i in 0..10 {
+            log.write_line(&format!("line {i}")).unwrap();
+        }
+        let (msg, code) = run(&DaemonCmd::Logs { name: "main".into(), lines: 3, follow: false }, t.path());
+        assert_eq!((msg.as_str(), code), ("line 7\nline 8\nline 9", 0));
     }
 
     #[test]

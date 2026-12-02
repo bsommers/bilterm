@@ -125,10 +125,16 @@ Quitting the UI (`Ctrl+Q`, `:quit`, window close) never ends a terminal: every l
 
 - The client owns no shells. `kill -9` it, close the terminal or lose the SSH link: the host and every terminal keep running; run `bilterm --thin` again and you are back, same screen, same processes.
 - `:quit` (or Ctrl-Q and "quit client") only detaches. `:quit --end` ends the host and every terminal. `bilterm daemon stop main` does the same from outside.
-- If the host restarts after a crash the client shows "reconnecting" and re-attaches by itself (the new host starts with fresh shells until journal recovery lands).
+- If the host restarts after a crash the client shows "reconnecting", re-attaches by itself, rings the bell and shows a loud `HOST RESTARTED` notice (programs that were running in the old host are gone; the new host starts with fresh shells until journal recovery lands).
 - Clipboard (OSC 52), window title and bell are applied on your real terminal. On Linux the client raises its own `oom_score_adj` so an out-of-memory kill takes the UI, not the host.
 - A host that is too old (protocol 1) or was started without `--attach` is reported with a clear message and exit code 3 or 1; thin mode never starts a second UI of its own.
-- Not yet in thin mode: sixel/kitty/media images, version-skew prompts, journal restore.
+- Version skew: if the host is a different build than the client (for example after you upgraded the binary while the host kept running), the client attaches anyway and shows a notice with the options: `bilterm daemon restart --live` (upgrade the host in place, every shell keeps running), `bilterm daemon stop main` (end it and every terminal), or just keep going. Nothing is restarted or killed for you.
+- Host log: the host writes `<runtime dir>/logs/host-main.log` (private, rotated at 4 MiB, 3 old files kept). Read it with `bilterm daemon logs` (`main` by default; `-n 500` for more lines, `-f` to follow). Start the host with `RUST_LOG=bilterm=debug` in the environment for more detail.
+- Memory: a host started by `--thin` has a soft 8 GiB limit (throttling under systemd, a log warning elsewhere); it is never killed for it. Change it with `BILTERM_HOST_MEMORY_SOFT=4G` or turn it off with `BILTERM_HOST_MEMORY_SOFT=off` (applies when the host starts).
+- `bilterm ctl`, `bilterm agent`, `bilterm pane`, ... with no `--daemon-name` and no `BILTERM_SOCKET` talk to the running `main` host.
+- New terminals started from a thin client get your client's `DISPLAY`, `WAYLAND_DISPLAY`, `SSH_AUTH_SOCK`, `TERM_PROGRAM`, `COLORTERM` and `XDG_*` (existing shells are never changed).
+- Logging out ends the host with the rest of your session. To keep it running after logout, enable lingering yourself: `loginctl enable-linger $USER` (Bilterm does not do this for you).
+- Not yet in thin mode: sixel/kitty/media images, journal restore.
 
 ## Known gaps
 

@@ -7,11 +7,24 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::daemon::supervisor::{ensure_started_exe_full, MemoryLimits, RestartMode};
+use crate::daemon::supervisor::{ensure_started_exe_soft, MemoryLimits, RestartMode};
 
 /// Name of the per-user host every thin client shares.
 pub const HOST_NAME: &str = "main";
 const LOCK_WAIT: Duration = Duration::from_secs(20);
+/// Default soft memory limit for the host (`MemoryHigh`: throttle/warn, never kill); the hard
+/// limit stays off. Override with `BILTERM_HOST_MEMORY_SOFT=<size>`, disable with `off`/`0`.
+pub const DEFAULT_SOFT_BYTES: u64 = 8 << 30;
+pub const SOFT_ENV: &str = "BILTERM_HOST_MEMORY_SOFT";
+
+/// The soft limit for a newly started host given the env value (`None` = unset).
+pub fn soft_limit_from(env: Option<&str>) -> Option<u64> {
+    match env.map(str::trim) {
+        None | Some("") => Some(DEFAULT_SOFT_BYTES),
+        Some(v) if matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "none" | "no") => None,
+        Some(v) => Some(crate::daemon::limits::parse_bytes(v).unwrap_or(DEFAULT_SOFT_BYTES)),
+    }
+}
 const SOCKET_WAIT: Duration = Duration::from_secs(8);
 const BACKOFF_WAIT: Duration = Duration::from_secs(10);
 
@@ -20,6 +33,12 @@ struct EnsureLock(std::fs::File);
 
 impl EnsureLock {
     fn acquire(runtime_dir: &Path, name: &str) -> io::Result<Self> {
+        Self::acquire_within(runtime_dir, name, LOCK_WAIT)
+    }
+
+    /// As [`Self::acquire`] with an explicit wait bound. The lock is an advisory `flock`, so a
+    /// launcher that dies (even SIGKILL) while holding it releases it with its descriptors.
+    fn acquire_within(runtime_dir: &Path, name: &str, wait: Duration) -> io::Result<Self> {
         let dir = runtime_dir.join("daemons");
         crate::secure_fs::ensure_private_dir(&dir)?;
         crate::secure_fs::validate_safe_name(name).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
@@ -36,8 +55,11 @@ impl EnsureLock {
             if err.raw_os_error() != Some(libc::EWOULDBLOCK) {
                 return Err(err);
             }
-            if start.elapsed() > LOCK_WAIT {
-                return Err(io::Error::new(io::ErrorKind::TimedOut, "timed out waiting for another bilterm to start the host"));
+            if start.elapsed() > wait {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("timed out waiting for another bilterm to start host '{name}' (lock {}); if no other bilterm is starting, `bilterm daemon stop {name}` and retry", runtime_dir.join("daemons").join(format!("ensure-{name}.lock")).display()),
+                ));
             }
             std::thread::sleep(Duration::from_millis(25));
         }
@@ -59,7 +81,8 @@ pub fn ensure_host_named(runtime_dir: &Path, name: &str) -> io::Result<PathBuf> 
         let _lock = EnsureLock::acquire(runtime_dir, name)?;
         let start = Instant::now();
         loop {
-            match ensure_started_exe_full(&exe, runtime_dir, name, RestartMode::OnCrash, MemoryLimits::default(), true, true) {
+            let soft = soft_limit_from(std::env::var(SOFT_ENV).ok().as_deref());
+            match ensure_started_exe_soft(&exe, runtime_dir, name, RestartMode::OnCrash, MemoryLimits::default(), true, true, soft) {
                 Ok(_) => break,
                 // A supervisor between crash and respawn already owns the name: wait it out.
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock && start.elapsed() < BACKOFF_WAIT => {
@@ -107,5 +130,60 @@ pub fn host_may_return(runtime_dir: &Path, name: &str) -> bool {
             matches!(rec.state, SupState::Running | SupState::Backoff) && crate::daemon::supervisor::check_pid_alive(rec.supervisor_pid)
         }
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    #[test]
+    fn soft_limit_defaults_to_8_gib_and_can_be_overridden_or_disabled() {
+        assert_eq!(soft_limit_from(None), Some(8 << 30));
+        assert_eq!(soft_limit_from(Some("")), Some(8 << 30));
+        assert_eq!(soft_limit_from(Some("2G")), Some(2 << 30));
+        assert_eq!(soft_limit_from(Some("garbage")), Some(8 << 30));
+        for off in ["0", "off", "OFF", "none", " no "] {
+            assert_eq!(soft_limit_from(Some(off)), None, "{off}");
+        }
+    }
+
+    #[test]
+    fn the_lock_serializes_concurrent_launchers() {
+        let t = crate::secure_fs::short_tempdir();
+        let rt = t.path().to_path_buf();
+        let inside = Arc::new(AtomicUsize::new(0));
+        let max_inside = Arc::new(AtomicUsize::new(0));
+        let entered = Arc::new(AtomicUsize::new(0));
+        let hs: Vec<_> = (0..8)
+            .map(|_| {
+                let (rt, inside, max_inside, entered) = (rt.clone(), inside.clone(), max_inside.clone(), entered.clone());
+                std::thread::spawn(move || {
+                    let _l = EnsureLock::acquire(&rt, "main").unwrap();
+                    let n = inside.fetch_add(1, Ordering::SeqCst) + 1;
+                    max_inside.fetch_max(n, Ordering::SeqCst);
+                    entered.fetch_add(1, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(20));
+                    inside.fetch_sub(1, Ordering::SeqCst);
+                })
+            })
+            .collect();
+        hs.into_iter().for_each(|h| h.join().unwrap());
+        assert_eq!(entered.load(Ordering::SeqCst), 8, "everyone got a turn");
+        assert_eq!(max_inside.load(Ordering::SeqCst), 1, "never two launchers deciding at once");
+    }
+
+    #[test]
+    fn a_wedged_holder_times_out_with_a_recovery_hint_and_other_names_are_independent() {
+        let t = crate::secure_fs::short_tempdir();
+        let held = EnsureLock::acquire(t.path(), "main").unwrap();
+        let e = EnsureLock::acquire_within(t.path(), "main", Duration::from_millis(150)).err().unwrap();
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+        assert!(e.to_string().contains("daemon stop main"), "{e}");
+        assert!(EnsureLock::acquire_within(t.path(), "other", Duration::from_millis(150)).is_ok(), "another host name does not contend");
+        drop(held);
+        assert!(EnsureLock::acquire_within(t.path(), "main", Duration::from_millis(150)).is_ok(), "released on drop");
     }
 }

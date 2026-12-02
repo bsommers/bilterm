@@ -18,15 +18,51 @@ pub fn blit(f: &mut Frame, screen: &mut Screen, notice: Option<&str>) {
         paint(f.buffer_mut(), area, snap);
     }
     if let Some(text) = notice {
-        let y = area.y + area.height - 1;
+        let lines = wrap_notice(text, usize::from(area.width).saturating_sub(2), MAX_NOTICE_LINES.min(usize::from(area.height)));
         let style = Style::default().add_modifier(Modifier::REVERSED);
-        let line = format!(" {text} ");
+        let top = area.y + area.height - u16::try_from(lines.len()).unwrap_or(1);
         let buf = f.buffer_mut();
-        for x in 0..area.width.min(u16::try_from(line.chars().count()).unwrap_or(u16::MAX)) {
-            buf[(area.x + x, y)].reset();
+        for (i, l) in lines.iter().enumerate() {
+            let y = top + u16::try_from(i).unwrap_or(0);
+            let line = format!(" {l} ");
+            for x in 0..area.width.min(u16::try_from(line.chars().count()).unwrap_or(u16::MAX)) {
+                buf[(area.x + x, y)].reset();
+            }
+            buf.set_stringn(area.x, y, line, usize::from(area.width), style);
         }
-        buf.set_stringn(area.x, y, line, usize::from(area.width), style);
     }
+}
+
+/// Most bottom rows a notice may cover.
+const MAX_NOTICE_LINES: usize = 4;
+
+/// Greedy word wrap of `text` to `width` columns, at most `max_lines` lines (the last is cut with
+/// an ellipsis when the text does not fit). Always at least one line.
+pub fn wrap_notice(text: &str, width: usize, max_lines: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in text.split_whitespace() {
+        let w: String = word.chars().take(width).collect();
+        if !cur.is_empty() && cur.chars().count() + 1 + w.chars().count() > width {
+            lines.push(std::mem::take(&mut cur));
+        }
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        cur.push_str(&w);
+    }
+    lines.push(cur);
+    let max_lines = max_lines.max(1);
+    if lines.len() > max_lines {
+        lines.truncate(max_lines);
+        let last = lines.last_mut().expect("non-empty");
+        while last.chars().count() + 1 > width {
+            last.pop();
+        }
+        last.push('\u{2026}');
+    }
+    lines
 }
 
 /// The `OSC 52` sequence that writes `data_b64` into clipboard `kind`, wrapped for tmux when this
@@ -53,6 +89,19 @@ pub fn title_sequence(title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notices_wrap_to_the_width_and_cap_their_height() {
+        assert_eq!(wrap_notice("short", 40, 3), ["short"]);
+        let l = wrap_notice("aaa bbb ccc ddd eee", 8, 3);
+        assert_eq!(l, ["aaa bbb", "ccc ddd", "eee"]);
+        let cut = wrap_notice("aaa bbb ccc ddd eee fff ggg", 8, 2);
+        assert_eq!(cut.len(), 2);
+        assert!(cut[1].ends_with('\u{2026}') && cut[1].chars().count() <= 8, "{cut:?}");
+        assert!(wrap_notice(&"x".repeat(50), 10, 3).iter().all(|l| l.chars().count() <= 10));
+        assert_eq!(wrap_notice("", 10, 3), [""]);
+    }
+
     use crate::attach::msg::HostMsg;
     use crate::attach::wire_grid::WireGrid;
     use crate::vt::snapshot::GridSnapshot;

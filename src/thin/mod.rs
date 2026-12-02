@@ -9,6 +9,7 @@
 //! * [`screen`]    client model of the composed frame and host notices
 //! * [`blit`]      painting, title, bell and OSC 52 side effects
 //! * [`session`]   the event loop and reconnect
+//! * [`skew`]     host/client version-skew and host-restart notices (never acts on the host)
 //! * [`term`]      `ClientInfo`, allowlisted env, `oom_score_adj`
 //!
 //! `:quit` / Ctrl-quit detach only (the client exits, the host and every terminal keep running,
@@ -16,6 +17,7 @@
 
 pub mod blit;
 pub mod screen;
+pub mod skew;
 pub mod term;
 pub mod translate;
 
@@ -101,7 +103,7 @@ pub async fn run(args: &[String]) -> i32 {
         }
     };
     let dir = runtime_dir.clone();
-    let sock = match tokio::task::spawn_blocking(move || ensure::ensure_host(&dir)).await {
+    let mut sock = match tokio::task::spawn_blocking(move || ensure::ensure_host(&dir)).await {
         Ok(Ok(p)) => p,
         Ok(Err(e)) => {
             eprintln!("bilterm: cannot start or reach the host '{}': {e}", ensure::HOST_NAME);
@@ -124,7 +126,16 @@ pub async fn run(args: &[String]) -> i32 {
     };
     let opts = ComposeOpts { client_name: "bilterm-thin".into(), info: term::client_info(), env: term::current_env() };
     let (cols, rows) = crossterm::terminal::size().map_or((80, 24), |(c, r)| (c.max(1), r.max(1)));
-    let link = connect_with_retry(&sock, cols, rows, &opts).await;
+    let mut link = connect_with_retry(&sock, cols, rows, &opts).await;
+    // The host we found can be ending at this very moment (`daemon stop main` raced our launch):
+    // when it is gone, find or start a fresh one once instead of failing.
+    if matches!(link, Err(LinkError::Io(_) | LinkError::Eof)) && !ensure::host_may_return(&runtime_dir, ensure::HOST_NAME) {
+        let dir = runtime_dir.clone();
+        if let Ok(Ok(fresh)) = tokio::task::spawn_blocking(move || ensure::ensure_host(&dir)).await {
+            sock = fresh;
+            link = connect_with_retry(&sock, cols, rows, &opts).await;
+        }
+    }
     let outcome = match link {
         Ok(link) => {
             let target = session::Target { runtime_dir, name: ensure::HOST_NAME.to_string(), sock, opts };

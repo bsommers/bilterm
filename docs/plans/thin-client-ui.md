@@ -126,13 +126,27 @@ Host-side render cost: compose runs on the host tick only when something changed
 - `Env`: scoped by a thread-local guard (`pty::client_env`) around one client's event dispatch, applied by `inject_live_env` to panes spawned in that scope; names re-checked against the allowlist. Existing shells and panes spawned by RPC/timers/restore never see it.
 - Test hook: `WindowManager::trace_actions` (cfg(test)) records every applied `Action` for the parity harness.
 
+#### 2.3.4 As built in PR 6 (host lifecycle)
+
+Already in place from PRs 3-5 (verified, not redone): flock-serialized `ensure_host` plus 3-client race test; `:quit` = detach (`Bye{client_quit}`, no signals, trap test); `:quit --end` ends the host; host spawned `OnCrash` in its own session with client auto-reconnect (up to 60 s while a supervisor can bring the host back); env allowlist applied to new panes only; client `oom_score_adj`; `HostTooOld` for proto < 2.
+
+Added in PR 6:
+- **Host log**: a supervised session host's stdout/stderr are piped to the supervisor and written to `<runtime>/logs/host-<name>.log` (`src/daemon/hostlog.rs`: `0700` dir and `0600`, `O_NOFOLLOW`, rotated at 4 MiB keeping `.1`..`.3`). The supervisor adds `supervisor: host started/exited` lines. The host initialises tracing to stderr with `RUST_LOG` (default `bilterm=info`). `bilterm daemon logs [NAME] [-n N] [-f]` (default `main`, 200 lines).
+- **`ensure_host` hardening**: lock timeout names the lock file and the recovery command; the client re-ensures once when the host it found is gone while connecting (`daemon stop main` racing a launch); lock mutual-exclusion unit tests; 6-way simultaneous-launch e2e (one supervisor, one shell, one logged start).
+- **Soft memory limit**: new hosts started by `ensure_host` get `--memory-soft 8G` (`BILTERM_HOST_MEMORY_SOFT=<size>|off`): systemd user scope `MemoryHigh` only (throttle; no `MemoryMax`, no OOM policy) where available, else an RSS warning in the host log. The hard limit stays off. Existing `--memory-max/--memory-high` semantics are unchanged.
+- **Skew notice** (`src/thin/skew.rs`): a host of a different build than the client attaches normally and shows a 4-line bottom notice (25 s) naming the relation (older/newer/different), the versions and the options (`bilterm daemon restart --live`, `bilterm daemon stop main`, update the client). The client never restarts, stops or signals the host. Matrix tested: older, newer, equal (fake compose host) and protocol 1 (fake, refused).
+- **Crash restart notice**: after a non-deliberate reconnect the client rings the bell and shows `HOST RESTARTED ... programs that were running in it are gone ... daemon logs main` (a live restart shows a calm "handed over" line).
+- **`ctl`/`agent`/`pane`/... with no target** prefer a running `main` (found in the `bilterm daemon` runtime dir) over other instances and over the model-only `default` daemon; `BILTERM_SOCKET` and `--daemon-name` still win.
+- Logout/reboot ends the host (no linger magic); `loginctl enable-linger` is documented only.
+- Deferred: `bilterm --mcp` is a standalone in-process MCP server with its own model, not a client of a daemon, so there is nothing to redirect (an MCP stdio proxy to `main` is a separate feature). The N-1 binary skew test is replaced by fake hosts (protocol 1 and a compose-capable different version); a real N-1 build belongs to PR 12's handover CI.
+
 #### 2.3.3 As built in PR 5 (thin TUI client)
 
 - `src/thin/`: `ensure` (flock-serialized `ensure_started_exe_full(.., OnCrash, host_ptys, attach)` then wait for `host-main.attach.sock`), `translate` (crossterm to wire events, 8 KiB paste chunks, paced and coalescing `EventQueue`), `screen` (`@screen` snapshot/delta model, title), `blit` (ratatui diff paint, OSC 52, title), `session` (event loop, jittered reconnect up to 60 s while a supervisor can still bring the host back), `term` (`ClientInfo`, env allowlist, `oom_score_adj` 500 on Linux).
 - Selection: `--thin`, or `ui_mode = "thin"` on a bare launch; `--in-process` wins. Unix only.
 - Host additions: supervisor `--attach`; hosts spawn in their own session (`setsid`); compose queue 2048; `Bye{client_quit}` detaches the asking client after a quit (`:quit`, Ctrl-Q, Exit Guard choices); `:quit --end` sets `WindowManager::take_end_requested` and the host loop ends the host; bell and OSC 52 are forwarded as `Bell`/`ClipboardSet` to `@screen` clients.
 - Old host (proto < 2 or no `compose`): `LinkError::HostTooOld`, exit 3. Host running without attach: exit 1 with a hint. No UI is ever started in-process as a fallback.
-- Left for later PRs: host log file (6), skew prompt (12), journal (8), image sideband (9).
+- Left for later PRs: host log file (6, done), skew prompt (12 wires it to `restart --live`), journal (8), image sideband (9).
 
 ### 2.4 Where Actions run
 
@@ -182,7 +196,7 @@ The in-process UI and the quit hand-off remain the default and fully working unt
 | 3 | Host input routing (DONE: `src/api/host_compose.rs`, `src/input/client_event.rs`, `src/attach/screen_grid.rs`, `src/pty/client_env.rs`, tests `src/attach/input_route_tests.rs`; see 2.3.2) | Feed `Event` into the real key/mouse/paste paths with per-client `KeyEnv`; rw/ro enforcement; resize owner | Parity harness: run one scripted event stream in-process vs over a loopback conn, assert identical frames and Actions; ro rejection; size-owner races | M (3-4 d) |
 | 4 | Host feature-parity audit and fixes | Matrix of UI-mode features vs `host_ptys` host: HTTP/WS/SSE, Artifact Studio, editor, speech/STT, media canvases, recording, tmux/ssh fleet, clipboard registry, agents HUD, config reload, drawer. Fix gaps or gate them explicitly | Per-feature headless tests against a host WM; checklist in the PR | L (5-8 d), splittable per feature |
 | 5 | Thin TUI client (DONE: `src/thin/`, `tests/thin_client_e2e.rs`; see 2.3.3) (opt-in `--thin` / `ui_mode = "thin"`) | `ensure_host` + connect + blit composed frames + forward events + env + reconnect; raw-mode setup/restore; `oom_score_adj` raise; client-side clipboard/OSC 52/title/bell | Real-binary PTY e2e (pattern of `tests/auto_reattach_e2e.rs`, `attach_a7.rs`): start, type, `kill -9` client, relaunch, same child PIDs and screen; terminal close; reconnect during host restart | L (5 d) |
-| 6 | Host lifecycle | `ensure_host` race-safety, log file + `daemon logs`, `:quit` = detach semantics, `:quit --end`, `daemon stop main`, version-skew prompt wiring, `ctl` prefers `main` | Concurrent-launch race test, stop/end tests, skew matrix with N-1 binary | M (3-4 d) |
+| 6 | Host lifecycle (DONE: see 2.3.4) | `ensure_host` race-safety, log file + `daemon logs`, `:quit` = detach semantics, `:quit --end`, `daemon stop main`, version-skew prompt wiring, `ctl` prefers `main` | Concurrent-launch race test, stop/end tests, skew matrix with N-1 binary | M (3-4 d) |
 | 7 | Keeper adoption into `main` + stable socket | `main` host adopts `kept-*` on first start (transfer exists); stable alias degenerates to constant when hosted | Extend `tests/auto_reattach*.rs` | S (2 d) |
 | 8 | Journal-backed crash recovery | Periodic journal flush in host, restore on supervised restart, client "host restarted" notice | Kill host mid-session: layout/cwd/scrollback restored, shells fresh; breaker test | M (3 d) |
 | 9 | Image/clipboard sideband | `Surfaces` frames for sixel/kitty/media, client-side image paste upload | Round-trip tests, size-cap tests, e2e with kitty-graphics sample | M (4 d) |

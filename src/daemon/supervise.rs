@@ -292,6 +292,11 @@ pub struct ProcessRunner {
     host_ptys: bool,
     /// The spawned host also serves the attach protocol (`--attach`; thin clients need it).
     attach: bool,
+    /// Soft memory limit for a host with no hard limit: `MemoryHigh` under systemd, else an RSS
+    /// warning in the host log. Never kills.
+    soft_bytes: Option<u64>,
+    /// The host log (host-ptys hosts only): the host's stdout/stderr and supervisor notices.
+    log: Option<std::sync::Arc<std::sync::Mutex<crate::daemon::hostlog::RotatingLog>>>,
 }
 
 impl ProcessRunner {
@@ -312,6 +317,23 @@ impl ProcessRunner {
             cause: None,
             host_ptys: false,
             attach: false,
+            soft_bytes: None,
+            log: None,
+        }
+    }
+
+    /// Soft-only memory limit (`--memory-soft`): throttle/warn, never kill.
+    pub fn with_soft_limit(mut self, bytes: Option<u64>) -> Self {
+        self.soft_bytes = bytes;
+        self
+    }
+
+    /// One timestamped supervisor line in the host log (no-op without one).
+    fn note(&self, msg: &str) {
+        if let Some(l) = &self.log
+            && let Ok(mut l) = l.lock()
+        {
+            let _ = l.write_line(&format!("[{}] supervisor: {msg}", crate::daemon::supervisor::now_ms()));
         }
     }
 
@@ -390,6 +412,31 @@ impl ProcessRunner {
     }
 }
 
+impl ProcessRunner {
+    /// Waits for the host, noting in the host log (once) when its group RSS crosses `high`. A soft
+    /// limit never signals anything.
+    fn wait_soft(&mut self, child: &mut std::process::Child, high: u64) -> io::Result<(std::process::ExitStatus, Option<i32>, u64)> {
+        let pid = child.id();
+        let (mut warned, mut peak, mut next) = (false, 0u64, std::time::Instant::now());
+        loop {
+            if let Some(st) = child.try_wait()? {
+                return Ok((st, None, peak));
+            }
+            if std::time::Instant::now() >= next {
+                next = std::time::Instant::now() + std::time::Duration::from_millis(self.poll_ms);
+                if let Some(rss) = limits::group_rss_bytes(pid) {
+                    peak = peak.max(rss);
+                    if rss > high && !warned {
+                        warned = true;
+                        self.note(&format!("WARNING: host memory {} MiB is above the soft limit {} MiB (not killed; `bilterm daemon logs main`, close panes or raise it)", rss >> 20, high >> 20));
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50.min(self.poll_ms)));
+        }
+    }
+}
+
 /// Sends `sig` to exactly `pid` (callers have lock-verified it); returns `sig`.
 fn send_signal(pid: u32, sig: i32) -> i32 {
     #[cfg(unix)]
@@ -439,10 +486,18 @@ impl HostRunner for ProcessRunner {
             }
         }
         let limited = self.limits.max_bytes.is_some();
+        let soft_scope = !limited && self.soft_bytes.is_some() && self.backend == LimitBackend::SystemdScope;
         let mut cmd = if limited && self.backend == LimitBackend::SystemdScope {
             self.spawns += 1;
             let unit = format!("bilterm-{}-{}-{}", self.name, std::process::id(), self.spawns);
             let argv = limits::scope_command(&unit, &self.limits, &self.exe.to_string_lossy(), &host_args);
+            let mut c = Command::new(&argv[0]);
+            c.args(&argv[1..]);
+            c
+        } else if let (true, Some(high)) = (soft_scope, self.soft_bytes) {
+            self.spawns += 1;
+            let unit = format!("bilterm-{}-{}-{}", self.name, std::process::id(), self.spawns);
+            let argv = limits::soft_scope_command(&unit, high, &self.exe.to_string_lossy(), &host_args);
             let mut c = Command::new(&argv[0]);
             c.args(&argv[1..]);
             c
@@ -451,10 +506,20 @@ impl HostRunner for ProcessRunner {
             c.args(&host_args);
             c
         };
-        cmd.env("BILTERM_RUNTIME_DIR", &self.runtime_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+        // A session host's output goes to `<runtime>/logs/host-<name>.log` (rotated, 0600); other
+        // daemons keep /dev/null.
+        self.log = if self.host_ptys {
+            crate::daemon::hostlog::RotatingLog::open_host(&self.runtime_dir, &self.name).ok().map(|l| std::sync::Arc::new(std::sync::Mutex::new(l)))
+        } else {
+            None
+        };
+        let piped = self.log.is_some();
+        cmd.env("BILTERM_RUNTIME_DIR", &self.runtime_dir).stdin(Stdio::null());
+        if piped {
+            cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        } else {
+            cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        }
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -464,8 +529,19 @@ impl HostRunner for ProcessRunner {
                 cmd.process_group(0);
             }
         }
-        let child = cmd.spawn()?;
+        let mut child = cmd.spawn()?;
         let pid = child.id();
+        if let Some(log) = &self.log {
+            self.note(&format!("host started (pid {pid}, v{}{})", env!("CARGO_PKG_VERSION"), self.soft_bytes.filter(|_| soft_scope).map_or(String::new(), |h| format!(", soft memory limit {} MiB", h >> 20))));
+            if let Some(o) = child.stdout.take() {
+                let l = log.clone();
+                let _ = std::thread::Builder::new().name("host-log-out".into()).spawn(move || crate::daemon::hostlog::pump(o, &l));
+            }
+            if let Some(e) = child.stderr.take() {
+                let l = log.clone();
+                let _ = std::thread::Builder::new().name("host-log-err".into()).spawn(move || crate::daemon::hostlog::pump(e, &l));
+            }
+        }
         if limited {
             limits::bias_oom_score(pid);
         }
@@ -492,9 +568,10 @@ impl HostRunner for ProcessRunner {
         let Some(mut child) = self.child.take() else {
             return Err(io::Error::other("no child"));
         };
-        let (status, wd_signal, peak) = match self.limits.max_bytes {
-            Some(max) => self.wait_limited(&mut child, max)?,
-            None => (child.wait()?, None, 0),
+        let (status, wd_signal, peak) = match (self.limits.max_bytes, self.soft_bytes) {
+            (Some(max), _) => self.wait_limited(&mut child, max)?,
+            (None, Some(high)) if self.backend != LimitBackend::SystemdScope && self.log.is_some() => self.wait_soft(&mut child, high)?,
+            _ => (child.wait()?, None, 0),
         };
         #[cfg(windows)]
         {
@@ -512,6 +589,7 @@ impl HostRunner for ProcessRunner {
             code = None;
             signal = Some(sig);
         }
+        self.note(&format!("host exited (code {code:?}, signal {signal:?})"));
         Ok(LastExit { code, signal, at_ms: crate::daemon::supervisor::now_ms() })
     }
 
@@ -556,6 +634,7 @@ pub fn run_cli(args: &[String]) -> i32 {
     let (mut mem_max, mut mem_high) = (None, None);
     let mut host_ptys = false;
     let mut attach = false;
+    let mut soft: Option<u64> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let v = |it: &mut std::slice::Iter<String>| it.next().cloned();
@@ -571,6 +650,11 @@ pub fn run_cli(args: &[String]) -> i32 {
             "--attach" => attach = true,
             "--memory-max" => mem_max = v(&mut it),
             "--memory-high" => mem_high = v(&mut it),
+            "--memory-soft" => match v(&mut it).as_deref().map(limits::parse_bytes) {
+                Some(Ok(n)) => soft = Some(n),
+                Some(Err(e)) => return fail(&format!("--memory-soft: {e}")),
+                None => return fail("--memory-soft needs a size"),
+            },
             other => return fail(&format!("unknown supervisor option '{other}'")),
         }
     }
@@ -589,7 +673,13 @@ pub fn run_cli(args: &[String]) -> i32 {
         Ok(l) => l,
         Err(e) => return fail(&e),
     };
-    let mut runner = ProcessRunner::new(&runtime_dir, &name, exe).with_host_ptys(host_ptys).with_attach(host_ptys && attach);
+    let mut runner = ProcessRunner::new(&runtime_dir, &name, exe).with_host_ptys(host_ptys).with_attach(host_ptys && attach).with_soft_limit(soft.filter(|_| host_ptys));
+    if mem.is_unlimited() && soft.is_some() && host_ptys {
+        // Soft-only: pick the backend once (the probe can take a moment), enforce nothing hard.
+        let sel = limits::select_backend_for_host();
+        tracing::info!(daemon = %name, backend = sel.backend.as_str(), note = %sel.note, "soft memory limit");
+        runner = runner.with_limits(mem, sel.backend);
+    }
     if !mem.is_unlimited() {
         let sel = limits::select_backend_for_host();
         tracing::info!(daemon = %name, backend = sel.backend.as_str(), note = %sel.note, "memory limits");

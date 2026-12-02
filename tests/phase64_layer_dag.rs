@@ -128,6 +128,7 @@ pub const BOUNDARY_EXEMPT: &[(&str, &str)] = &[
     ("src/vt/recording.rs", "file I/O, not terminal traffic"),
     ("src/swarm/heal.rs", "verify_cmd child-process pipes, not terminal traffic"),
     ("src/daemon/supervisor.rs", "process supervision, not terminal traffic"),
+    ("src/daemon/supervise.rs", "supervisor pipes a session host's stdout/stderr into its log file (process diagnostics, not terminal traffic)"),
     ("src/daemon/restart_live.rs", "live restart orchestration: spawns the new daemon and one control RPC; no terminal bytes"),
     ("src/daemon/transfer/mod.rs", "session-transfer control socket (fds + framing); PTY streams never pass through it"),
     ("src/daemon/transfer/wire.rs", "session-transfer wire format: master fds and a one-shot terminal-state snapshot, not live traffic"),
