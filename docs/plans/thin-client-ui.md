@@ -132,7 +132,14 @@ Host-side render cost: compose runs on the host tick only when something changed
 - Selection: `--thin`, or `ui_mode = "thin"` on a bare launch; `--in-process` wins. Unix only.
 - Host additions: supervisor `--attach`; hosts spawn in their own session (`setsid`); compose queue 2048; `Bye{client_quit}` detaches the asking client after a quit (`:quit`, Ctrl-Q, Exit Guard choices); `:quit --end` sets `WindowManager::take_end_requested` and the host loop ends the host; bell and OSC 52 are forwarded as `Bell`/`ClipboardSet` to `@screen` clients.
 - Old host (proto < 2 or no `compose`): `LinkError::HostTooOld`, exit 3. Host running without attach: exit 1 with a hint. No UI is ever started in-process as a fallback.
-- Left for later PRs: host log file (6), skew prompt (12), journal (8), image sideband (9).
+- Left for later PRs: host log file (6), skew prompt (12), image sideband (9).
+
+#### 2.3.4 As built in PR 8 (journal-backed crash recovery)
+
+- Already present, reused: supervisor restart (`OnCrash`, backoff 1/2/4/8 s) and crash-loop breaker (5 in 120 s, `restart_policy`/`supervise`, unit-tested), `SavedWorkspaceSession` snapshot + `apply_saved_session_snapshot` (layout, cwd, titles, screen tails, fresh shells), `secure_fs` durable `0600` writes with `.bak` fallback, thin-client reconnect loop. The older `wm/journal.rs` `WorkspaceJournal` has no real layout tree (one fixed ratio) and no restore path, so the host journal wraps the session snapshot format instead.
+- New: `src/wm/host_journal.rs` (`HostJournalStore`: `recover`, `flush_if_due`, `discard`; bounds on write and again on read). The host loop flushes every 3 s when the snapshot changed (`api/host_tick.rs`); `main.rs` recovers before the plane starts (never on `--takeover`); `host_shutdown` (`:quit --end`, SIGTERM, hand-off) discards the journal, so a leftover journal means the host died. A `.restoring` marker stops a journal that crashes the restore from being retried.
+- Client: reconnecting to a different host pid after an unannounced loss shows `host restarted - shells are fresh, scrollback restored` for 20 s; a `failed` supervisor record makes the client exit with a loud crash-loop message instead of "no longer running".
+- Deferred: only the active session is journalled (other sessions of the host restore as layout profiles only when saved); the screen tail is the visible rows, not deep scrollback; no wire-level restart notice (client infers it from the changed host pid); active-window focus is not restored.
 
 ### 2.4 Where Actions run
 
@@ -184,7 +191,7 @@ The in-process UI and the quit hand-off remain the default and fully working unt
 | 5 | Thin TUI client (DONE: `src/thin/`, `tests/thin_client_e2e.rs`; see 2.3.3) (opt-in `--thin` / `ui_mode = "thin"`) | `ensure_host` + connect + blit composed frames + forward events + env + reconnect; raw-mode setup/restore; `oom_score_adj` raise; client-side clipboard/OSC 52/title/bell | Real-binary PTY e2e (pattern of `tests/auto_reattach_e2e.rs`, `attach_a7.rs`): start, type, `kill -9` client, relaunch, same child PIDs and screen; terminal close; reconnect during host restart | L (5 d) |
 | 6 | Host lifecycle | `ensure_host` race-safety, log file + `daemon logs`, `:quit` = detach semantics, `:quit --end`, `daemon stop main`, version-skew prompt wiring, `ctl` prefers `main` | Concurrent-launch race test, stop/end tests, skew matrix with N-1 binary | M (3-4 d) |
 | 7 | Keeper adoption into `main` + stable socket | `main` host adopts `kept-*` on first start (transfer exists); stable alias degenerates to constant when hosted | Extend `tests/auto_reattach*.rs` | S (2 d) |
-| 8 | Journal-backed crash recovery | Periodic journal flush in host, restore on supervised restart, client "host restarted" notice | Kill host mid-session: layout/cwd/scrollback restored, shells fresh; breaker test | M (3 d) |
+| 8 | Journal-backed crash recovery (DONE) | Periodic journal flush in host, restore on supervised restart, client "host restarted" notice | Kill host mid-session: layout/cwd/scrollback restored, shells fresh; breaker test | M (3 d) |
 | 9 | Image/clipboard sideband | `Surfaces` frames for sixel/kitty/media, client-side image paste upload | Round-trip tests, size-cap tests, e2e with kitty-graphics sample | M (4 d) |
 | 10 | Flip TUI default to thin; `--in-process` escape hatch retained two releases | Config/default change, docs, CHANGELOG | Full `scripts/verify.sh`, e2e matrix Linux + macOS | S (1-2 d) + soak |
 | 11 | GUI client spike then port | Spike: GUI paints from composed cell stream + `Surfaces` (cell-only fidelity) vs richer model (option B); decide; then implement `ClientKind::Gui` thin mode | Spike report; headless frame tests; manual GUI QA on Linux/macOS/Windows | L (spike 3 d, port 8-12 d) |

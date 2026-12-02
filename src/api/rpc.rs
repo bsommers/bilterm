@@ -210,6 +210,8 @@ pub struct AutomationControlPlane {
     pub output_hub: super::output_ring::OutputHub,
     /// Session-host persistence target and last written state (`host_tick`); `None` unless hosting.
     pub(super) host_persist: Option<super::host_tick::HostPersist>,
+    /// Crash-recovery journal (hosts only, thin-client PR 8).
+    pub(super) host_journal: Option<crate::wm::host_journal::HostJournalStore>,
     /// Validated attach-client requests awaiting `host_tick` (`T-A5`); `None` without `--attach`.
     pub(super) attach_requests: Option<tokio::sync::mpsc::Receiver<crate::attach::input::HostRequest>>,
     /// Streaming rendezvous with attach connections (`T-A6`); `None` without `--attach`.
@@ -271,6 +273,7 @@ impl AutomationControlPlane {
             snapshot_dir: None,
             output_hub: super::output_ring::OutputHub::new(),
             host_persist: None,
+            host_journal: None,
             attach_requests: None,
             attach_hub: None,
             compose: None,

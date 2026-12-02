@@ -65,6 +65,15 @@ Every daemon operation is fully accessible across:
 - **JSON-RPC 2.0**: `daemon.list`, `daemon.status`, `daemon.start`, `daemon.new`, `daemon.stop`, `daemon.switch`
 - **MCP Tool**: `bilterm_daemon` with `action="list" | "status" | "start" | "new" | "stop" | "switch"`
 
+## Host crash recovery (thin client, `bilterm --thin`)
+
+With the thin client, your terminals live in a supervised background host. If that host process dies (crash, `kill -9`, out-of-memory), the supervisor restarts it automatically and the host rebuilds your workspace from a journal it flushes every few seconds: window layout, working directories, titles, command history and the last screen of each window come back. The shells themselves are NOT the old ones. Anything that was running in them ended with the crash, and each window gets a fresh shell in the saved directory. The thin client stays open, reconnects and shows `host restarted - shells are fresh, scrollback restored` for about 20 seconds.
+
+- The journal is `<runtime dir>/journals/host-main.journal.toml` (mode `0600`, directory `0700`), kept with a `.bak` of the previous version. It is size-bounded (at most 256 windows, 200 lines and 100 history entries per window, 4 MiB in total). A damaged or truncated journal falls back to the backup; if neither is usable the host starts fresh and says so.
+- A deliberate end never restores: `:quit --end`, `bilterm daemon stop main` and a live host upgrade all delete the journal. Plain `:quit` only detaches the client and the host keeps running.
+- Crash loop: five crashes within two minutes stop the automatic restarts. The client then exits with `the host crashed repeatedly and was NOT restarted`; check the host log, then run `bilterm daemon start main`.
+- A journal that crashes the host while it is being restored is not retried: the next start is fresh.
+
 ## Agent instructions: `bilterm agents-md` and `:agent guide` (`AGUIDE-01`)
 
 Bilterm ships its own instructions for AI coding agents: how to inspect panes, run commands and wait for them, target a named daemon, prompt and message other agents, and which writes are refused. The text is one file, [`docs/agent-guide.md`](agent-guide.md), built into the binary, so every surface returns the same words.

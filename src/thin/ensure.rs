@@ -109,3 +109,9 @@ pub fn host_may_return(runtime_dir: &Path, name: &str) -> bool {
         None => false,
     }
 }
+
+/// True when the supervisor gave up on the host after a crash loop (state `failed`).
+pub fn host_crash_looped(runtime_dir: &Path, name: &str) -> bool {
+    use crate::daemon::supervise::{read_supervisor_record, SupState};
+    read_supervisor_record(runtime_dir, name).is_some_and(|r| r.state == SupState::Failed)
+}

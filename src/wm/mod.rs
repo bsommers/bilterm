@@ -56,6 +56,7 @@ pub mod chrome_style;
 pub mod drawer;
 pub mod find_cmd;
 pub mod journal;
+pub mod host_journal;
 pub mod keyboard_focus;
 pub mod session_find;
 pub mod key_mode;
