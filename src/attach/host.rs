@@ -56,7 +56,7 @@ pub fn start_attach(runtime_dir: &Path, name: &str, plane: &mut AutomationContro
     plane.set_attach_hub(hub.clone());
     let (req_tx, req_rx) = tokio::sync::mpsc::channel(IN_QUEUE_FRAMES);
     plane.set_attach_requests(req_rx);
-    let (compose_tx, compose_rx) = tokio::sync::mpsc::channel(IN_QUEUE_FRAMES);
+    let (compose_tx, compose_rx) = tokio::sync::mpsc::channel(super::limits::COMPOSE_QUEUE_FRAMES);
     plane.set_compose_requests(compose_rx);
     let host = Arc::new(HostInfo {
         name: name.to_string(),

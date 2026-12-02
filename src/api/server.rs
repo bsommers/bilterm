@@ -539,6 +539,11 @@ async fn serve_loop<A: RpcAcceptor>(
                     plane.host_shutdown();
                     return Ok(());
                 }
+                if plane.end_due() {
+                    // `:quit --end` from a thin client: end the host; dropping the plane ends every terminal.
+                    plane.host_shutdown();
+                    return Ok(());
+                }
             }
         }
     }

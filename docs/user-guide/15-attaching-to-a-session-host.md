@@ -119,6 +119,17 @@ Quitting the UI (`Ctrl+Q`, `:quit`, window close) never ends a terminal: every l
 - `bilterm ctl` inside an old shell: shells keep the `BILTERM_SOCKET` they were started with, so it is a stable path (`<runtime>/stable/<id>.sock`, a symlink) that whichever UI owns the shells re-points at its live socket. It survives any number of quit/reattach cycles, including shells started by a pre-upgrade UI (`instances/<pid>.sock`). It is private (`0700` directory, `0600` alias record, same-uid socket) and only ever links paths under the runtime directory.
 - Not kept, as before: sessions that contain an exited or remote window close on quit (tracked in #211); Windows has no handoff. Shells keep the `BILTERM_SOCKET` of the UI that started them, so `bilterm ctl` from inside an old shell needs `--daemon-name` or a new shell.
 
+## Thin mode (opt-in, unix)
+
+`bilterm --thin` (or `ui_mode = "thin"` in `config.toml`; `--in-process` forces the default UI) runs the terminal UI as a thin client of one background host per user, named `main`. The first launch starts the host (supervised, restarted on crash, detached from your terminal); later launches, including simultaneous ones, share it and show the same workspace.
+
+- The client owns no shells. `kill -9` it, close the terminal or lose the SSH link: the host and every terminal keep running; run `bilterm --thin` again and you are back, same screen, same processes.
+- `:quit` (or Ctrl-Q and "quit client") only detaches. `:quit --end` ends the host and every terminal. `bilterm daemon stop main` does the same from outside.
+- If the host restarts after a crash the client shows "reconnecting" and re-attaches by itself (the new host starts with fresh shells until journal recovery lands).
+- Clipboard (OSC 52), window title and bell are applied on your real terminal. On Linux the client raises its own `oom_score_adj` so an out-of-memory kill takes the UI, not the host.
+- A host that is too old (protocol 1) or was started without `--attach` is reported with a clear message and exit code 3 or 1; thin mode never starts a second UI of its own.
+- Not yet in thin mode: sixel/kitty/media images, version-skew prompts, journal restore.
+
 ## Known gaps
 
 - No Windows client or host attach (named pipes deferred).

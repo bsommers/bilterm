@@ -94,6 +94,7 @@ async fn real_main() -> color_eyre::Result<()> {
                bilterm new [SESSION] / bilterm -n [SESSION]\n  \
                bilterm blank [SESSION] / bilterm -B\n  \
                bilterm attach [SESSION] / bilterm -a [SESSION]\n  \
+               bilterm --thin                    (thin client of the per-user background host 'main'; :quit detaches, :quit --end ends it; config: ui_mode = \"thin\")\n  \
                bilterm attach <HOST|SOCKET> [--ro]   (TUI client of a session host started with --headless --host-ptys --attach; detach: Ctrl-] d)\n  \
                bilterm ls / bilterm sessions\n  \
                bilterm daemon list|start [NAME] [--restart never|on-crash]|stop [NAME] [--force]|status [NAME]   (manage named background daemons)\n  \
@@ -107,6 +108,7 @@ async fn real_main() -> color_eyre::Result<()> {
              Options:\n  \
                -n, --new-session [SESSION]      Start a fresh named (or auto-named) 1-pane session\n  \
                -B, --blank, --blank-session     Start a clean blank 1-pane session (no layout/history restore)\n  \
+                   --thin / --in-process        Thin client of the per-user host 'main' (opt-in; config ui_mode = \"thin\") / force the in-process UI (default)\n  \
                    --fresh                      Do not reattach to terminals kept running by the last quit; open a new workspace (config: auto_reattach = false)\n  \
                -a, --attach [SESSION]           Re-attach & restore saved/detached multi-pane window layout\n  \
                -G, --gui                        Launch standalone native desktop GUI window (no terminal required; the default when started from an app launcher or Win+R)\n  \
@@ -620,6 +622,13 @@ async fn real_main() -> color_eyre::Result<()> {
         .with_writer(non_blocking)
         .with_ansi(false)
         .try_init();
+
+    // Opt-in thin client (`--thin` / `ui_mode = "thin"`): attach to the per-user host instead of owning terminals.
+    if !gui_mode && bilterm::thin::selected(&args) {
+        let code = bilterm::thin::run(&args).await;
+        drop(guard);
+        std::process::exit(code);
+    }
 
     let (cols, rows) = if gui_mode {
         (100, 32)

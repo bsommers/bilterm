@@ -13,6 +13,13 @@ impl WindowManager {
     /// `:quit --end`: this quit ends every terminal instead of keeping them in a background host.
     pub fn end_sessions_on_exit(&mut self) {
         self.keep_sessions_on_exit = false;
+        self.end_requested = true;
+    }
+
+    /// True once (then cleared) after `:quit --end` ran: a thin-client host ends itself and every
+    /// terminal; plain `:quit` never sets it (it only detaches the client).
+    pub fn take_end_requested(&mut self) -> bool {
+        std::mem::take(&mut self.end_requested)
     }
 
     /// Whether quitting now would hand the live terminals to a background host.

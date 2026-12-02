@@ -12,13 +12,13 @@ use ratatui::layout::Rect;
 use super::rpc::AutomationControlPlane;
 use crate::attach::compose::{validate_env, ClientEvent, ClientInfo, ComposeRequest};
 use crate::attach::diff::PaneFrame;
-use crate::attach::limits::{IN_QUEUE_FRAMES, MAX_ATTACH_CLIENTS, MAX_PASTE_TOTAL_BYTES};
+use crate::attach::limits::{MAX_ATTACH_CLIENTS, MAX_PASTE_TOTAL_BYTES};
 use crate::attach::msg::{ErrorCode, Role};
 use crate::attach::screen_grid::cells_to_snapshot;
 use crate::input::keyenv::KeyEnv;
 
-/// Requests applied per tick (the sink holds `IN_QUEUE_FRAMES`; this just bounds a refill race).
-const MAX_PER_TICK: usize = IN_QUEUE_FRAMES * 4;
+/// Requests applied per tick (the sink holds `COMPOSE_QUEUE_FRAMES`; this bounds one tick of work).
+const MAX_PER_TICK: usize = 512;
 /// A partially received paste is dropped when its next chunk does not arrive within this time.
 const PASTE_STALE: Duration = Duration::from_secs(10);
 
@@ -50,6 +50,8 @@ pub(super) struct ComposeState {
     clients: BTreeMap<u64, ClientCtx>,
     shown: Option<Shown>,
     generation: u64,
+    /// `:quit --end` ran: the daemon loop ends the host (and every terminal) after this tick.
+    end_requested: bool,
 }
 
 impl ComposeState {
@@ -64,7 +66,7 @@ impl ComposeState {
 impl AutomationControlPlane {
     /// Installs the receiving end of the compose request queue (`attach::host::start_attach`).
     pub fn set_compose_requests(&mut self, rx: tokio::sync::mpsc::Receiver<ComposeRequest>) {
-        self.compose = Some(ComposeState { rx, clients: BTreeMap::new(), shown: None, generation: 0 });
+        self.compose = Some(ComposeState { rx, clients: BTreeMap::new(), shown: None, generation: 0, end_requested: false });
     }
 
     fn client_is_rw(&self, client: u64) -> bool {
@@ -121,19 +123,40 @@ impl AutomationControlPlane {
                     return false;
                 }
                 let Some(c) = st.ctx(client) else { return false };
-                self.apply_client_event(c, ev, now)
+                let (changed, quit) = self.apply_client_event(c, ev, now);
+                if quit {
+                    self.client_quit(st, client);
+                }
+                changed
             }
         }
     }
 
-    fn apply_client_event(&mut self, c: &mut ClientCtx, ev: ClientEvent, now: Instant) -> bool {
+    /// A client's input asked to quit: after `:quit --end` the host ends (clients get
+    /// `Bye{host_shutdown}`); otherwise only that client is detached with `Bye{client_quit}`. The
+    /// host, its panes and every other client are untouched and nothing is signalled.
+    fn client_quit(&mut self, st: &mut ComposeState, client: u64) {
+        if self.wm.take_end_requested() {
+            st.end_requested = true;
+        } else if let Some(h) = &self.attach_hub {
+            h.send_to(client, crate::attach::msg::HostMsg::Bye { reason: crate::attach::msg::ByeReason::ClientQuit });
+        }
+    }
+
+    /// True once `:quit --end` ran from a composed client: the daemon loop must end the host.
+    pub fn end_due(&self) -> bool {
+        self.compose.as_ref().is_some_and(|c| c.end_requested)
+    }
+
+    /// Returns `(workspace changed, the event asked to quit)`.
+    fn apply_client_event(&mut self, c: &mut ClientCtx, ev: ClientEvent, now: Instant) -> (bool, bool) {
         let screen = self.hub_size().map_or(self.viewport, |(w, h)| Rect::new(0, 0, w, h));
         let paste = match &ev {
             ClientEvent::Paste { text, more } => match reassemble(&mut c.paste, text, *more, now) {
                 Some(done) => Some(done),
-                None => return false,
+                None => return (false, false),
             },
-            ClientEvent::Resize { .. } | ClientEvent::Focus { .. } => return false,
+            ClientEvent::Resize { .. } | ClientEvent::Focus { .. } => return (false, false),
             _ => None,
         };
         let _env = crate::pty::client_env::ClientEnvScope::enter(&c.env);
@@ -142,12 +165,34 @@ impl AutomationControlPlane {
         }
         // Like `Act`: a client-originated key stream can never `attach.kick` another client.
         self.wm.set_attach_origin(true);
-        match paste {
+        let quit = match paste {
             Some(text) => crate::input::client_event::dispatch_client_paste(&mut self.wm, &text),
             None => crate::input::client_event::dispatch_client_event(&mut self.wm, &ev, screen),
-        }
+        };
         self.wm.set_attach_origin(false);
-        true
+        (true, quit)
+    }
+
+    /// Forwards terminal-level notices the in-process UI would write to its own terminal (OSC 52
+    /// clipboard writes, the bell) to every `@screen` client; the client does the actual terminal
+    /// or OS clipboard write. With no `@screen` client they are discarded (nobody to show them to).
+    fn forward_notices(&mut self) {
+        use crate::attach::msg::HostMsg;
+        let osc = self.wm.drain_outbound_osc52();
+        let bell = self.wm.take_host_bell();
+        let ids = self.wm.attach_registry().map(|r| r.lock().screen_client_ids()).unwrap_or_default();
+        let Some(hub) = self.attach_hub.clone() else { return };
+        for seq in osc {
+            let Some((kind, data_b64)) = parse_osc52(&seq) else { continue };
+            for id in &ids {
+                hub.send_to(*id, HostMsg::ClipboardSet { pane: crate::attach::compose::SCREEN_PANE, data_b64: data_b64.clone(), kind: kind.clone() });
+            }
+        }
+        if bell {
+            for id in &ids {
+                hub.send_to(*id, HostMsg::Bell { pane: crate::attach::compose::SCREEN_PANE });
+            }
+        }
     }
 
     fn hub_size(&self) -> Option<(u16, u16)> {
@@ -165,6 +210,7 @@ impl AutomationControlPlane {
         let (Some(hub), Some(mut st)) = (self.attach_hub.clone(), self.compose.take()) else { return false };
         let published = self.compose_publish_inner(&hub, &mut st);
         self.compose = Some(st);
+        self.forward_notices();
         published
     }
 
@@ -198,6 +244,21 @@ impl AutomationControlPlane {
         st.shown = Some(Shown { cols: f.cols, rows: f.rows, cells: f.cells, title: f.title });
         true
     }
+}
+
+/// Splits `ESC ] 52 ; <selection> ; <base64> (BEL | ESC \\)` into `(selection, base64)`. Anything
+/// else (a read query `?`, bad characters, an oversized payload) is refused.
+fn parse_osc52(seq: &str) -> Option<(String, String)> {
+    let body = seq.strip_prefix("\x1b]52;")?;
+    let body = body.strip_suffix('\x07').or_else(|| body.strip_suffix("\x1b\\"))?;
+    let (kind, data) = body.split_once(';')?;
+    let kind = if kind.is_empty() { "c" } else { kind };
+    let kind_ok = kind.len() <= 8 && kind.bytes().all(|b| matches!(b, b'c' | b'p' | b'q' | b's' | b'0'..=b'7'));
+    let data_ok = !data.is_empty()
+        && data != "?"
+        && data.len() <= crate::attach::limits::MAX_CLIPBOARD_BYTES / 2
+        && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='));
+    (kind_ok && data_ok).then(|| (kind.to_string(), data.to_string()))
 }
 
 fn apply_info(c: &mut ClientCtx, info: &ClientInfo) {
@@ -248,6 +309,16 @@ mod tests {
         assert_eq!(reassemble(&mut p, "tail", true, t), None);
         assert_eq!(reassemble(&mut p, "end", false, t), None);
         assert_eq!(reassemble(&mut p, "next", false, t).as_deref(), Some("next"), "next paste is clean");
+    }
+
+    #[test]
+    fn osc52_is_split_and_hostile_forms_are_refused() {
+        assert_eq!(parse_osc52("\x1b]52;c;aGk=\x07"), Some(("c".into(), "aGk=".into())));
+        assert_eq!(parse_osc52("\x1b]52;;aGk=\x1b\\"), Some(("c".into(), "aGk=".into())));
+        assert_eq!(parse_osc52("\x1b]52;c;?\x07"), None, "read queries are never forwarded");
+        assert_eq!(parse_osc52("\x1b]52;c;a\x1b[2Jb\x07"), None);
+        assert_eq!(parse_osc52("\x1b]52;zz;aGk=\x07"), None);
+        assert_eq!(parse_osc52("\x1b]0;title\x07"), None);
     }
 
     #[test]

@@ -1,0 +1,468 @@
+//! Thin TUI client (`bilterm --thin`, thin-client plan PR 5) end to end with the REAL binary on a
+//! pseudo-terminal: the client owns no terminals, so killing it, closing its terminal or quitting
+//! it never touches the host or its shells; `:quit --end` ends the host; concurrent launches
+//! share one host; the client reconnects when the host restarts; an old/unreachable host is a
+//! clear error, never a competing in-process UI.
+//!
+//! Every test registers its runtime dir with `Rig`, whose `Drop` stops the host and SIGKILLs any
+//! process that still carries that runtime dir in its environment (hosts, supervisors, shells),
+//! so a failing test cannot leave orphans behind.
+#![cfg(unix)]
+
+mod common;
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use bilterm::api::JsonValue;
+use portable_pty::{native_pty_system, Child, CommandBuilder, PtySize};
+
+const EXE: &str = env!("CARGO_BIN_EXE_bilterm");
+const ROWS: u16 = 30;
+const COLS: u16 = 100;
+
+struct Rig {
+    rt: PathBuf,
+    home: PathBuf,
+}
+
+impl Rig {
+    fn new(tag: &str) -> Self {
+        let root = common::short_root().join(format!("bt-thin-{tag}-{}", bilterm::secure_fs::unique_suffix()));
+        bilterm::secure_fs::create_private_dir_all(&root).unwrap();
+        let (rt, home) = (root.join("rt"), root.join("home"));
+        bilterm::secure_fs::create_private_dir_all(&rt).unwrap();
+        bilterm::secure_fs::create_private_dir_all(&home).unwrap();
+        Self { rt, home }
+    }
+
+    fn cmd(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(EXE);
+        c.args(args).env("BILTERM_RUNTIME_DIR", &self.rt).env_remove("BILTERM_DAEMON").env_remove("BILTERM_SOCKET");
+        c
+    }
+
+    fn lock_pid(&self) -> Option<u32> {
+        let raw = std::fs::read_to_string(self.rt.join("daemons/daemon-main.lock")).ok()?;
+        bilterm::daemon::supervisor::DaemonLockRecord::from_json(&raw).ok().map(|r| r.pid)
+    }
+
+    /// Host pid, only while a process really holds the lock.
+    fn host_pid(&self) -> Option<u32> {
+        self.lock_pid().filter(|p| alive(*p))
+    }
+
+    /// Child pids of the host's panes (`daemon.host_state`).
+    fn shells(&self) -> Vec<u32> {
+        let Ok(o) = self.cmd(&["ctl", "--daemon-name", "main", "daemon.host_state", "{}"]).output() else { return vec![] };
+        let Some(v) = JsonValue::parse(String::from_utf8_lossy(&o.stdout).trim()) else { return vec![] };
+        let r = v.get("result").cloned().unwrap_or(v);
+        let Some(JsonValue::Array(panes)) = r.get("state").and_then(|s| s.get("panes")).cloned() else { return vec![] };
+        panes.iter().filter_map(|p| p.get("child_pid")?.as_i64().map(|n| n as u32)).collect()
+    }
+
+    fn start_thin(&self, extra: &[&str]) -> Thin {
+        Thin::start(self, extra)
+    }
+
+    /// Processes (other than this test) whose environment names this runtime dir.
+    fn tagged_pids(&self) -> Vec<u32> {
+        let needle = format!("BILTERM_RUNTIME_DIR={}", self.rt.display()).into_bytes();
+        let me = std::process::id();
+        let mut out = Vec::new();
+        for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+            let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
+            if pid == me {
+                continue;
+            }
+            let Ok(env) = std::fs::read(e.path().join("environ")) else { continue };
+            if env.split(|b| *b == 0).any(|kv| kv == needle.as_slice()) {
+                out.push(pid);
+            }
+        }
+        out
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = self.cmd(&["daemon", "stop", "main", "--force"]).output();
+        for _ in 0..3 {
+            for p in self.tagged_pids() {
+                unsafe { libc::kill(p as i32, libc::SIGKILL) };
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = std::fs::remove_dir_all(self.rt.parent().unwrap());
+    }
+}
+
+fn alive(pid: u32) -> bool {
+    // A zombie still answers kill(0); treat it as gone.
+    if unsafe { libc::kill(pid as i32, 0) } != 0 {
+        return false;
+    }
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| !s.contains(") Z "))
+}
+
+fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while !f() {
+        assert!(Instant::now() < end, "timeout waiting for {what}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A `bilterm --thin` running on a pty; its screen is tracked by a vt100 parser.
+struct Thin {
+    child: Box<dyn Child + Send + Sync>,
+    writer: Box<dyn Write + Send>,
+    master: Option<Box<dyn portable_pty::MasterPty + Send>>,
+    parser: Arc<Mutex<vt100_ctt::Parser>>,
+    raw: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Thin {
+    fn start(rig: &Rig, extra: &[&str]) -> Self {
+        Self::spawn(rig, true, extra)
+    }
+
+    fn spawn(rig: &Rig, thin_flag: bool, extra: &[&str]) -> Self {
+        let pair = native_pty_system().openpty(PtySize { rows: ROWS, cols: COLS, pixel_width: 0, pixel_height: 0 }).unwrap();
+        let mut cmd = CommandBuilder::new(EXE);
+        if thin_flag {
+            cmd.arg("--thin");
+        }
+        for a in extra {
+            cmd.arg(a);
+        }
+        cmd.env("BILTERM_RUNTIME_DIR", &rig.rt);
+        for k in ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"] {
+            cmd.env(k, &rig.home);
+        }
+        cmd.env("SHELL", "/bin/sh");
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("BILTERM_GUI", "0");
+        cmd.env_remove("BILTERM_DAEMON");
+        let child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let parser = Arc::new(Mutex::new(vt100_ctt::Parser::new(ROWS, COLS, 0)));
+        let raw = Arc::new(Mutex::new(Vec::new()));
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let (p, r) = (parser.clone(), raw.clone());
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                p.lock().unwrap().process(&buf[..n]);
+                r.lock().unwrap().extend_from_slice(&buf[..n]);
+            }
+        });
+        let writer = pair.master.take_writer().unwrap();
+        Self { child, writer, master: Some(pair.master), parser, raw }
+    }
+
+    fn send(&mut self, bytes: &[u8]) {
+        self.writer.write_all(bytes).unwrap();
+        self.writer.flush().unwrap();
+    }
+
+    fn screen(&self) -> String {
+        self.parser.lock().unwrap().screen().contents()
+    }
+
+    fn raw_text(&self) -> String {
+        String::from_utf8_lossy(&self.raw.lock().unwrap()).to_string()
+    }
+
+    fn wait_screen(&self, what: &str, f: impl Fn(&str) -> bool) {
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            let s = self.screen();
+            if f(&s) {
+                return;
+            }
+            assert!(Instant::now() < end, "timeout waiting for {what}; screen:\n{s}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn pid(&self) -> u32 {
+        self.child.process_id().unwrap()
+    }
+
+    fn exit_code(&mut self) -> Option<u32> {
+        self.child.try_wait().ok().flatten().map(|s| s.exit_code())
+    }
+
+    fn wait_exit(&mut self) -> u32 {
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some(c) = self.exit_code() {
+                return c;
+            }
+            assert!(Instant::now() < end, "the thin client did not exit; screen:\n{}", self.screen());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Closes the terminal (the master side), as closing a terminal window does.
+    fn close_terminal(&mut self) {
+        self.master = None;
+        let w: Box<dyn Write + Send> = Box::new(std::io::sink());
+        self.writer = w;
+    }
+}
+
+impl Drop for Thin {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+    }
+}
+
+fn ready(t: &Thin) {
+    t.wait_screen("the composed workspace", |s| s.contains("bilterm") || s.lines().filter(|l| !l.trim().is_empty()).count() > 3);
+}
+
+/// Has the shell compute `M<value>` (the literal never appears in what was typed) and waits for
+/// the answer on screen. Blank lines first scroll the answer out from under the command prompt.
+fn type_marker(t: &mut Thin, value: u32) -> String {
+    let mark = format!("M{value}");
+    let (a, b) = (format!("M{}", value / 100), format!("{:02}", value % 100));
+    t.send(format!("A={a}; B={b}; printf '\\n\\n\\n\\n\\n\\n\\n\\n%s\\n' $A$B\r").as_bytes());
+    t.wait_screen(&mark, |s| s.contains(&mark));
+    mark
+}
+
+#[test]
+fn punctuation_and_shifted_keys_reach_the_prompt_intact() {
+    let rig = Rig::new("punct");
+    let mut t = rig.start_thin(&[]);
+    ready(&t);
+    let typed = "echo (a)[b]{c}<d>|e;f&g~!@#%^*_+=:,.?/";
+    t.send(typed.as_bytes());
+    t.wait_screen("the typed punctuation", |s| s.contains(typed));
+}
+
+fn first_run(rig: &Rig, value: u32) -> (Thin, u32, u32) {
+    let mut t = rig.start_thin(&[]);
+    ready(&t);
+    wait_for("the host's shell", || !rig.shells().is_empty());
+    type_marker(&mut t, value);
+    let host = rig.host_pid().expect("a host is running");
+    (t, host, rig.shells()[0])
+}
+
+#[test]
+fn sigkilled_client_leaves_everything_and_relaunch_shows_the_same_screen_and_pids() {
+    let rig = Rig::new("kill9");
+    let (mut t1, host, shell) = first_run(&rig, 11111);
+    assert_eq!(rig.shells().len(), 1, "one shell, owned by the host");
+    assert!(
+        !std::fs::read_to_string(format!("/proc/{}/task/{0}/children", t1.pid())).unwrap_or_default().split_whitespace().any(|c| c.parse::<u32>().ok() == Some(shell)),
+        "the client never spawns a shell itself"
+    );
+    unsafe { libc::kill(t1.pid() as i32, libc::SIGKILL) };
+    t1.wait_exit();
+    assert!(alive(host) && alive(shell), "host and shell survive a SIGKILLed client");
+    assert_eq!(rig.host_pid(), Some(host));
+
+    let t2 = rig.start_thin(&[]);
+    t2.wait_screen("the same screen", |s| s.contains("M11111"));
+    assert_eq!(rig.host_pid(), Some(host), "same host");
+    assert_eq!(rig.shells(), vec![shell], "same child PIDs, no new shell");
+    assert_eq!(rig.tagged_pids().iter().filter(|p| **p == t2.pid()).count(), 1);
+}
+
+#[test]
+fn closing_the_terminal_leaves_host_and_shell_running() {
+    let rig = Rig::new("hup");
+    let (mut t, host, shell) = first_run(&rig, 22222);
+    t.close_terminal();
+    // Closing a terminal window hangs up its session: the kernel sends the session leader SIGHUP.
+    unsafe { libc::kill(t.pid() as i32, libc::SIGHUP) };
+    t.wait_exit();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(alive(host) && alive(shell), "a closed terminal only ends the client");
+    let t2 = rig.start_thin(&[]);
+    t2.wait_screen("the same screen", |s| s.contains("M22222"));
+    assert_eq!(rig.shells(), vec![shell]);
+}
+
+#[test]
+fn quit_detaches_without_signalling_anything() {
+    let rig = Rig::new("quit");
+    let (mut t, host, shell) = first_run(&rig, 33333);
+    // Trap recorder: any signal the shell receives is appended to a file.
+    let rec = rig.home.join("signals.txt");
+    t.send(format!("trap 'echo SIG >> {}' HUP INT TERM QUIT USR1 USR2 PIPE\r", rec.display()).as_bytes());
+    std::thread::sleep(Duration::from_millis(500));
+    // Ctrl-Q opens the Exit Guard on the last pane; `q` answers "quit client" = detach.
+    t.send(&[0x11]);
+    t.wait_screen("the exit guard", |s| s.to_lowercase().contains("quit client") || s.to_lowercase().contains("detach"));
+    t.send(b"q");
+    assert_eq!(t.wait_exit(), 0, "a quit exits the client cleanly");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(alive(host) && alive(shell), "quit detaches only");
+    assert!(!rec.exists(), "nothing was signalled: {:?}", std::fs::read_to_string(&rec));
+    assert_eq!(rig.shells(), vec![shell]);
+    // And the workspace is still there.
+    let t2 = rig.start_thin(&[]);
+    t2.wait_screen("the same screen", |s| s.contains("M33333"));
+}
+
+#[test]
+fn quit_end_ends_the_host_and_every_terminal() {
+    let rig = Rig::new("end");
+    let (mut t, host, shell) = first_run(&rig, 44444);
+    t.send(b":quit --end\r");
+    assert_eq!(t.wait_exit(), 0);
+    wait_for("the host to end", || !alive(host));
+    wait_for("the shell to end", || !alive(shell));
+    wait_for("no bilterm process left for this runtime dir", || rig.tagged_pids().is_empty());
+}
+
+#[test]
+fn concurrent_launches_share_one_host() {
+    let rig = Rig::new("race");
+    let mut clients: Vec<Thin> = (0..3).map(|_| rig.start_thin(&[])).collect();
+    for c in &clients {
+        ready(c);
+    }
+    wait_for("the shell", || !rig.shells().is_empty());
+    let supervisors = rig
+        .tagged_pids()
+        .into_iter()
+        .filter(|p| std::fs::read(format!("/proc/{p}/cmdline")).is_ok_and(|c| c.split(|b| *b == 0).any(|a| a == b"supervisor")))
+        .count();
+    assert_eq!(supervisors, 1, "exactly one supervisor, hence one host");
+    assert_eq!(rig.shells().len(), 1, "one workspace, one shell");
+    // The clients genuinely share the view: a marker typed in one appears in the others.
+    let mark = type_marker(&mut clients[0], 77777);
+    clients[1].wait_screen("the shared marker", |s| s.contains(&mark));
+    clients[2].wait_screen("the shared marker", |s| s.contains(&mark));
+}
+
+#[test]
+fn client_reconnects_when_the_host_restarts() {
+    let rig = Rig::new("restart");
+    let (mut t, host, _shell) = first_run(&rig, 55555);
+    unsafe { libc::kill(host as i32, libc::SIGKILL) };
+    wait_for("the supervisor to bring up a new host", || rig.host_pid().is_some_and(|p| p != host));
+    assert!(t.exit_code().is_none(), "the client stays up while the host restarts");
+    wait_for("a fresh shell", || !rig.shells().is_empty());
+    // The client re-attached by itself: typing works again against the new host.
+    // Keys typed while the client is still re-attaching are discarded by design: retry until one lands.
+    let mark = "M66666".to_string();
+    let end = Instant::now() + Duration::from_secs(60);
+    while !t.screen().contains(&mark) {
+        assert!(Instant::now() < end, "the client never recovered; screen:\n{}", t.screen());
+        t.send(b"\x15A=M666; B=66; printf '\\n\\n\\n\\n\\n\\n\\n\\n%s\\n' $A$B\r");
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    assert!(t.exit_code().is_none());
+}
+
+#[test]
+fn a_host_without_attach_is_a_clear_error_and_never_an_in_process_ui() {
+    let rig = Rig::new("noattach");
+    // A pre-thin style host: PTY-owning but no attach listener.
+    let o = rig.cmd(&["daemon", "start", "main", "--host-ptys", "--restart", "on-crash"]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    wait_for("the host", || rig.host_pid().is_some());
+    let mut t = rig.start_thin(&[]);
+    let code = t.wait_exit();
+    assert_ne!(code, 0);
+    let out = t.raw_text();
+    assert!(out.contains("not serving attach"), "clear message, got: {out}");
+    assert_eq!(rig.shells().len(), 1, "no competing UI spawned a second shell: {:?}", rig.shells());
+}
+
+/// A host that only speaks protocol 1: a fake listener on the real socket paths.
+#[test]
+fn a_protocol_1_host_is_a_clear_error_and_never_an_in_process_ui() {
+    use bilterm::attach::frame::{Direction, FrameReader};
+    use bilterm::attach::msg::{ClientMsg, HostMsg};
+    use std::os::unix::net::UnixListener;
+
+    let rig = Rig::new("oldproto");
+    let rpc = bilterm::daemon::process::session_daemon_socket_path_in(&rig.rt, "main").unwrap();
+    let attach = bilterm::attach::listener::attach_socket_path_in(&rig.rt, "main").unwrap();
+    // Hold the daemon lock like a live host would, so `ensure_host` finds "main" running.
+    let lock = match bilterm::daemon::supervisor::acquire_lock(&rig.rt, "main", rpc.clone()).unwrap() {
+        bilterm::daemon::supervisor::DaemonLockResult::Acquired(l) => l,
+        other => panic!("{other:?}"),
+    };
+    let rpc_l = UnixListener::bind(&rpc).unwrap();
+    let attach_l = UnixListener::bind(&attach).unwrap();
+    for p in [&rpc, &attach] {
+        std::fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    }
+    std::thread::spawn(move || for _ in rpc_l.incoming() {});
+    let said_hello_ok = Arc::new(Mutex::new(false));
+    let flag = said_hello_ok.clone();
+    std::thread::spawn(move || {
+        for s in attach_l.incoming().flatten() {
+            let mut s = s;
+            let mut r = FrameReader::new(Direction::ClientToHost);
+            let mut buf = [0u8; 4096];
+            let mut n = s.read(&mut buf).unwrap_or(0);
+            while n > 0 {
+                let frames = r.push_all(&buf[..n]).unwrap_or_default();
+                if frames.iter().any(|f| matches!(ClientMsg::decode(f), Ok(ClientMsg::Hello { .. }))) {
+                    let ok = HostMsg::HelloOk { proto: 1, host_version: "3.4.4".into(), host_name: "main".into(), host_pid: std::process::id(), caps: vec![], sessions: vec![], client_id: 1 };
+                    let _ = s.write_all(&ok.encode().unwrap());
+                    *flag.lock().unwrap() = true;
+                    break;
+                }
+                n = s.read(&mut buf).unwrap_or(0);
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    });
+    let mut t = rig.start_thin(&[]);
+    let code = t.wait_exit();
+    assert_eq!(code, 3, "refused: host too old");
+    let out = t.raw_text();
+    assert!(out.contains("does not support the thin client"), "clear message, got: {out}");
+    assert!(*said_hello_ok.lock().unwrap());
+    assert!(rig.shells().is_empty());
+    drop(lock);
+}
+
+#[test]
+fn in_process_ui_stays_the_default_without_thin() {
+    // `--in-process` wins over a config that asks for thin: no host is started.
+    let rig = Rig::new("inproc");
+    let cfg = rig.home.join("bilterm");
+    bilterm::secure_fs::create_private_dir_all(&cfg).unwrap();
+    std::fs::write(cfg.join("config.toml"), "ui_mode = \"thin\"\n").unwrap();
+    let mut t = rig.start_thin(&["--in-process"]);
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(rig.host_pid().is_none(), "--in-process never starts the thin host");
+    // Quit the in-process UI (it hands its shells to a keeper only if there is one; end them).
+    t.send(b":quit --end\r");
+    t.wait_exit();
+}
+
+#[test]
+fn config_ui_mode_thin_selects_the_thin_client() {
+    let rig = Rig::new("cfg");
+    let cfg = rig.home.join("bilterm");
+    bilterm::secure_fs::create_private_dir_all(&cfg).unwrap();
+    std::fs::write(cfg.join("config.toml"), "ui_mode = \"thin\"\n").unwrap();
+    let mut t = Thin::spawn(&rig, false, &[]);
+    ready(&t);
+    wait_for("the host", || rig.host_pid().is_some());
+    t.send(b":quit --end\r");
+    assert_eq!(t.wait_exit(), 0);
+}
+
+
+#[allow(dead_code)]
+fn _paths(_: &Path) {}

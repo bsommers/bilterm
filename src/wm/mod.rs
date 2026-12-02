@@ -232,6 +232,8 @@ pub struct WindowManager {
     /// Set by the interactive UI entry points: when this workspace is dropped, live PTYs are handed to a background host instead of being hung up (`src/wm/exit_handoff.rs`).
     #[cfg_attr(not(unix), allow(dead_code))]
     keep_sessions_on_exit: bool,
+    /// Set by `:quit --end`; a thin-client host reads it to end itself (`take_end_requested`).
+    end_requested: bool,
     /// The interactive UI is willing to receive a live session transfer (auto-reattach to a kept host, `daemon::auto_reattach`).
     #[cfg_attr(not(unix), allow(dead_code))]
     transfer_receiver: bool,
@@ -426,6 +428,7 @@ impl WindowManager {
             host_name: None,
             retire_at: None,
             keep_sessions_on_exit: false,
+            end_requested: false,
             transfer_receiver: false,
             attach_registry: None,
             default_size: (screen_rows, cols),

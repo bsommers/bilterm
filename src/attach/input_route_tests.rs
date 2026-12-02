@@ -34,6 +34,8 @@ struct Peer {
     state: ClientState,
     id: u64,
     errors: Vec<(ErrorCode, String)>,
+    /// `Bye`, `Bell` and `ClipboardSet` messages seen by `pump`.
+    notices: Vec<HostMsg>,
 }
 
 impl Peer {
@@ -60,6 +62,9 @@ impl Peer {
         while let Some(m) = self.recv(Duration::from_millis(20)).await {
             if let HostMsg::Error { code, message } = &m {
                 self.errors.push((*code, message.clone()));
+            }
+            if matches!(m, HostMsg::Bye { .. } | HostMsg::Bell { .. } | HostMsg::ClipboardSet { .. }) {
+                self.notices.push(m.clone());
             }
             if let Ok(super::client::state::Applied::Ack { pane, seq }) = self.state.apply(m) {
                 self.send(&ClientMsg::Ack { pane, seq }).await;
@@ -132,6 +137,7 @@ impl Rig {
             state: ClientState::new(0),
             id: 0,
             errors: vec![],
+            notices: vec![],
         };
         p.send(&ClientMsg::Hello { proto_min: 1, proto_max: 2, client_kind: ClientKind::Tui, client_name: "t".into(), caps: vec!["compose".into()] }).await;
         let Some(HostMsg::HelloOk { proto, caps, client_id, .. }) = p.recv(Duration::from_secs(2)).await else { panic!("no HelloOk") };
@@ -473,4 +479,58 @@ async fn production_host_advertises_compose_and_serves_screen() {
     rt.stop().await;
     drop(plane);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- thin client PR 5: quit = detach, `:quit --end`, host notices ------------------------------
+
+fn ctrl_q() -> ClientEvent {
+    key("q", MOD_CTRL)
+}
+
+#[tokio::test(start_paused = true)]
+async fn quit_detaches_only_the_asking_client_and_never_ends_the_host() {
+    let mut r = rig();
+    let (mut a, ta) = r.screen_client(Role::Rw, COLS, ROWS, None).await;
+    let (mut b, _tb) = r.screen_client(Role::Rw, COLS, ROWS, None).await;
+    r.plane.wm.config_mut().exit_protection = crate::pane::ExitProtectionPolicy::Off; // no Exit Guard modal in the way
+    r.ticks(2).await;
+    let panes = r.plane.wm.panes().len();
+    send_ev(&mut a, ctrl_q()).await;
+    r.ticks(3).await;
+    a.pump().await;
+    b.pump().await;
+    assert!(a.notices.contains(&HostMsg::Bye { reason: ByeReason::ClientQuit }), "{:?}", a.notices);
+    assert_eq!(ta.await.unwrap(), ConnEnd::Detached, "the connection closes after the Bye");
+    assert!(b.notices.is_empty(), "other clients are untouched: {:?}", b.notices);
+    assert!(!r.plane.end_due(), "plain quit never ends the host");
+    assert_eq!(r.plane.wm.panes().len(), panes, "no pane was touched");
+}
+
+#[tokio::test(start_paused = true)]
+async fn quit_end_asks_the_host_to_end_and_plain_quit_does_not() {
+    let mut r = rig();
+    let (mut a, _ta) = r.screen_client(Role::Rw, COLS, ROWS, None).await;
+    r.plane.wm.config_mut().exit_protection = crate::pane::ExitProtectionPolicy::Off;
+    r.ticks(2).await;
+    r.plane.wm.apply(crate::action::Action::QuitEnd).unwrap();
+    send_ev(&mut a, ctrl_q()).await;
+    r.ticks(3).await;
+    assert!(r.plane.end_due(), "`:quit --end` then a quit event ends the host");
+    a.pump().await;
+    assert!(a.notices.is_empty(), "the host ending says Bye{{host_shutdown}} itself, not client_quit");
+}
+
+#[tokio::test(start_paused = true)]
+async fn bell_and_osc52_reach_screen_clients_and_hostile_sequences_do_not() {
+    let mut r = rig();
+    let (mut a, _ta) = r.screen_client(Role::Rw, COLS, ROWS, None).await;
+    r.ticks(2).await;
+    r.plane.wm.active_pane_mut().process_pty_output(b"\x1b]52;c;aGVsbG8=\x07\x1b]52;c;?\x07");
+    r.plane.wm.ring_host_bell();
+    r.ticks(3).await;
+    a.pump().await;
+    let clip: Vec<_> = a.notices.iter().filter(|m| matches!(m, HostMsg::ClipboardSet { .. })).collect();
+    assert_eq!(clip.len(), 1, "{:?}", a.notices);
+    assert!(matches!(clip[0], HostMsg::ClipboardSet { data_b64, kind, .. } if data_b64 == "aGVsbG8=" && kind == "c"));
+    assert!(a.notices.contains(&HostMsg::Bell { pane: SCREEN_PANE }));
 }

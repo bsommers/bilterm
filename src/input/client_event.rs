@@ -108,37 +108,46 @@ fn report(wm: &mut WindowManager, err: crate::error::BiltermError) {
 /// Feeds one key/mouse/focus event into the real input paths of `wm`; `screen` is the viewport
 /// the composed frame was rendered at. `Paste` and `Resize` are not handled here (the plane
 /// reassembles chunked pastes and the size owner handles resizes). Never fails and never quits
-/// the host: a handler error becomes a status message, `AppAction::Quit` is ignored.
-pub fn dispatch_client_event(wm: &mut WindowManager, ev: &ClientEvent, screen: Rect) {
-    match ev {
+/// the host: a handler error becomes a status message. Returns `true` when the event asked to
+/// quit (`AppAction::Quit`): the host never quits itself, the caller detaches that client (or
+/// ends the host after `:quit --end`).
+pub fn dispatch_client_event(wm: &mut WindowManager, ev: &ClientEvent, screen: Rect) -> bool {
+    let result = match ev {
         ClientEvent::Key { code, mods, kind, text } => {
             if matches!(kind, KeyKind::Release) {
-                return;
+                return false;
             }
             if let Some(t) = text.as_deref().filter(|t| t.chars().nth(1).is_some()) {
-                dispatch_client_paste(wm, t);
-                return;
+                return dispatch_client_paste(wm, t);
             }
-            let Some(key) = key_from_wire(code, *mods, *kind, text.as_deref()) else { return };
+            let Some(key) = key_from_wire(code, *mods, *kind, text.as_deref()) else { return false };
             wm.pane_mail_on_local_key();
-            if let Err(e) = handle_wm_key_event(wm, key) {
-                report(wm, e);
-            }
+            handle_wm_key_event(wm, key)
         }
         ClientEvent::Mouse { kind, button, col, row, mods } => {
-            if let Err(e) = handle_wm_mouse_event(wm, mouse_from_wire(*kind, *button, *col, *row, *mods), screen) {
-                report(wm, e);
-            }
+            handle_wm_mouse_event(wm, mouse_from_wire(*kind, *button, *col, *row, *mods), screen)
         }
-        ClientEvent::Paste { .. } | ClientEvent::Focus { .. } | ClientEvent::Resize { .. } => {}
+        ClientEvent::Paste { .. } | ClientEvent::Focus { .. } | ClientEvent::Resize { .. } => return false,
+    };
+    settle(wm, result)
+}
+
+/// Reports a handler error and says whether the handler asked to quit.
+fn settle(wm: &mut WindowManager, result: crate::error::Result<super::AppAction>) -> bool {
+    match result {
+        Ok(a) => a == super::AppAction::Quit,
+        Err(e) => {
+            report(wm, e);
+            false
+        }
     }
 }
 
-/// A complete (reassembled) paste, as `Event::Paste` in the in-process loop.
-pub fn dispatch_client_paste(wm: &mut WindowManager, text: &str) {
-    if let Err(e) = handle_wm_paste_event(wm, text) {
-        report(wm, e);
-    }
+/// A complete (reassembled) paste, as `Event::Paste` in the in-process loop. Same return as
+/// [`dispatch_client_event`].
+pub fn dispatch_client_paste(wm: &mut WindowManager, text: &str) -> bool {
+    let result = handle_wm_paste_event(wm, text);
+    settle(wm, result)
 }
 
 #[cfg(test)]
