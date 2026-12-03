@@ -148,6 +148,7 @@ pub const BOUNDARY_EXEMPT: &[(&str, &str)] = &[
     ("src/attach/listener.rs", "T-A2 accept loop: handshake/control frames only, no terminal bytes yet; traffic attribution (TrafficEndpoint::Attach) lands with T-A5/T-A6"),
     ("src/attach/conn.rs", "T-A2 per-connection handshake/control frames only, no terminal bytes yet; tapped with T-A5/T-A6"),
     ("src/attach/client/link.rs", "T-A7 attach client socket framing; host-side traffic attribution lives in the host path"),
+    ("src/attach/proxy.rs", "attach-proxy: separate process relaying opaque attach-socket bytes over stdio for remote thin clients; host-side attribution lives in the host path"),
     ("src/attach/client/tui.rs", "T-A7 attach client terminal I/O (own crossterm loop, not the WM render path)"),
     ("src/attach/conn_tests.rs", "test code"),
     ("src/dos/backend/textbuf_tests.rs", "test code: in-process fake QMP server on loopback"),
