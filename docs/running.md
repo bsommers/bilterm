@@ -172,6 +172,7 @@ If you toggle `INPUT: RAW PTY` (via **`F12`**, **`Ctrl+G`**, or `:raw`), pressin
 | `history_session` | `string` | Session name (`--session <name>` overrides) | `"default"` |
 | `coords.badge` | `string` (`[coords]`) | `"off"`, `"compact"`, `"verbose"`, `"daemon"` (window title-bar coordinate badge; `:coords <style>` overrides at runtime) | `"off"` |
 | `layout_autosave` | `bool` | `true`, `false` (automatically saves pane/window layout changes to active profile) | `true` |
+| `default_layout_mode` | `string` | `"tiled"`, `"stacked"`, `"tabbed"` (layout of a fresh start; restored sessions keep their saved layout) | `"tiled"` |
 | `default_layout_profile` | `string` | Default layout profile restored on startup (`"default"`, `"single"`, `"dual-v"`, `"dual-h"`, `"main-side"`, `"quad"`, `"cascade"`, or custom) | `"default"` |
 | `active_layout_profile` | `string` | Initial active layout profile (`--profile <name>` overrides) | `"default"` |
 | `history_max_entries` | `usize` | Entries kept per session file before compaction | `100000` |

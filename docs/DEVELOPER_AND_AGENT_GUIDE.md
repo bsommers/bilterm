@@ -77,6 +77,7 @@ src/
 │   ├── agents_list_keys.rs     # AGENTS list key table `AGENTS_LIST_BINDINGS` (Phase 51, UIT-03)
 │   ├── modal.rs                # Modal key handlers (Help, Inspector, Palette, Menubar, Copy, Hints, Fuzzy, History)
 │   ├── mouse.rs                # SGR 1006 mouse drag/resize/click/wheel routing across WM and CompositePane
+│   ├── tab_bar_mouse.rs        # Tabbed layout tab bar: click select, `<`/`>` and wheel step, middle-click close
 │   └── encode.rs               # VT100/Xterm/DECCKM/Kitty CSI-u keystroke & alternate-scroll byte encoders
 ├── pane/
 │   ├── mod.rs                  # Encapsulated CompositePane (private fields, submit_command, effective_routing_mode)
@@ -119,6 +120,7 @@ src/
 │   ├── session.rs              # Workspace session save/restore/list (SplitTree + ZStack + prompts + lines), SSH/fleet helpers
 │   ├── split_tree.rs           # Recursive H/V binary space partitioning (SplitTree, SplitDirection)
 │   ├── z_stack.rs              # Overlapping Borland Turbo Vision z-order window deck (ZStack)
+│   ├── tabbed.rs               # Tabbed layout: WorkspaceLayoutMode names/cycle/lenient serde, tab order, tab bar rect, hidden-tab sizing, `:tab <n>`
 │   ├── drawer.rs               # slide-out (classic + Navigator styles; `src/wm/drawer/navigator.rs`, `src/ui/drawer/navigator.rs`) Sessions/Windows/Panes drawer & telemetry builder (DRW-01..02)
 │   ├── quick_terminal.rs       # Persistent Guake/Quake-style F10 drop-down terminal (QuickTerminal) & frame helpers
 │   ├── registry/              # Find registry (Phase 50.1): live rows, fuzzy rank, capture ring, saved/history.log reads (masked on read), transport facts
@@ -160,6 +162,7 @@ src/
 │   └── mod.rs                  # Master Control Program (:mcp) state, McpDisplayMode (Float/Push), McpRowAction & parser
 ├── ui/
 │   ├── mod.rs                  # 3-pass Ratatui compositor (WorkspaceWidget, CompositePaneWidget) + cell_to_ratatui_style
+│   ├── tab_bar.rs              # Tabbed layout tab bar: layout/scroll (`layout_tabs`), hit-test (`tab_at`), render
 │   ├── mcp_ui.rs               # Interactive :mcp Floating/Push-Out Console & Exit Guard banner renderer
 │   ├── help_catalog.rs         # Complete <F1>/:help reference lines & Ctrl+P/:palette command catalog
 │   ├── gui_window.rs           # Standalone native OS GUI window runner (bilterm --gui / -G, Win32 GDI + Unix fallback)

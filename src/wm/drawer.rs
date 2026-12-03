@@ -197,6 +197,7 @@ impl DrawerRow {
                 let label = match mode {
                     WorkspaceLayoutMode::Tiled => "WINDOW: TILED SPLITS",
                     WorkspaceLayoutMode::Stacked => "WINDOW: Z-ORDER DECK",
+                    WorkspaceLayoutMode::Tabbed => "WINDOW: TABS",
                 };
                 format!("{} {}", self.connector, label)
             }
@@ -568,6 +569,7 @@ impl WindowManager {
             title: match self.layout_mode {
                 WorkspaceLayoutMode::Tiled => "Tiled SplitTree".to_string(),
                 WorkspaceLayoutMode::Stacked => "Stacked Z-Deck".to_string(),
+                WorkspaceLayoutMode::Tabbed => "Tabbed".to_string(),
             },
             is_focused_pane: false,
             navigator: None,

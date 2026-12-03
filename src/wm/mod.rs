@@ -108,6 +108,7 @@ mod media_tick;
 pub mod window_manage;
 pub mod window_style;
 pub mod z_stack;
+pub mod tabbed;
 
 pub use window_manage::{
     BulkWindowOp, InlineRenameState, SelectSpec, SessionManageOp, TopologyUndoEntry,
@@ -149,7 +150,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use ratatui::layout::Rect;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::action::Action;
 use crate::colon_command::execute_wm_colon_command;
@@ -167,12 +168,15 @@ use crate::wm::split_tree::SplitTree;
 use crate::wm::z_stack::ZStack;
 
 /// Workspace window arrangement mode (`WM-01`, `WM-02`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Deserialization is lenient (`wm/tabbed.rs`): unknown values load as `Tiled`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum WorkspaceLayoutMode {
     /// Non-overlapping H/V binary splits (`SplitTree`).
     Tiled,
     /// Overlapping Borland Turbo Vision z-order stacked/cascaded windows (`ZStack`).
     Stacked,
+    /// One window at a time under a one-row tab bar (`wm/tabbed.rs`).
+    Tabbed,
 }
 
 /// Exclusive workspace modal state (`ARCH-R02.4`).
@@ -982,6 +986,9 @@ impl WindowManager {
     pub fn shuffle_deck_next(&mut self) -> Option<PaneId> {
         self.quick_terminal.visible = false;
         self.blur_floating_windows();
+        if self.layout_mode == WorkspaceLayoutMode::Tabbed {
+            return self.step_tab(1);
+        }
         let top = self.z_stack.shuffle_top_to_bottom();
         // NOTE(phase-61): preserve per-pane copy_mode across focus changes (tests/phase61_window_state_preserved.rs)
         self.sync_config_scale_from_active_pane();
@@ -995,6 +1002,9 @@ impl WindowManager {
     pub fn shuffle_deck_prev(&mut self) -> Option<PaneId> {
         self.quick_terminal.visible = false;
         self.blur_floating_windows();
+        if self.layout_mode == WorkspaceLayoutMode::Tabbed {
+            return self.step_tab(-1);
+        }
         let top = self.z_stack.shuffle_bottom_to_top();
         // NOTE(phase-61): preserve per-pane copy_mode across focus changes (tests/phase61_window_state_preserved.rs)
         self.sync_config_scale_from_active_pane();
@@ -1018,12 +1028,9 @@ impl WindowManager {
         self.maybe_autosave_layout();
     }
 
-    /// Toggles between `WorkspaceLayoutMode::Tiled` and `WorkspaceLayoutMode::Stacked`.
+    /// Cycles `Tiled` -> `Stacked` -> `Tabbed` -> `Tiled` (`:layout cycle`).
     pub fn toggle_layout_mode(&mut self) {
-        self.layout_mode = match self.layout_mode {
-            WorkspaceLayoutMode::Tiled => WorkspaceLayoutMode::Stacked,
-            WorkspaceLayoutMode::Stacked => WorkspaceLayoutMode::Tiled,
-        };
+        self.layout_mode = self.layout_mode.next();
         self.reflow_default_viewport();
         self.maybe_autosave_layout();
     }
@@ -1061,6 +1068,7 @@ impl WindowManager {
                     .collect()
             }
             WorkspaceLayoutMode::Stacked => self.z_stack.compute_cascade_rects(area),
+            WorkspaceLayoutMode::Tabbed => self.tabbed_rects(area),
         }
     }
 
@@ -1080,7 +1088,7 @@ impl WindowManager {
             area.height.saturating_sub(top_off + bot_off),
         );
         let framed = self.is_framed();
-        let rects = self.compute_workspace_rects(ws_area);
+        let rects = self.with_hidden_tab_rects(self.compute_workspace_rects(ws_area));
         for (id, rect) in rects {
             let inner = if framed {
                 inset_window_frame(rect)

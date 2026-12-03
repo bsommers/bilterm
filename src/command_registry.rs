@@ -138,7 +138,7 @@ pub(crate) const EXTRA: &[(&str, &str, &str)] = &[
     (":coords", "", "Hierarchical D:(W,S,Y,P) coordinates: show the focused window's, set the title badge style, locate a window, copy."),
     (":netmon", ":traffic", "Alias of :traffic."),
     (":tmux", "", "Remote tmux manager: :tmux manager | list | refresh | new-window | split | new-session | attach | detach | kill-session | kill-window | rename-session | rename-window | select-window."),
-    (":tab", "", "Tab-style window commands (:tab new|next|prev|close|rename)."),
+    (":tab", "", "Tab-style window commands (:tab new|next|prev|close|rename|<n>|select <n>)."),
     (":tabnew", ":tab", "Alias of :tab new (create a new terminal window)."),
     (":new", ":tab", "Alias of :tab new: open a new terminal window (refills an empty session)."),
     (":new-window", ":tab", "Alias of :new."),

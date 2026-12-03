@@ -43,6 +43,7 @@ impl WindowManager {
         cfg.keys.profile = self.config.keys.profile;
         cfg.session_on_empty = self.config.session_on_empty;
         self.apply_config(cfg);
+        self.apply_default_layout_mode();
     }
 
     /// The per-tick UI housekeeping the in-process loop runs beside `poll_all_ptys`

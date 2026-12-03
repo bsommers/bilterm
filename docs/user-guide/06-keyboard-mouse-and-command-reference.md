@@ -88,7 +88,8 @@
 | **`F12`** / `Ctrl+G` | `<L> g` / `<L> F12` | `:raw` | Toggle between `INPUT: CMD BOX` and `INPUT: RAW PTY` |
 | **`Ctrl+P`** / `Alt+Space` | `<L> :` / `<L> Space` | `:palette` / `:cmd` | Open interactive Fuzzy Command Palette (`nucleo-matcher`) |
 | `Alt+1` .. `Alt+9` | `<L> 1` .. `<L> 9` | `:focus <1..9>` | Selectively raise and focus pane `#1..#9` |
-| `Cmd+L` / `Ctrl+Shift+L` | `<L> M` / `<L> w s` | `:layout stack\|tile\|cycle` | Toggle between Tiled Splits and Overlapping Z-Order Cascade |
+| `Cmd+L` / `Ctrl+Shift+L` | `<L> M` / `<L> w s` / `<L> w b` | `:layout stack\|tile\|tabbed\|cycle` | Cycle Tiled Splits, Overlapping Z-Order Cascade and Tabbed (tab bar) |
+| - | - | `:tab <n>` / `:tab select <n>` | Select tab `n` (window order position); click a tab in the Tabbed layout |
 | `Alt+W` | `<L> w` | `:close` | Close focused composite pane |
 | `Alt+L` | `<L> l` | `:lock [on\|off]` | Toggle Read-Only Protected 3270 Field Lock (`🔒 PROT`) on focused pane |
 | `Alt+P` | `<L> P` / `<L> H` | `:history` / `:hist` | Toggle Borland Command History Pop-up Window |
@@ -149,7 +150,7 @@ Non-interactive banners (`Connecting`) pass keystrokes directly to the remote `s
 | View > Stop Agent Demo (Ctrl+X Y) | `:agents demo stop` |
 | Window > Tile Windows & Panels | `:arrange grid` |
 | Window > Tile Windows | `:layout tile` |
-| Window > Toggle Stack/Tile | `:layout cycle` |
+| Window > Toggle Stack/Tile | `:layout cycle` (now cycles Tiled, Stacked, Tabbed) |
 | Window > Window Mode | `:wmode` |
 | Help > Keyboard Conflicts... | `:keys check` |
 | Help > Inject Agent Guide (Ctrl+Alt+G) | `:agent guide` |
@@ -168,8 +169,8 @@ Everything the mouse does to windows, the drawer and the menu bar is reachable f
 | Capability | Keys | `:command` |
 |------------|------|------------|
 | Enter sticky **Window mode** | `Primary+O`, leader `w` (`Ctrl+X w`), menu `Window > Window Mode` | `:wmode` |
-| Toggle tiled / stacked layout | `Cmd+L` / `Ctrl+Shift+L`, leader `M` (`Ctrl+X M`), Window mode `Space` | `:layout cycle` |
-| Stack windows / tile windows | Window mode `s` / `t` (`Ctrl+X w s`, `Ctrl+X w t`) | `:layout stack` / `:layout tile` |
+| Cycle tiled / stacked / tabbed layout | `Cmd+L` / `Ctrl+Shift+L`, leader `M` (`Ctrl+X M`), Window mode `Space` | `:layout cycle` |
+| Stack / tile / tab windows | Window mode `s` / `t` / `b` (`Ctrl+X w s`, `Ctrl+X w t`, `Ctrl+X w b`) | `:layout stack` / `:layout tile` / `:layout tabbed` |
 | Open the menu bar | `Primary+;`, leader `m` (`Ctrl+X m`) | `:menu open [category]` |
 | Show every key of the current mode | wait `keys.which_key_delay_ms` (400 ms), or press `?` | - |
 

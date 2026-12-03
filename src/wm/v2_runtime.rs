@@ -302,6 +302,7 @@ impl WindowManager {
         let layout_str = match self.layout_mode {
             WorkspaceLayoutMode::Tiled => "tiled",
             WorkspaceLayoutMode::Stacked => "stacked",
+            WorkspaceLayoutMode::Tabbed => "tabbed",
         };
         let z_rects = if self.layout_mode == WorkspaceLayoutMode::Stacked {
             let area = ratatui::layout::Rect::new(0, 0, self.default_size.1, self.default_size.0);
@@ -478,6 +479,7 @@ impl WindowManager {
         let layout_lbl = match self.layout_mode {
             WorkspaceLayoutMode::Tiled => "TILED (SplitTree)",
             WorkspaceLayoutMode::Stacked => "STACKED (ZStack)",
+            WorkspaceLayoutMode::Tabbed => "TABBED (Tab Bar)",
         };
         let active_id = self.active_pane_id();
         let active_scale = self.pane_effective_scale_pct(active_id);

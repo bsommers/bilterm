@@ -71,6 +71,8 @@ pub fn short_label(action: &Action) -> String {
         Action::ClosePane => "Close".into(),
         Action::LayoutMode(WorkspaceLayoutMode::Stacked) => "Stack".into(),
         Action::LayoutMode(WorkspaceLayoutMode::Tiled) => "Tile".into(),
+        Action::LayoutMode(WorkspaceLayoutMode::Tabbed) => "Tabs".into(),
+        Action::TabSelect(n) => format!("Tab {n}"),
         Action::LayoutCycle => "Layout".into(),
         Action::FocusPane(n) => format!("Pane {n}"),
         Action::PaneFocusDirection { dx, dy } => format!("Focus {}", dir(*dx, *dy)),

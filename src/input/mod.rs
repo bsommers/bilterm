@@ -12,6 +12,7 @@ pub mod traffic_monitor;
 pub mod traffic_monitor_keys;
 pub mod command_window;
 pub mod command_window_keys;
+pub mod tab_bar_mouse;
 pub mod copy_mode_keys;
 pub mod drawer_hover;
 mod drawer_drag;
