@@ -29,15 +29,28 @@ impl WindowManager {
         let mut live: BTreeMap<PaneId, CompositePane> =
             live_ids.iter().filter_map(|id| self.panes.remove(id).map(|p| (*id, p))).collect();
         let count = self.apply_saved_session_snapshot_with(saved, &mut live);
-        self.park_unmatched_live_panes(live);
+        if let Some(msg) = self.park_unmatched_live_panes(live) {
+            self.active_pane_mut().set_status_message(Some(msg));
+        }
         count
     }
 
+    /// Moves the active session's running windows to `<active>-kept` before an in-place reset
+    /// replaces `self.panes` (`:session new <active>`). Windows without a program are dropped.
+    /// Returns the status note to show once the new pane is installed.
+    pub(crate) fn park_live_panes_before_reset(&mut self) -> Option<String> {
+        let live_ids: Vec<PaneId> =
+            self.panes.iter().filter(|(_, p)| is_live(p)).map(|(id, _)| *id).collect();
+        let live: BTreeMap<PaneId, CompositePane> =
+            live_ids.iter().filter_map(|id| self.panes.remove(id).map(|p| (*id, p))).collect();
+        self.park_unmatched_live_panes(live)
+    }
+
     /// Parks `panes` (live windows no restored slot took) as a new background session
-    /// `<active>-kept[-N]` and says so on the status line.
-    fn park_unmatched_live_panes(&mut self, panes: BTreeMap<PaneId, CompositePane>) {
+    /// `<active>-kept[-N]`; returns the status note (`None` when there was nothing to park).
+    fn park_unmatched_live_panes(&mut self, panes: BTreeMap<PaneId, CompositePane>) -> Option<String> {
         if panes.is_empty() {
-            return;
+            return None;
         }
         let ids: Vec<PaneId> = panes.keys().copied().collect();
         let base = format!("{}-kept", sanitize_profile_name(&self.config.history_session));
@@ -61,10 +74,6 @@ impl WindowManager {
         };
         self.window_manage.background_sessions.insert(name.clone(), state);
         self.drawer.invalidate_saved_sessions();
-        let msg = format!(
-            "{} running window(s) not in the restored layout kept in session '{name}'",
-            ids.len()
-        );
-        self.active_pane_mut().set_status_message(Some(msg));
+        Some(format!("{} running window(s) not in the new layout kept in session '{name}'", ids.len()))
     }
 }

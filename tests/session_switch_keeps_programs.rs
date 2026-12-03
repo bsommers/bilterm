@@ -135,3 +135,14 @@ fn unclean_run_recovery_keeps_every_program() {
     reap(pid1);
     reap(pid2);
 }
+
+#[test]
+fn new_session_under_the_active_name_keeps_the_running_program() {
+    let (mut wm, _d) = ws();
+    let pid = wm.active_pane().child_pid().expect("live shell");
+    let from = wm.config().history_session.clone();
+    cmd(&mut wm, &format!(":session new {from}"));
+    assert!(alive(pid), "an in-place reset must not end programs");
+    assert!(all_pids(&mut wm).contains(&pid), "the running window is parked, reachable");
+    reap(pid);
+}
