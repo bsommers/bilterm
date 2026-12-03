@@ -20,7 +20,7 @@ use crate::attach::client::link::{ComposeOpts, LinkError};
 use crate::attach::client::{EXIT_DETACHED, EXIT_IO, EXIT_KICKED, EXIT_PROTOCOL, EXIT_REFUSED};
 use crate::attach::compose::SCREEN_PANE;
 use crate::attach::limits::{MAX_ATTACH_COLS, MAX_ATTACH_ROWS};
-use crate::attach::msg::{ByeReason, ClientMsg, ErrorCode};
+use crate::attach::msg::{ByeReason, ClientMsg, ErrorCode, HostMsg};
 use crate::attach::compose::ClientEvent;
 use crate::attach::sideband::CAP_IMAGE_UPLOAD;
 use crate::clipboard_image::ImageLimits;
@@ -38,6 +38,8 @@ const RECONNECT_WINDOW: Duration = Duration::from_secs(60);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 const RECONNECT_BASE: Duration = Duration::from_millis(100);
 const RECONNECT_MAX: Duration = Duration::from_secs(1);
+/// How long a broken link may take to hand over what the host already sent (its `Bye`).
+const BYE_DRAIN: Duration = Duration::from_millis(500);
 
 type Term = Terminal<CrosstermBackend<io::Stdout>>;
 
@@ -327,7 +329,7 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
                 if let Some(m) = upload.as_mut().and_then(Uploader::next_msg) {
                     let last = matches!(m, ClientMsg::ImageChunk { last: true, .. });
                     if let Err(e) = link.send(&m).await {
-                        return Drive::Lost { why: e.to_string(), deliberate: false };
+                        return self::lost(link, e.to_string()).await;
                     }
                     if last {
                         upload = None;
@@ -346,7 +348,30 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
                 }
             }
         };
-        return Drive::Lost { why: lost, deliberate: false };
+        return self::lost(link, lost).await;
+    }
+}
+
+/// The link broke with `why`. A host that ends (`:quit --end`) writes `Bye{host_shutdown}` and
+/// closes; if we were sending at that moment (an `Ack`, a key) the write fails with `EPIPE`
+/// before the `Bye` was read, so read what the host already sent before deciding the loss was
+/// unannounced. Bounded: a host that is alive but stuck cannot hold the client here.
+async fn lost(link: &mut ThinLink, why: String) -> Drive {
+    let said_bye = async {
+        loop {
+            match link.recv().await {
+                Ok(HostMsg::Bye { reason }) => return Some(reason),
+                Ok(_) => {}
+                Err(_) => return None,
+            }
+        }
+    };
+    match tokio::time::timeout(BYE_DRAIN, said_bye).await {
+        Ok(Some(reason)) => match bye(reason) {
+            Ok(o) => Drive::Exit(o),
+            Err((why, deliberate)) => Drive::Lost { why, deliberate },
+        },
+        _ => Drive::Lost { why, deliberate: false },
     }
 }
 
@@ -434,6 +459,49 @@ mod tests {
         for r in [ByeReason::LaggedResyncFailed, ByeReason::IdleTimeout, ByeReason::Unknown] {
             assert!(!bye(r).unwrap_err().1);
         }
+    }
+
+    /// A handshaken link whose host then says `bye` and hangs up (a fake host on a duplex pipe).
+    async fn link_then_bye(bye: Option<ByeReason>) -> ThinLink {
+        use crate::attach::frame::{Direction, FrameReader};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (a, mut b) = tokio::io::duplex(8192);
+        let host = tokio::spawn(async move {
+            let (mut r, mut buf, mut got) = (FrameReader::new(Direction::ClientToHost), [0u8; 1024], 0);
+            while got < 2 {
+                let n = b.read(&mut buf).await.unwrap();
+                let before = got;
+                got += r.push_all(&buf[..n]).unwrap().len();
+                if before == 0 && got >= 1 {
+                    let ok = HostMsg::HelloOk { proto: 1, host_version: "t".into(), host_name: "h".into(), host_pid: 7, caps: vec![], sessions: vec![], client_id: 3 };
+                    b.write_all(&ok.encode().unwrap()).await.unwrap();
+                }
+            }
+            b.write_all(&HostMsg::Pong { n: 1 }.encode().unwrap()).await.unwrap();
+            if let Some(reason) = bye {
+                b.write_all(&HostMsg::Bye { reason }.encode().unwrap()).await.unwrap();
+            }
+        });
+        let link = crate::attach::client::link::Link::connect(Box::new(a) as super::super::connect::BoxStream, crate::attach::msg::Role::Rw, 80, 24).await.unwrap();
+        host.await.unwrap(); // the host side is closed now: our next write fails
+        link
+    }
+
+    #[tokio::test]
+    async fn a_failed_send_after_the_host_said_bye_is_that_bye_not_a_crash() {
+        // `:quit --end` races our Ack: the write hits EPIPE while the Bye sits unread.
+        let mut link = link_then_bye(Some(ByeReason::HostShutdown)).await;
+        let e = link.send(&ClientMsg::Ping { n: 1 }).await.unwrap_err();
+        assert!(matches!(lost(&mut link, e.to_string()).await, Drive::Lost { deliberate: true, .. }), "host shutdown gets the deliberate path");
+        let mut link = link_then_bye(Some(ByeReason::Kicked)).await;
+        assert!(matches!(lost(&mut link, "x".into()).await, Drive::Exit(o) if o.code == EXIT_KICKED));
+    }
+
+    #[tokio::test]
+    async fn a_silent_hang_up_stays_an_unannounced_loss() {
+        let mut link = link_then_bye(None).await;
+        let e = link.send(&ClientMsg::Ping { n: 1 }).await.unwrap_err();
+        assert!(matches!(lost(&mut link, e.to_string()).await, Drive::Lost { deliberate: false, .. }));
     }
 
     #[test]
