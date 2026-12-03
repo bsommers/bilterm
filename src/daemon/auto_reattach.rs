@@ -180,13 +180,21 @@ pub fn adopt_from(wm: &mut WindowManager, runtime_dir: &Path, host: &KeptHost, f
 /// when hosts exist but none could be adopted. A failing host never blocks the others.
 #[cfg(unix)]
 pub fn reattach_to_kept_host(wm: &mut WindowManager, runtime_dir: &Path) -> Result<Option<ReattachReport>, String> {
+    reattach_to_kept_host_opts(wm, runtime_dir, true)
+}
+
+/// [`reattach_to_kept_host`]; `pristine == false` (the workspace already holds restored sessions,
+/// e.g. a host after crash recovery) adds every keeper's sessions beside them instead of replacing
+/// the startup session.
+#[cfg(unix)]
+pub fn reattach_to_kept_host_opts(wm: &mut WindowManager, runtime_dir: &Path, pristine: bool) -> Result<Option<ReattachReport>, String> {
     let hosts = discover_kept_hosts(runtime_dir);
     if hosts.is_empty() {
         return Ok(None);
     }
     let mut report = ReattachReport::default();
     for (n, host) in hosts.iter().enumerate() {
-        match adopt_from(wm, runtime_dir, host, report.adopted.is_empty(), n) {
+        match adopt_from(wm, runtime_dir, host, pristine && report.adopted.is_empty(), n) {
             Ok(a) => report.adopted.push(a),
             Err(e) => report.failed.push((host.name.clone(), e)),
         }

@@ -74,6 +74,12 @@ With the thin client, your terminals live in a supervised background host. If th
 - Crash loop: five crashes within two minutes stop the automatic restarts. The client then exits with `the host crashed repeatedly and was NOT restarted`; check the host log, then run `bilterm daemon start main`.
 - A journal that crashes the host while it is being restored is not retried: the next start is fresh.
 
+## Sessions kept by the in-process UI come into `main` (thin client)
+
+If you quit the classic in-process `bilterm` (or `bilterm --in-process`), its terminals keep running in a `kept-<pid>` background host. The next time the per-user host `main` starts (for example the first `bilterm --thin`), it adopts every such keeper: your sessions appear in `main` with the very same shells and background programs (same PIDs, nothing is signalled, no output is lost). A session whose name is already taken gets `-2`, `-3`, ... as with auto-reattach. If `main` is already running, launching `bilterm --thin` again asks each keeper to move into it. A keeper that cannot be adopted is left running untouched (`bilterm attach kept-<pid>` still works). Set `auto_reattach = false` in `config.toml` to stop `main` from adopting at start.
+
+Shells started by the old UI keep the `BILTERM_SOCKET` they were given; `main` answers on that path too, so `bilterm ctl` and agents inside those shells keep working. Shells started inside `main` receive the constant `<runtime dir>/stable/host-main.sock`, which survives host restarts. Starting an in-process `bilterm` while `main` is running gives you an independent classic workspace; it does not touch `main`'s terminals.
+
 ## Agent instructions: `bilterm agents-md` and `:agent guide` (`AGUIDE-01`)
 
 Bilterm ships its own instructions for AI coding agents: how to inspect panes, run commands and wait for them, target a named daemon, prompt and message other agents, and which writes are refused. The text is one file, [`docs/agent-guide.md`](agent-guide.md), built into the binary, so every surface returns the same words.

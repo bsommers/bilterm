@@ -159,23 +159,29 @@ pub fn forget_keeper(runtime: &Path, keeper: &str) {
     }
 }
 
-/// Reattach side: takes over the socket paths the keeper's previous UI handed to its shells. Reads
-/// the alias file when present and always adds the previous UI's `instances/<pid>.sock` (the pid is
-/// part of the `kept-<pid>` name; this is what a pre-upgrade UI exported). Returns the paths now
-/// answered for. Never fails the adoption.
-pub fn adopt_aliases(runtime: &Path, keeper: &str) -> Vec<PathBuf> {
-    // Aliases live where our own live socket does; the alias *file* sits in `runtime`.
-    let live_rt = state().runtime.clone().unwrap_or_else(|| runtime.to_path_buf());
+/// Every socket path the keeper's previous UI handed to its shells: the alias file (read and
+/// deleted) plus that UI's own `instances/<pid>.sock` (the pid is part of the `kept-<pid>` name;
+/// this is what a pre-upgrade UI exported).
+fn keeper_paths(runtime: &Path, live_rt: &Path, keeper: &str) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     if let Ok(file) = aliases_file(runtime, keeper) {
         if let Ok(text) = std::fs::read_to_string(&file) {
-            found.extend(text.lines().map(PathBuf::from).filter(|p| valid_alias(&live_rt, p)));
+            found.extend(text.lines().map(PathBuf::from).filter(|p| valid_alias(live_rt, p)));
         }
         let _ = std::fs::remove_file(&file);
     }
     if let Some(pid) = keeper.strip_prefix(crate::daemon::auto_reattach::KEPT_PREFIX).and_then(|s| s.parse::<u32>().ok()) {
-        found.push(super::instance_registry::instance_socket_path(&live_rt, pid));
+        found.push(super::instance_registry::instance_socket_path(live_rt, pid));
     }
+    found
+}
+
+/// Reattach side: takes over the socket paths the keeper's previous UI handed to its shells.
+/// Returns the paths now answered for. Never fails the adoption.
+pub fn adopt_aliases(runtime: &Path, keeper: &str) -> Vec<PathBuf> {
+    // Aliases live where our own live socket does; the alias *file* sits in `runtime`.
+    let live_rt = state().runtime.clone().unwrap_or_else(|| runtime.to_path_buf());
+    let found = keeper_paths(runtime, &live_rt, keeper);
     let target = {
         let mut st = state();
         if !st.inherited && let Some(first) = found.first().filter(|p| p.starts_with(stable_dir(&live_rt))) {
@@ -202,6 +208,41 @@ pub fn adopt_aliases(runtime: &Path, keeper: &str) -> Vec<PathBuf> {
     found
 }
 
+/// The constant path a hosted workspace hands its shells: `<runtime>/stable/host-<name>.sock`
+/// (`runtime`: the daemon runtime dir, so a test host never touches the user's real link).
+pub fn hosted_primary(runtime: &Path, name: &str) -> Result<PathBuf, String> {
+    crate::secure_fs::validate_safe_name(name)?;
+    Ok(stable_dir(runtime).join(format!("host-{name}.sock")))
+}
+
+/// Hosted mode (a supervised session host such as `main`): the lineage degenerates to one constant
+/// path, a symlink to the host's control socket. It is the primary new shells receive, never
+/// replaced by an adopted keeper's, and valid across host restarts because the target is a fixed
+/// path. Returns the announced path (`None`: the directory cannot be prepared, no alias then).
+pub fn announce_hosted(runtime: &Path, name: &str, host_socket: &Path) -> Option<PathBuf> {
+    let primary = hosted_primary(runtime, name).ok()?;
+    crate::secure_fs::ensure_private_dir(runtime).ok()?;
+    crate::secure_fs::ensure_private_dir(&stable_dir(runtime)).ok()?;
+    {
+        let mut st = state();
+        // Old UIs' paths live in their private runtime dir; validate aliases against it.
+        st.runtime = Some(crate::secure_fs::private_runtime_dir().unwrap_or_else(|_| runtime.to_path_buf()));
+        st.primary = Some(primary.clone());
+        st.inherited = true;
+    }
+    publish(host_socket);
+    crate::pty::set_live_socket(Some(primary.clone()));
+    Some(primary)
+}
+
+/// Points every path the keeper's previous UI handed out at `target` (a running host's control
+/// socket) and consumes the keeper's alias file. Stateless: used by a client that asked a running
+/// host to adopt `keeper`. Returns the linked paths.
+pub fn link_keeper_aliases(runtime: &Path, keeper: &str, target: &Path) -> Vec<PathBuf> {
+    let live_rt = crate::secure_fs::private_runtime_dir().unwrap_or_else(|_| runtime.to_path_buf());
+    keeper_paths(runtime, &live_rt, keeper).into_iter().filter(|p| link_to(p, target)).collect()
+}
+
 /// Forgets the lineage (a process models a fresh start; tests only).
 #[doc(hidden)]
 pub fn reset_for_tests() {
@@ -223,5 +264,26 @@ mod tests {
         assert!(!valid_alias(rt, &rt.join("stable/.hidden.sock")));
         assert!(!valid_alias(rt, &rt.join("stable/a b.sock")));
         assert!(!valid_alias(rt, &rt.join("bilterm.sock")));
+    }
+
+    #[test]
+    fn hosted_primary_is_a_constant_per_host_name() {
+        let rt = Path::new("/run/u/bilterm");
+        assert_eq!(hosted_primary(rt, "main").unwrap(), rt.join("stable/host-main.sock"));
+        assert!(valid_alias(rt, &hosted_primary(rt, "main").unwrap()));
+        assert!(hosted_primary(rt, "../x").is_err());
+    }
+
+    #[test]
+    fn keeper_paths_take_the_alias_file_and_the_old_ui_socket_and_drop_escapes() {
+        let t = crate::secure_fs::short_tempdir();
+        let rt = t.path();
+        std::fs::create_dir_all(stable_dir(rt)).unwrap();
+        let good = stable_dir(rt).join("sabc.sock");
+        let body = format!("{}\n/etc/passwd.sock\n{}\n", good.display(), stable_dir(rt).join("../x.sock").display());
+        std::fs::write(aliases_file(rt, "kept-42").unwrap(), body).unwrap();
+        let got = keeper_paths(rt, rt, "kept-42");
+        assert_eq!(got, vec![good, super::super::instance_registry::instance_socket_path(rt, 42)]);
+        assert!(!aliases_file(rt, "kept-42").unwrap().exists(), "the alias file is consumed");
     }
 }

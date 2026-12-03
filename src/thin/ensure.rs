@@ -77,7 +77,7 @@ impl Drop for EnsureLock {
 /// and returns its attach socket once it is accepting connections. Blocking.
 pub fn ensure_host_named(runtime_dir: &Path, name: &str) -> io::Result<PathBuf> {
     let exe = crate::daemon::process::running_exe()?;
-    {
+    let sock = {
         let _lock = EnsureLock::acquire(runtime_dir, name)?;
         let start = Instant::now();
         loop {
@@ -91,8 +91,19 @@ pub fn ensure_host_named(runtime_dir: &Path, name: &str) -> io::Result<PathBuf> 
                 Err(e) => return Err(e),
             }
         }
-    }
-    wait_for_attach_socket(runtime_dir, name)
+        let sock = wait_for_attach_socket(runtime_dir, name)?;
+        // Keepers left by an in-process quit while `main` was already running: push them in
+        // (a freshly started host adopted them itself). Failures leave the keeper running.
+        if name == HOST_NAME {
+            for (keeper, r) in crate::daemon::host_adopt::adopt_into_running_host(runtime_dir, name) {
+                if let Err(e) = r {
+                    tracing::warn!(keeper = %keeper, error = %e, "kept host not adopted");
+                }
+            }
+        }
+        sock
+    };
+    Ok(sock)
 }
 
 /// [`ensure_host_named`] for the per-user host `main`.
