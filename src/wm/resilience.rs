@@ -319,10 +319,10 @@ impl WindowManager {
                             self.panes.len()
                         );
                     }
-                    let panes = self.apply_saved_session_snapshot(&snap);
+                    let panes = self.apply_saved_session_snapshot_keeping_live(&snap);
                     let from = if source == DurableSource::Backup { " (backup copy; newest was corrupt)" } else { "" };
                     format!(
-                        "Recovered session '{sess}' after an unclean shutdown: {panes} pane(s) restored from the checkpoint{age}{from}; programs were restarted, not kept running"
+                        "Recovered session '{sess}' after an unclean shutdown: {panes} pane(s) restored from the checkpoint{age}{from}; windows still running were kept, the others start fresh shells"
                     )
                 }
                 None => format!("Session '{sess}' ended uncleanly; its checkpoint could not be read"),
