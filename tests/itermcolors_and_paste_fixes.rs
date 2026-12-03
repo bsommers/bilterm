@@ -1,3 +1,5 @@
+mod common;
+
 use bilterm::colon_command::{execute_wm_colon_command, parse_colon_command};
 use bilterm::input::{handle_paste_event, handle_wm_key_event};
 use bilterm::mcp_console::{McpRowAction, infer_row_action};
@@ -36,6 +38,7 @@ const SAMPLE_ITERMCOLORS_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 
 #[test]
 fn palette_and_fuzzy_history_never_panic_on_iterm2colors_or_uppercase_unicode_queries() {
+    let _home = common::sandbox_user_dirs();
     let mut wm = WindowManager::new_headless(24, 80);
 
     for query in [
@@ -87,6 +90,7 @@ fn palette_and_fuzzy_history_never_panic_on_iterm2colors_or_uppercase_unicode_qu
 
 #[test]
 fn view_and_set_itermcolors_via_colon_commands_and_interactive_popup() {
+    let _home = common::sandbox_user_dirs();
     let dir = tempfile::tempdir().expect("tempdir");
     let scheme_path = dir.path().join("Solarized Dark.itermcolors");
     std::fs::write(&scheme_path, SAMPLE_ITERMCOLORS_XML).expect("write .itermcolors");
@@ -149,6 +153,7 @@ fn view_and_set_itermcolors_via_colon_commands_and_interactive_popup() {
 
 #[test]
 fn paste_bindings_and_bracketed_multiline_paste_in_raw_pty() {
+    let _home = common::sandbox_user_dirs();
     let mut wm = WindowManager::new_headless(24, 80);
     // Switch active pane to RegularTerminal (INPUT: RAW PTY)
     wm.active_pane_mut()
@@ -226,6 +231,7 @@ fn paste_bindings_and_bracketed_multiline_paste_in_raw_pty() {
 
 #[test]
 fn theme_import_repo_root_wildcard_globs_and_interactive_file_browser_work_end_to_end() {
+    let _home = common::sandbox_user_dirs();
     let repo_dir = tempfile::tempdir().expect("tempdir");
     // Simulate `/home/bill/styling/iterm2colors` structure: top-level README.md + `schemes/` subdir with `.itermcolors`
     std::fs::write(repo_dir.path().join("README.md"), "# iTerm2 Color Schemes\nLine 2\n").unwrap();
@@ -342,6 +348,7 @@ fn theme_import_repo_root_wildcard_globs_and_interactive_file_browser_work_end_t
 
 #[test]
 fn cursor_shapes_custom_chars_blink_modes_and_colors_work_end_to_end() {
+    let _home = common::sandbox_user_dirs();
     use bilterm::ui::cursor::{CaretStyle, CursorBlinkMode};
 
     let mut wm = WindowManager::new_headless(24, 80);
