@@ -58,6 +58,7 @@ export XDG_CONFIG_HOME="$VERIFY_STATE/config"
 export XDG_DATA_HOME="$VERIFY_STATE/data"
 export HOME="$VERIFY_STATE/home"
 export USERPROFILE="$VERIFY_STATE/home"
+export BILTERM_TEST_SANDBOX="$VERIFY_STATE"   # tells scripts/test-sandbox-runner.sh not to nest
 export APPDATA="$VERIFY_STATE/appdata/roaming"
 export LOCALAPPDATA="$VERIFY_STATE/appdata/local"
 export TMPDIR="$VERIFY_STATE/t" XDG_RUNTIME_DIR="$VERIFY_STATE/r"

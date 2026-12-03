@@ -328,6 +328,8 @@ Every component has a zero-PTY deterministic constructor for fast unit/reproduct
 - `WindowManager::new_headless(rows, cols)` — Multi-pane split tree + z-stack + modals in headless mode.
 - `AutomationControlPlane::new_headless(rows, cols)` — Full JSON-RPC 2.0 + MCP + Playbook harness in memory.
 
+Tests never see your real HOME: on unix `.cargo/config.toml` runs every test binary through `scripts/test-sandbox-runner.sh`, which points HOME and XDG_* at a throwaway temp tree (`BILTERM_TEST_SANDBOX`), so plain `cargo test` cannot touch `~/.local/state/bilterm`. `tests/test_sandbox_guard.rs` fails if that wiring is bypassed. Windows has no runner yet; use `scripts/verify.sh` there.
+
 ---
 
 ## 6. How to Add a New Command, Keybinding, or Feature
