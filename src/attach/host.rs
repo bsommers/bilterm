@@ -61,7 +61,7 @@ pub fn start_attach(runtime_dir: &Path, name: &str, plane: &mut AutomationContro
     let host = Arc::new(HostInfo {
         name: name.to_string(),
         pid: std::process::id(),
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: advertised_version().to_string(),
         caps: Vec::new(),
         requests: Some(req_tx),
         hub: Some(hub.clone()),
@@ -73,6 +73,15 @@ pub fn start_attach(runtime_dir: &Path, name: &str, plane: &mut AutomationContro
         serve_attach(listener, registry, host, rx, ConnConfig::default()).await;
     });
     Ok(AttachRuntime { shutdown: tx, task: Some(task), socket_path })
+}
+
+/// The build identity this host advertises in `HelloOk.host_version`. It MUST be the same string
+/// the thin client compares against (`version_info::VERSION`, the `git describe` form): advertising
+/// `CARGO_PKG_VERSION` instead made every dev build (`3.5.0-4-gabc-dirty`) read as "a different
+/// build" against itself.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn advertised_version() -> &'static str {
+    crate::version_info::VERSION
 }
 
 #[cfg(not(unix))]
