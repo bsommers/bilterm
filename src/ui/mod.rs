@@ -61,6 +61,7 @@ pub mod theme;
 pub mod theme_import;
 pub mod tui_media_gfx;
 pub mod typography;
+pub mod url_menu_ui;
 pub mod visual_style;
 pub mod which_key_ui;
 
@@ -876,6 +877,8 @@ impl Widget for WorkspaceWidget<'_> {
         if self.wm.rename_dialog_open() {
             rename_dialog_ui::render_rename_dialog(self.wm, area, buf);
         }
+
+        url_menu_ui::render_url_menu(self.wm, area, buf);
 
         // Capture full composited workspace frame if Whole-Workspace Asciicast v2 recording is active (REC-02)
         self.wm.record_workspace_frame(buf);

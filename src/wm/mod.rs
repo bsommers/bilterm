@@ -102,6 +102,7 @@ pub mod tmux_remote;
 pub mod traffic;
 pub mod traffic_monitor;
 pub mod traffic_monitor_geometry;
+pub mod url_open;
 mod traffic_view;
 pub mod v2_runtime;
 mod media_tick;
@@ -367,6 +368,8 @@ pub struct WindowManager {
     pub(crate) web_surface: crate::api::web_surface::WebSurfaceState,
     /// URL of the pending non-blocking "Open in system browser?" offer (`:web external` accepts it).
     pub(crate) pending_external_url: Option<String>,
+    /// Clickable-URL opens, the URL menu and the thin-client open queue (`URL-01`).
+    url_open: url_open::UrlOpenState,
     /// TRON Master Control Program (`MCP`) root terminal state (`MCP-01..02`).
     pub(crate) mcp_console: crate::mcp_console::McpConsoleState,
     /// Whether this client detached cleanly without terminating the session (`SAFE-02`).
@@ -511,6 +514,7 @@ impl WindowManager {
             daemon_state: crate::daemon::DaemonServerState::new(),
             web_surface: crate::api::web_surface::WebSurfaceState::new(),
             pending_external_url: None,
+            url_open: url_open::UrlOpenState::default(),
             mcp_console: crate::mcp_console::McpConsoleState::new(),
             client_detached: false,
             resilience: Default::default(),

@@ -21,6 +21,8 @@ use crate::clipboard_image::{ImageError, ImageLimits, MemBudget, MemoryHold};
 pub const CAP_SURFACES: &str = "surfaces";
 /// Capability: the client may send `ImageChunk` (client-side image paste upload).
 pub const CAP_IMAGE_UPLOAD: &str = "image_upload";
+/// Capability: the client opens URLs the host sends in `OpenUrl` (`URL-01`), on its own machine.
+pub const CAP_OPEN_URL: &str = "open_url";
 
 /// One pixel placement on the composed screen. `data_b64` (RGBA, `px_w * px_h * 4` bytes) is
 /// absent when the client already holds the pixels for `(id, rev)`.

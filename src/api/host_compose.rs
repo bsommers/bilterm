@@ -36,6 +36,8 @@ struct ClientCtx {
     key_env: Option<KeyEnv>,
     env: Vec<(String, String)>,
     paste: PasteBuf,
+    /// Browser ids the client reported (`ClientInfo.browsers`, `URL-01`).
+    browsers: Vec<String>,
 }
 
 /// Last published screen, to bump the grid generation only when a cell changes.
@@ -136,7 +138,7 @@ impl AutomationControlPlane {
                     return false;
                 }
                 let Some(c) = st.ctx(client) else { return false };
-                let (changed, quit) = self.apply_client_event(c, ev, now);
+                let (changed, quit) = self.apply_client_event(client, c, ev, now);
                 if quit {
                     self.client_quit(st, client);
                 }
@@ -162,7 +164,7 @@ impl AutomationControlPlane {
     }
 
     /// Returns `(workspace changed, the event asked to quit)`.
-    fn apply_client_event(&mut self, c: &mut ClientCtx, ev: ClientEvent, now: Instant) -> (bool, bool) {
+    fn apply_client_event(&mut self, client: u64, c: &mut ClientCtx, ev: ClientEvent, now: Instant) -> (bool, bool) {
         let screen = self.hub_size().map_or(self.viewport, |(w, h)| Rect::new(0, 0, w, h));
         let paste = match &ev {
             ClientEvent::Paste { text, more } => match reassemble(&mut c.paste, text, *more, now) {
@@ -178,12 +180,26 @@ impl AutomationControlPlane {
         }
         // Like `Act`: a client-originated key stream can never `attach.kick` another client.
         self.wm.set_attach_origin(true);
+        // URL-01: a URL this input opens must open on the client's machine, not on this host.
+        let can_open = self.wm.attach_registry().is_some_and(|r| r.lock().client_has_cap(client, crate::attach::sideband::CAP_OPEN_URL));
+        self.wm.set_url_open_target(crate::wm::url_open::UrlOpenTarget::Client { browsers: c.browsers.clone(), can_open });
         let quit = match paste {
             Some(text) => crate::input::client_event::dispatch_client_paste(&mut self.wm, &text),
             None => crate::input::client_event::dispatch_client_event(&mut self.wm, &ev, screen),
         };
+        self.wm.set_url_open_target(crate::wm::url_open::UrlOpenTarget::Local);
         self.wm.set_attach_origin(false);
+        self.send_url_opens(client);
         (true, quit)
+    }
+
+    /// Sends the URL opens queued by the input just applied to the client that sent it.
+    fn send_url_opens(&mut self, client: u64) {
+        let opens = self.wm.take_client_url_opens();
+        let Some(hub) = self.attach_hub.as_ref() else { return };
+        for r in opens {
+            hub.send_to(client, crate::attach::msg::HostMsg::OpenUrl { url: r.url, browser: r.browser });
+        }
     }
 
     /// Forwards terminal-level notices the in-process UI would write to its own terminal (OSC 52
@@ -295,6 +311,7 @@ fn apply_info(c: &mut ClientCtx, info: &ClientInfo) {
     if let Some(k) = info.key_env() {
         c.key_env = Some(k);
     }
+    c.browsers = info.browsers.clone();
 }
 
 /// Adds one chunk; returns the whole paste when its last chunk arrived (`None` while pending,

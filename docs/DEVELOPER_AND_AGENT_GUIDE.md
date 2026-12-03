@@ -78,6 +78,7 @@ src/
 │   ├── modal.rs                # Modal key handlers (Help, Inspector, Palette, Menubar, Copy, Hints, Fuzzy, History)
 │   ├── mouse.rs                # SGR 1006 mouse drag/resize/click/wheel routing across WM and CompositePane
 │   ├── tab_bar_mouse.rs        # Tabbed layout tab bar: click select, `<`/`>` and wheel step, middle-click close
+│   ├── url_mouse.rs            # URL-01 URL click (select + Action::OpenUrl), right-click menu, menu keys
 │   └── encode.rs               # VT100/Xterm/DECCKM/Kitty CSI-u keystroke & alternate-scroll byte encoders
 ├── pane/
 │   ├── mod.rs                  # Encapsulated CompositePane (private fields, submit_command, effective_routing_mode)

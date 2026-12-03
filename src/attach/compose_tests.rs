@@ -112,7 +112,7 @@ fn env_value_and_count_bounds() {
 fn client_info_bounds_and_key_env() {
     let mut i = ClientInfo {
         os: InfoOs::Macos, surface: InfoSurface::Tui, kitty_kb: true, inside_tmux: true, cell_px_w: 9, cell_px_h: 18,
-        color_depth: ColorDepth::Ansi256, graphics: vec!["sixel".into()],
+        color_depth: ColorDepth::Ansi256, graphics: vec!["sixel".into()], browsers: vec![],
     };
     assert!(i.validate().is_ok());
     let env = i.key_env().unwrap();
@@ -153,7 +153,7 @@ fn oversize_collections_are_rejected_before_use() {
     let info = ClientMsg::ClientInfo {
         info: ClientInfo {
             os: InfoOs::Linux, surface: InfoSurface::Tui, kitty_kb: false, inside_tmux: false, cell_px_w: 0, cell_px_h: 0,
-            color_depth: ColorDepth::Mono, graphics: vec!["g".into(); 5000],
+            color_depth: ColorDepth::Mono, graphics: vec!["g".into(); 5000], browsers: vec![],
         },
     };
     assert!(decode(&info).is_err());

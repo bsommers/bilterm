@@ -100,11 +100,9 @@ impl VtParser {
     }
 
     /// Returns the URL at viewport cell `(row, col)` if present (`VAL-03`).
+    /// Wrapped URLs are found whole (`URL-01`, [`VtParser::url_span_at`]).
     pub fn url_at(&self, row: u16, col: u16) -> Option<String> {
-        self.detect_visible_urls()
-            .into_iter()
-            .find(|u| u.row == row && col >= u.start_col && col <= u.end_col)
-            .map(|u| u.url)
+        self.url_span_at(row, col).map(|u| u.url)
     }
 
     /// Scans the visible `OutputCanvas` grid for actionable tokens (URLs, file paths, IPv4 addresses,

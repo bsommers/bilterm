@@ -109,7 +109,7 @@ fn rig() -> Rig {
 }
 
 fn info(os: InfoOs) -> ClientInfo {
-    ClientInfo { os, surface: InfoSurface::Tui, kitty_kb: false, inside_tmux: false, cell_px_w: 8, cell_px_h: 16, color_depth: ColorDepth::Truecolor, graphics: vec![] }
+    ClientInfo { os, surface: InfoSurface::Tui, kitty_kb: false, inside_tmux: false, cell_px_w: 8, cell_px_h: 16, color_depth: ColorDepth::Truecolor, graphics: vec![], browsers: vec![] }
 }
 
 impl Rig {
