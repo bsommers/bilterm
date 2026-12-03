@@ -9,6 +9,7 @@ use super::conn::{enqueue_compose, require_rw, soft_step, unsupported, HostInfo,
 use super::limits::MAX_PASTE_TOTAL_BYTES;
 use super::msg::{ClientMsg, ErrorCode};
 use super::registry::ClientSlot;
+use super::sideband::{upload_limits, UploadStep};
 use super::size_owner::SizeError;
 
 pub(super) fn handle(slot: &ClientSlot, host: &HostInfo, limits: &mut Limits, msg: ClientMsg) -> Step {
@@ -74,6 +75,23 @@ pub(super) fn handle(slot: &ClientSlot, host: &HostInfo, limits: &mut Limits, ms
                 return step;
             }
             enqueue_compose(sink, ComposeRequest::Env { client, vars })
+        }
+        ClientMsg::ImageChunk { id, seq, total, last, data_b64 } => {
+            if !limits.image_upload {
+                return soft_step(ErrorCode::UnknownMessage, "image_upload capability not negotiated");
+            }
+            if let Err(step) = require_rw(slot) {
+                return step;
+            }
+            if !limits.upload_bucket.try_take(data_b64.len() / 4 * 3, now) {
+                limits.upload.cancel();
+                return soft_step(ErrorCode::RateLimited, "image upload rate limit exceeded");
+            }
+            match limits.upload.chunk(id, seq, total, last, &data_b64, &upload_limits(), now) {
+                UploadStep::Pending => Step::Continue,
+                UploadStep::Refused(code, why) => soft_step(code, why),
+                UploadStep::Done(image) => enqueue_compose(sink, ComposeRequest::Image { client, image }),
+            }
         }
         _ => soft_step(ErrorCode::BadRequest, "not a compose message"),
     }

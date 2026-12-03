@@ -205,6 +205,9 @@ impl Widget for CompositePaneWidget<'_> {
                 }
             } else {
                 rasterize_frame_halfblocks(buf, body, browser.cached_frame(), Some((page_bg, page_fg)));
+                if tui_media_gfx::collecting() && !is_gui && browser.cached_frame().is_some() && !self.pane.is_prompt_visible() {
+                    tui_media_gfx::record_placement(self.pane.id(), false, body, Some((page_bg, page_fg)));
+                }
             }
             crate::pane::browser_canvas::render_browser_status_overlay(buf, body, browser);
         }
@@ -231,6 +234,9 @@ impl Widget for CompositePaneWidget<'_> {
                 }
             } else {
                 rasterize_frame_halfblocks(buf, body, video.cached_frame(), None);
+                if tui_media_gfx::collecting() && !is_gui && video.cached_frame().is_some() && !self.pane.is_prompt_visible() {
+                    tui_media_gfx::record_placement(self.pane.id(), true, body, None);
+                }
             }
         }
         if let Some(browser) = self.pane.browser_canvas() {

@@ -137,7 +137,7 @@ fn msg_type_table_is_unique_and_directional() {
         assert_eq!(MsgType::from_u8(t as u8), Some(t));
         assert_eq!(t.direction() == C2H, (t as u8) < 0x80);
     }
-    assert_eq!(seen.len(), 26);
+    assert_eq!(seen.len(), 28);
 }
 
 #[test]

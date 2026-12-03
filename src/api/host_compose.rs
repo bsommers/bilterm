@@ -15,6 +15,7 @@ use crate::attach::diff::PaneFrame;
 use crate::attach::limits::{MAX_ATTACH_CLIENTS, MAX_PASTE_TOTAL_BYTES};
 use crate::attach::msg::{ErrorCode, Role};
 use crate::attach::screen_grid::cells_to_snapshot;
+use crate::attach::sideband::{SurfaceSet, SurfaceTracker, CAP_SURFACES};
 use crate::input::keyenv::KeyEnv;
 
 /// Requests applied per tick (the sink holds `COMPOSE_QUEUE_FRAMES`; this bounds one tick of work).
@@ -50,6 +51,9 @@ pub(super) struct ComposeState {
     clients: BTreeMap<u64, ClientCtx>,
     shown: Option<Shown>,
     generation: u64,
+    /// Pixel surfaces: the tracker (rate limit, change detection) and the set last published.
+    surfaces: SurfaceTracker,
+    published_surfaces: Option<SurfaceSet>,
     /// `:quit --end` ran: the daemon loop ends the host (and every terminal) after this tick.
     end_requested: bool,
 }
@@ -66,7 +70,7 @@ impl ComposeState {
 impl AutomationControlPlane {
     /// Installs the receiving end of the compose request queue (`attach::host::start_attach`).
     pub fn set_compose_requests(&mut self, rx: tokio::sync::mpsc::Receiver<ComposeRequest>) {
-        self.compose = Some(ComposeState { rx, clients: BTreeMap::new(), shown: None, generation: 0, end_requested: false });
+        self.compose = Some(ComposeState { rx, clients: BTreeMap::new(), shown: None, generation: 0, surfaces: SurfaceTracker::default(), published_surfaces: None, end_requested: false });
     }
 
     fn client_is_rw(&self, client: u64) -> bool {
@@ -116,6 +120,15 @@ impl AutomationControlPlane {
                     c.paste = PasteBuf { dropping: more, ..PasteBuf::default() };
                 }
                 false
+            }
+            ComposeRequest::Image { client, image } => {
+                if !self.client_is_rw(client) && self.wm.attach_registry().is_some() {
+                    self.attach_reply_pub(client, ErrorCode::ReadOnly, "read-only client".into());
+                    return false;
+                }
+                // Same effect as `:paste image` in the in-process UI: store privately, paste the path.
+                self.wm.paste_uploaded_image(&image.bytes);
+                true
             }
             ComposeRequest::Event { client, ev } => {
                 if !self.client_is_rw(client) && self.wm.attach_registry().is_some() {
@@ -215,12 +228,18 @@ impl AutomationControlPlane {
     }
 
     fn compose_publish_inner(&mut self, hub: &crate::attach::hub::AttachHub, st: &mut ComposeState) -> bool {
+        crate::attach::sideband::set_upload_limits(self.wm.config().clipboard.images.settings().limits);
         if self.screen_clients() == 0 {
+            if st.published_surfaces.take().is_some() {
+                hub.publish_surfaces(None);
+            }
+            st.surfaces.clear();
             if st.shown.take().is_some() {
                 hub.publish_screen(None);
             }
             return false;
         }
+        let want_surfaces = self.wm.attach_registry().is_some_and(|r| r.lock().screen_clients_with_cap(CAP_SURFACES) > 0);
         // No rw client owns a size yet (only `ro` attached): show the host's own viewport.
         let (cols, rows) = match hub.applied_size() {
             Some(sz) => sz,
@@ -233,10 +252,21 @@ impl AutomationControlPlane {
             }
         };
         self.wm.set_tui_cell_grid_mode(true);
-        let f = self.wm.host_view().compose(cols, rows);
+        let view = self.wm.host_view();
+        let (f, cands) = view.compose_with_surfaces(cols, rows, want_surfaces);
+        let mut published = false;
+        let next_surfaces = want_surfaces.then(|| st.surfaces.build(f.cols, f.rows, cands, Instant::now()));
+        if !SurfaceSet::same_placements(next_surfaces.as_ref(), st.published_surfaces.as_ref()) {
+            hub.publish_surfaces(next_surfaces.clone());
+            published = true;
+        }
+        if !want_surfaces {
+            st.surfaces.clear();
+        }
+        st.published_surfaces = next_surfaces;
         let same = st.shown.as_ref().is_some_and(|s| s.cols == f.cols && s.rows == f.rows && s.title == f.title && s.cells == f.cells);
         if same {
-            return false;
+            return published;
         }
         st.generation = st.generation.wrapping_add(1);
         let snap = cells_to_snapshot(f.cols, f.rows, &f.cells, st.generation);

@@ -31,6 +31,7 @@ pub mod host_parity;
 pub mod session_transfer;
 mod exit_handoff;
 pub mod host_compose;
+pub mod host_surfaces;
 pub mod host_view;
 mod attach_resize;
 mod pane_input;

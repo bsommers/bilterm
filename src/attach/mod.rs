@@ -24,9 +24,14 @@ pub mod registry;
 pub mod view;
 pub mod screen_grid;
 pub mod session;
+pub mod sideband;
 pub mod wire_grid;
 pub mod size_owner;
 
+#[cfg(test)]
+mod sideband_tests;
+#[cfg(test)]
+mod sideband_route_tests;
 #[cfg(test)]
 mod frame_tests;
 #[cfg(test)]
