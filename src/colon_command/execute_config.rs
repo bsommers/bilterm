@@ -44,6 +44,7 @@ fn state_json(wm: &WindowManager) -> JsonValue {
     let layout = match wm.layout_mode() {
         crate::wm::WorkspaceLayoutMode::Tiled => "tiled",
         crate::wm::WorkspaceLayoutMode::Stacked => "stacked",
+        crate::wm::WorkspaceLayoutMode::Tabbed => "tabbed",
     };
     JsonValue::obj([
         ("appearance", JsonValue::String(crate::ui::design::AppearanceProfile::resolve(cfg).label().to_string())),

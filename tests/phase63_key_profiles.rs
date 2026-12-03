@@ -306,6 +306,8 @@ fn primary_chords_route_through_apply_even_over_raw_passthrough() {
     handle_wm_key_event(&mut wm, ch('L', CS)).unwrap();
     assert_eq!(wm.layout_mode(), WorkspaceLayoutMode::Stacked);
     handle_wm_key_event(&mut wm, ch('l', CS)).unwrap();
+    assert_eq!(wm.layout_mode(), WorkspaceLayoutMode::Tabbed);
+    handle_wm_key_event(&mut wm, ch('l', CS)).unwrap();
     assert_eq!(wm.layout_mode(), WorkspaceLayoutMode::Tiled);
     // Ctrl+Shift+2 arrives as '@', Ctrl+Shift+1 as '!'.
     handle_wm_key_event(&mut wm, ch('@', CS)).unwrap();

@@ -471,6 +471,7 @@ impl AutomationControlPlane {
         let layout_str = match self.wm.layout_mode() {
             WorkspaceLayoutMode::Tiled => "tiled",
             WorkspaceLayoutMode::Stacked => "stacked",
+            WorkspaceLayoutMode::Tabbed => "tabbed",
         };
         let mut panes = Vec::new();
         for (&id, pane) in self.wm.window_panes() {

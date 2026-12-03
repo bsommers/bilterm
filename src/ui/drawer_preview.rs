@@ -269,6 +269,7 @@ fn render_saved_session_preview(
         let mode_lbl = match s.layout_mode {
             WorkspaceLayoutMode::Tiled => "Tiled Splits",
             WorkspaceLayoutMode::Stacked => "Z-Order Stacked Deck",
+            WorkspaceLayoutMode::Tabbed => "Tabbed (one window per tab)",
         };
         lines.push((
             format!(

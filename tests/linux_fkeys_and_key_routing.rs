@@ -249,6 +249,12 @@ fn focused_drawer_does_not_swallow_other_global_function_keys_or_shortcuts() {
             KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT),
         )
         .unwrap();
+        assert_eq!(wm.layout_mode(), WorkspaceLayoutMode::Tabbed);
+        handle_wm_key_event(
+            &mut wm,
+            KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT),
+        )
+        .unwrap();
         assert_eq!(wm.layout_mode(), WorkspaceLayoutMode::Tiled);
 
         // F6 shuffles deck

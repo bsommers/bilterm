@@ -196,7 +196,7 @@ impl AutomationControlPlane {
         let tools = vec![
             Self::mcp_tool_schema(
                 "bilterm_workspace_status",
-                "Inspect all Bilterm composite panes, layout topology (Tiled/Stacked), focused pane, and 3270 OIA telemetry.",
+                "Inspect all Bilterm composite panes, layout topology (Tiled/Stacked/Tabbed), focused pane, and 3270 OIA telemetry.",
                 &[],
             ),
             Self::mcp_tool_schema(

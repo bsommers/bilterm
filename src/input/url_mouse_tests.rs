@@ -200,12 +200,14 @@ fn right_click_menu_opens_and_is_driven_by_mouse_and_keys() {
 #[test]
 fn right_click_off_a_url_keeps_paste_and_click_outside_closes_menu() {
     let (mut wm, _log) = wm_with(&format!("visit {URL} now"), W);
-    let word = find(&wm, W, "visit");
-    mouse(&mut wm, MouseEventKind::Down(MouseButton::Right), word, KeyModifiers::NONE);
-    assert!(wm.url_menu().is_none());
+    // URL first: the off-URL right-click pastes the shared in-process clipboard, whose contents
+    // other tests running in parallel change (a multi-line paste grows the prompt over the URL row).
     let at = find(&wm, W, "example.com");
+    let word = find(&wm, W, "visit");
     mouse(&mut wm, MouseEventKind::Down(MouseButton::Right), at, KeyModifiers::NONE);
     assert!(wm.url_menu().is_some());
     mouse(&mut wm, MouseEventKind::Down(MouseButton::Left), (0, H - 2), KeyModifiers::NONE);
+    assert!(wm.url_menu().is_none());
+    mouse(&mut wm, MouseEventKind::Down(MouseButton::Right), word, KeyModifiers::NONE);
     assert!(wm.url_menu().is_none());
 }

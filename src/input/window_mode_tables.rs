@@ -90,6 +90,7 @@ pub static WINDOW_MODE_BINDINGS: &[(WinScope, KeyModifiers, KeyCode, Action)] = 
     (WinScope::Focus, N, KeyCode::Char('z'), Action::ZoomToggle),
     (WinScope::Focus, N, KeyCode::Char('s'), Action::LayoutMode(WorkspaceLayoutMode::Stacked)),
     (WinScope::Focus, N, KeyCode::Char('t'), Action::LayoutMode(WorkspaceLayoutMode::Tiled)),
+    (WinScope::Focus, N, KeyCode::Char('b'), Action::LayoutMode(WorkspaceLayoutMode::Tabbed)),
     (WinScope::Focus, N, KeyCode::Char(' '), Action::LayoutCycle),
     // Focus: split / close.
     (WinScope::Focus, N, KeyCode::Char('-'), Action::SplitHorizontal),

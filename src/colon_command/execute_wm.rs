@@ -103,6 +103,13 @@ pub fn execute_wm_colon_command(wm: &mut WindowManager, cmd: ColonCommand) -> bo
             wm.toggle_layout_mode();
             false
         }
+        ColonCommand::TabSelect(n) => {
+            match wm.select_tab(n) {
+                Ok(_) => wm.release_keyboard(),
+                Err(e) => wm.active_pane_mut().set_status_message(Some(e)),
+            }
+            false
+        }
         ColonCommand::CrosshairCycle => {
             if !wm.config().crosshair_cursor {
                 wm.config_mut().crosshair_cursor = true;

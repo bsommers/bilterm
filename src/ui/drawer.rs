@@ -187,6 +187,7 @@ fn format_liquid_drawer_card(row: &DrawerRow, is_sel: bool, pane_count: usize) -
             let label = match mode {
                 WorkspaceLayoutMode::Tiled => "Tiled Split Layout",
                 WorkspaceLayoutMode::Stacked => "Stacked Z-Order Deck",
+                WorkspaceLayoutMode::Tabbed => "Tabbed Layout",
             };
             (
                 format!(" {bar} ▾ {label}"),

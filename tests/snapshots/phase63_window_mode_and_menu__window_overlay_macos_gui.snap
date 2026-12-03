@@ -17,18 +17,18 @@ expression: "overlay(KeyEnv::new(HostOs::MacOs, Surface::Gui), KeyProfileName::A
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
-│                                                ││                       │║                       ║
 │         ╔  WINDOW [focus] · ? pin · Esc exit  ═══════════════════════════════[_][□][X]═╗         ║
-│         ║q/Esc/Enter Exit          5           Pane 5        |/%         SplitV        ║         ║
-│         ║r           resize mode   6           Pane 6        x           Close         ║         ║
-│         ║m           move mode     7           Pane 7        d           Drawer        ║         ║
-│         ║f           focus mode    8           Pane 8        D           Drawer focus  ║         ║
-│         ║h/Left      Focus left    9           Pane 9        c/[         Copy          ║         ║
-│         ║j/Down      Focus down    n/Tab       Deck          a           Agents        ║         ║
-│         ║k/Up        Focus up      p/BackTab   Deck back     /           Find          ║         ║
-│         ║l/Right     Focus right   z           Zoom          :           Palette       ║         ║
-│         ║1           Pane 1        s           Stack         <           Resize left   ║         ║
-│         ║2           Pane 2        t           Tile          >           Resize right  ║         ║
-│         ║3           Pane 3        Space       Layout        J           Move down     ║         ║
-│3270-OIA│║4           Pane 4        -/"         SplitH        K           Move up       ║ADY │ INP║
+│         ║q/Esc/Enter Exit          6           Pane 6        x           Close         ║         ║
+│         ║r           resize mode   7           Pane 7        d           Drawer        ║         ║
+│         ║m           move mode     8           Pane 8        D           Drawer focus  ║         ║
+│         ║f           focus mode    9           Pane 9        c/[         Copy          ║         ║
+│         ║h/Left      Focus left    n/Tab       Deck          a           Agents        ║         ║
+│         ║j/Down      Focus down    p/BackTab   Deck back     /           Find          ║         ║
+│         ║k/Up        Focus up      z           Zoom          :           Palette       ║         ║
+│         ║l/Right     Focus right   s           Stack         <           Resize left   ║         ║
+│         ║1           Pane 1        t           Tile          >           Resize right  ║         ║
+│         ║2           Pane 2        b           Tabs          J           Move down     ║         ║
+│         ║3           Pane 3        Space       Layout        K           Move up       ║         ║
+│         ║4           Pane 4        -/"         SplitH                                  ║         ║
+│3270-OIA│║5           Pane 5        |/%         SplitV                                  ║ADY │ INP║
 └─────────╚══════════════════════════════════════════════════════════════════════════════◢═════════◢

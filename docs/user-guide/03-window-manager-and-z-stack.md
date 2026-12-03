@@ -7,6 +7,7 @@
 - [1. Splitting Composite Panes Horizontally & Vertically (`WM-01`)](#1-splitting-composite-panes-horizontally--vertically-wm-01)
 - [2. All-Border & All-Corner Mouse Frame Resizing + Per-Pane Font Scaling (`v1.12.0`)](#2-all-border--all-corner-mouse-frame-resizing--per-pane-font-scaling-v1120)
 - [3. Z-Order Window Stacking, Deck Shuffling & Selective Raise (`WM-02`)](#3-z-order-window-stacking-deck-shuffling--selective-raise-wm-02)
+- [3a. Tabbed Layout (one window per tab)](#3a-tabbed-layout-one-window-per-tab)
 - [4. Persistent Guake / Quake-Style Drop-Down Quick Terminal (`WM-05`)](#4-persistent-guake--quake-style-drop-down-quick-terminal-wm-05)
 - [5. Slide-Out Sessions/Windows/Panes & Fleet Drawer (`F7` / `:drawer`)](#5-slide-out-sessionswindowspanes--fleet-drawer-f7--drawer)
 - [6. Workspace Session Serialization, Multi-Pane Broadcast & 3270 Field Lock (`ECO-02`..`ECO-04`)](#6-workspace-session-serialization-multi-pane-broadcast--3270-field-lock-eco-02eco-04)
@@ -40,11 +41,31 @@ Every `CompositePane` (complete with its own PTY `OutputCanvas` and its own mova
 ## 3. Z-Order Window Stacking, Deck Shuffling & Selective Raise (`WM-02`)
 
 Inspired by classic **Borland Turbo Vision (Turbo C / Turbo Pascal)** overlapping windows, Bilterm maintains a **Z-Order Deck (`ZStack`)** across all open composite panes:
-- **Toggle Tiled vs. Stacked Cascade Layout**: Press `Cmd+L` / `Ctrl+Shift+L` (`<Leader> M`), use Window mode `s` / `t` (`Ctrl+X w s`), or run `:layout stack` / `:layout tile`.
+- **Cycle Tiled / Stacked / Tabbed Layout**: Press `Cmd+L` / `Ctrl+Shift+L` (`<Leader> M`, Window mode `Space`) to cycle Tiled -> Stacked -> Tabbed, use Window mode `s` / `t` / `b` (`Ctrl+X w s`), or run `:layout stack` / `:layout tile` / `:layout tabbed`.
 - **Shuffle Deck Top-to-Bottom (`Next Window`)**: Press `Ctrl+Tab` (kitty-protocol terminals and `--gui`; in any terminal use `Ctrl+Alt+X` / `Ctrl+Alt+Z` to walk every window and side window), `Alt+Tab` (`legacy` profile), `F6`, `<Leader> Tab`, `<Leader> n`, or run `:deck next`. Sends the current top window to the bottom of the deck (`Z:1/N`) and promotes the next window to the top (`Z:N/N`).
 - **Shuffle Deck Bottom-to-Top (`Prev Window`)**: Press `Ctrl+Shift+Tab`, `Alt+Shift+Tab`, `<Leader> BackTab`, or run `:deck prev`. Pulls the bottom-most window to the top of the deck.
 - **Selective Raise by Window Number**: Press `Alt+1` through `Alt+9` (`<Leader> 1..9`) or run `:focus <id>` to immediately pluck pane `#1..#9` from anywhere in the stack and raise it to the front.
 - **Selective Raise & Move by Mouse**: Click anywhere inside an occluded window to raise it to the top of the z-order stack and focus it; drag its top title bar to reposition it across the workspace.
+
+---
+
+## 3a. Tabbed Layout (one window per tab)
+
+The third layout mode next to Tiled and Stacked. One window is visible at a time and fills the workspace; a one-row **tab bar** above it lists every window of the session.
+
+```
+ 1:bash  !2:make test   3:vim notes.md*
+╔═[3] vim notes.md ════════════════════════════════════╗
+║ ...                                                   ║
+```
+
+- **Select it**: `:layout tabbed` (aliases `:layout tabs`, `:layout tab`), Window mode `b` (`Ctrl+X w b`), the layout cycle (`Cmd+L` / `Ctrl+Shift+L`, `Ctrl+X M`, Window mode `Space`: Tiled -> Stacked -> Tabbed), menu `Window > Toggle Stack/Tile` (runs the cycle), or over the API with `wm.command` / MCP `bilterm_command` and `":layout tabbed"`. Start in it with `default_layout_mode = "tabbed"` in `config.toml` (`"tiled"` is the default; a restored session or layout profile keeps its own saved layout).
+- **Tab bar**: tabs are numbered by position in the session's window order (`:window reorder` moves a tab). The focused tab is highlighted; `!` marks a tab whose window needs attention (bell, unread mail, exited shell, password prompt, blocked agent) and `*` one running a foreground command. Long titles are cut with `…`; when the tabs do not fit, the strip scrolls to keep the active tab visible and `<` / `>` mark hidden tabs.
+- **Switch tabs**: `:tab next` / `:tab prev` (also `:deck next|prev`, `:focus next|prev`, `Ctrl+Tab` / `F6` / `<Leader> Tab` / `<Leader> n` and their reverse, Window mode `h` / `l` and arrows) walk the tabs left and right, wrapping. `:tab <n>` or `:tab select <n>` jumps to tab `n`. `Alt+1..9` / `:focus <id>` still focus a window by its **id** (the `[id]` in the frame title), which can differ from its tab number.
+- **Mouse**: click a tab to select it, click `<` / `>` or scroll the wheel over the bar to step one tab, middle-click a tab to close that window (same as a middle click on a window frame).
+- **Hidden tabs keep running** and keep the content size, so switching tabs never resizes a program's terminal.
+- **Zoom vs. tabbed**: `:zoom` temporarily maximizes the focused window inside any layout and is not saved as a layout; Tabbed is a layout mode that is saved with the session (`layout_mode = "Tabbed"`), restored, and shows the other windows as tabs. Zooming inside Tabbed hides the tab bar until you un-zoom. Session files from older builds load unchanged, and an unknown `layout_mode` value loads as Tiled.
+- The thin client (`bilterm --thin`) shows the same tab bar and accepts the same clicks: it is drawn by the host compositor and mouse events run through the host's mouse path.
 
 ---
 

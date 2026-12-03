@@ -187,6 +187,7 @@ impl WorkspaceViewModelDto {
             layout_mode: match wm.layout_mode() {
                 WorkspaceLayoutMode::Tiled => "tiled",
                 WorkspaceLayoutMode::Stacked => "stacked",
+                WorkspaceLayoutMode::Tabbed => "tabbed",
             },
             epoch: server_epoch(),
         }

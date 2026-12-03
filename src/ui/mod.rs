@@ -49,6 +49,7 @@ pub mod pane_actions;
 pub mod oia;
 pub mod pixel_canvas;
 pub mod navigator;
+pub mod tab_bar;
 pub mod rename_dialog_ui;
 pub mod renderer;
 pub mod script_studio_ui;
@@ -734,6 +735,9 @@ impl Widget for WorkspaceWidget<'_> {
                     .with_keyboard_owner(pane_kbd)
                     .render(outer, buf);
             }
+        }
+        if let Some(bar) = self.wm.tab_bar_rect(workspace_area) {
+            tab_bar::render_tab_bar(self.wm, bar, &palette, buf);
         }
 
         // Render Navigator-style slide-out Sessions / Windows / Panes & Fleet drawer (DRW-01, DRW-02)

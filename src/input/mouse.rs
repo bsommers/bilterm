@@ -685,6 +685,9 @@ pub(super) fn route_wm_mouse_event(
         if let Some(action) = super::agents_window::handle_agents_window_mouse(wm, mouse, workspace_area) {
             return Ok(action);
         }
+        if let Some(action) = super::tab_bar_mouse::handle_tab_bar_mouse(wm, mouse, workspace_area) {
+            return Ok(action);
+        }
     }
 
     if matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) && wm.is_framed() {

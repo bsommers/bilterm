@@ -67,6 +67,8 @@ pub enum Action {
     ClosePane,
     LayoutMode(WorkspaceLayoutMode),
     LayoutCycle,
+    /// `:tab <n>` / `:tab select <n>`: focus the window in tab slot `n` (1-based window order).
+    TabSelect(usize),
     QuakeToggle,
     HelpToggle,
     HistoryPopupToggle,
@@ -606,6 +608,7 @@ impl Action {
             Self::DeckPrev => ":deck prev".to_string(),
             Self::FocusPane(id) => format!(":focus {id}"),
             Self::ZoomToggle => ":zoom".to_string(),
+            Self::TabSelect(n) => format!(":tab {n}"),
             Self::ClosePane => ":close".to_string(),
             Self::Clear => ":clear".to_string(),
             Self::Repaint => ":repaint".to_string(),

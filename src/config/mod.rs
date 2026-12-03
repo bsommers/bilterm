@@ -117,6 +117,8 @@ pub struct BiltermConfig {
     pub ui_mode: String,
     /// Automatically saves pane/window layout changes to the active layout profile (`true` by default).
     pub layout_autosave: bool,
+    /// Workspace layout a fresh start uses: `"tiled"` (default), `"stacked"` or `"tabbed"`. A restored session or layout profile keeps its own saved layout.
+    pub default_layout_mode: String,
     /// Default layout profile loaded on startup and targeted by default saves (`"default"` by default).
     pub default_layout_profile: String,
     /// Currently active layout profile name at runtime (`"default"` by default).
@@ -261,6 +263,7 @@ impl Default for BiltermConfig {
             auto_reattach: true,
             ui_mode: "in-process".to_string(),
             layout_autosave: true,
+            default_layout_mode: "tiled".to_string(),
             default_layout_profile: DEFAULT_HISTORY_SESSION.to_string(),
             active_layout_profile: DEFAULT_HISTORY_SESSION.to_string(),
             default_prompt_anchor: "top".to_string(),

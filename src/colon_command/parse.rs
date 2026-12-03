@@ -230,11 +230,8 @@ pub fn parse_colon_command(input: &str) -> Option<Result<ColonCommand, String>> 
         }
         "layout" => match parts.get(1).copied() {
             Some("cycle") => Some(Ok(ColonCommand::LayoutCycle)),
-            Some("stack") => {
-                Some(Ok(ColonCommand::LayoutMode(WorkspaceLayoutMode::Stacked)))
-            }
-            Some("tile") | Some("tiled") => {
-                Some(Ok(ColonCommand::LayoutMode(WorkspaceLayoutMode::Tiled)))
+            Some(m @ ("stack" | "stacked" | "tile" | "tiled" | "tab" | "tabs" | "tabbed")) => {
+                WorkspaceLayoutMode::parse(m).map(|mode| Ok(ColonCommand::LayoutMode(mode)))
             }
             Some("cascade") if parts.len() == 2 => {
                 Some(Ok(ColonCommand::LayoutMode(WorkspaceLayoutMode::Stacked)))
@@ -840,8 +837,15 @@ pub fn parse_colon_command(input: &str) -> Option<Result<ColonCommand, String>> 
             Some("rename" | "title") => {
                 Some(super::parse_window::parse_window_rename(&parts[2..]))
             }
+            Some("select" | "goto") => match parts.get(2).and_then(|n| n.parse::<usize>().ok()) {
+                Some(n) if n >= 1 => Some(Ok(ColonCommand::TabSelect(n))),
+                _ => Some(Err("Usage: :tab select <n>".to_string())),
+            },
+            Some(n) if n.parse::<usize>().is_ok_and(|n| n >= 1) => {
+                Some(Ok(ColonCommand::TabSelect(n.parse().unwrap_or(1))))
+            }
             _ => Some(Err(
-                "Usage: :tab <new | next | prev | close | rename [name]>".to_string(),
+                "Usage: :tab <new | next | prev | close | rename [name] | <n> | select <n>>".to_string(),
             )),
         },
         "detach" | "d" => Some(Ok(ColonCommand::DetachClient)),

@@ -656,6 +656,9 @@ impl WindowManager {
         if self.panes.len() <= 1 {
             return Some(self.active_pane_id());
         }
+        if self.layout_mode == WorkspaceLayoutMode::Tabbed && dx != 0 {
+            return self.step_tab(isize::from(dx.signum() as i8));
+        }
         let active_id = self.active_pane_id();
         let (_, ws_area) = self.current_workspace_area();
         let rects = self.compute_workspace_rects(ws_area);
