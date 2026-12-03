@@ -125,7 +125,7 @@ Quitting the UI (`Ctrl+Q`, `:quit`, window close) never ends a terminal: every l
 
 - The client owns no shells. `kill -9` it, close the terminal or lose the SSH link: the host and every terminal keep running; run `bilterm --thin` again and you are back, same screen, same processes.
 - `:quit` (or Ctrl-Q and "quit client") only detaches. `:quit --end` ends the host and every terminal. `bilterm daemon stop main` does the same from outside.
-- If the host restarts after a crash the client shows "reconnecting", re-attaches by itself, rings the bell and shows a loud `HOST RESTARTED` notice (programs that were running in the old host are gone; the new host starts with fresh shells until journal recovery lands).
+- If the host restarts after a crash the client shows "reconnecting", re-attaches by itself, rings the bell and shows the "host restarted" notice (programs that were running in the old host are gone; the new host starts with fresh shells and restored layout and scrollback).
 - Clipboard (OSC 52), window title and bell are applied on your real terminal. On Linux the client raises its own `oom_score_adj` so an out-of-memory kill takes the UI, not the host.
 - A host that is too old (protocol 1) or was started without `--attach` is reported with a clear message and exit code 3 or 1; thin mode never starts a second UI of its own.
 - Version skew: if the host is a different build than the client (for example after you upgraded the binary while the host kept running), the client attaches anyway and shows a notice with the options: `bilterm daemon restart --live` (upgrade the host in place, every shell keeps running), `bilterm daemon stop main` (end it and every terminal), or just keep going. Nothing is restarted or killed for you.

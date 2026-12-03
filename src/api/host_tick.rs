@@ -58,6 +58,12 @@ impl AutomationControlPlane {
         self
     }
 
+    /// Keeps a crash-recovery journal of this host's workspace (flushed periodically).
+    pub fn with_host_journal(mut self, store: crate::wm::host_journal::HostJournalStore) -> Self {
+        self.host_journal = Some(store);
+        self
+    }
+
     /// Accept live session transfers on `host-<name>.xfer.sock` (hosts only; unix).
     #[cfg(unix)]
     pub fn with_transfer_listener(mut self, runtime_dir: &std::path::Path, name: &str) -> Self {
@@ -91,6 +97,9 @@ impl AutomationControlPlane {
         if let Some(p) = self.host_persist.as_mut() {
             let state = self.wm.host_state(&p.name);
             p.maybe_write(state, Instant::now());
+        }
+        if let Some(j) = self.host_journal.as_mut() {
+            j.flush_if_due(&self.wm, Instant::now());
         }
         changed
     }
@@ -129,6 +138,10 @@ impl AutomationControlPlane {
     /// Clean shutdown: the host no longer owns anything, so its state file is removed rather than
     /// left behind as a stale record (a pending debounced write is moot once the file is gone).
     pub fn host_shutdown(&mut self) {
+        // A deliberate end leaves nothing to recover: the next host starts fresh.
+        if let Some(j) = self.host_journal.take() {
+            j.discard();
+        }
         if let Some(p) = self.host_persist.take() {
             remove_host_state(&p.path);
         }

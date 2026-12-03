@@ -1,5 +1,5 @@
-//! Version skew between this thin client and the long-lived host it attached to, and the notices
-//! the client shows for it and for a host restart. Pure text and comparison: the client never
+//! Version skew between this thin client and the long-lived host it attached to, and the notice
+//! the client shows for it. Pure text and comparison: the client never
 //! restarts, stops or signals the host on its own; it tells the user what the options are.
 //!
 //! A host too old for the thin client at all (protocol 1, or no `compose` capability) is refused
@@ -59,16 +59,6 @@ pub fn skew_notice(client: &str, host: &str) -> Option<String> {
     ))
 }
 
-/// The notice after the client re-attached to a host that went away: loud, because running
-/// programs may be gone. `deliberate` = the host said it was shutting down (live restart or stop).
-pub fn restart_notice(why: &str, deliberate: bool) -> String {
-    if deliberate {
-        "host was restarted on purpose (live restart): sessions and shells were handed over".to_string()
-    } else {
-        format!("HOST RESTARTED after it went away ({why}): programs that were running in it are gone and fresh shells were started; see `bilterm daemon logs main`")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,13 +86,5 @@ mod tests {
         assert!(new.contains("newer") && new.contains("Update this client"), "{new}");
         assert!(!new.contains("restart --live"), "a newer host is not upgraded from an older client");
         assert!(skew_notice("3.5.0", "dev").unwrap().contains("different build"));
-    }
-
-    #[test]
-    fn a_crash_restart_is_loud_and_a_live_restart_is_calm() {
-        let crash = restart_notice("i/o error", false);
-        assert!(crash.contains("HOST RESTARTED") && crash.contains("daemon logs main") && crash.contains("gone"));
-        let live = restart_notice("host shut down", true);
-        assert!(!live.contains("HOST RESTARTED") && live.contains("handed over"));
     }
 }

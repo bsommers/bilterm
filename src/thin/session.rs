@@ -27,6 +27,8 @@ const PING_EVERY: Duration = Duration::from_secs(10);
 const NOTICE_TTL: Duration = Duration::from_secs(4);
 /// Skew and host-restart notices carry options the user must be able to read.
 const LONG_NOTICE_TTL: Duration = Duration::from_secs(25);
+/// Shown after the host came back as a different process following a crash.
+pub const HOST_RESTARTED_NOTICE: &str = "host restarted - shells are fresh, scrollback restored";
 /// How long to keep looking for a host that went away on its own (crash, supervisor restart).
 const RECONNECT_WINDOW: Duration = Duration::from_secs(60);
 /// How long after a deliberate `Bye{host_shutdown}` to wait for a successor (live restart).
@@ -102,21 +104,27 @@ pub async fn run(target: &Target, link: Link<UnixStream>) -> Outcome {
     let mut events = EventStream::new();
     let mut screen = Screen::default();
     let mut link = link;
-    let mut first = skew_notice(&link.info.host_version);
+    let mut pending: Option<String> = skew_notice(&link.info.host_version);
     loop {
-        match drive(&mut term, &mut events, &mut signals, &mut screen, &mut link, first.take()).await {
+        match drive(&mut term, &mut events, &mut signals, &mut screen, &mut link, pending.take()).await {
             Drive::Exit(o) => return o,
-            Drive::Lost { why, deliberate } => match reconnect(&mut term, &mut events, &mut signals, &mut screen, target, &why, deliberate).await {
-                Ok(l) => {
-                    write_terminal(b"\x07"); // a restarted host is worth a bell
-                    first = Some(match skew_notice(&l.info.host_version) {
-                        Some(skew) => format!("{} | {skew}", restart_notice(&why, deliberate)),
-                        None => restart_notice(&why, deliberate),
-                    });
-                    link = l;
+            Drive::Lost { why, deliberate } => {
+                let old_pid = link.info.host_pid;
+                match reconnect(&mut term, &mut events, &mut signals, &mut screen, target, &why, deliberate).await {
+                    Ok(l) => {
+                        let restarted = restart_notice(deliberate, old_pid, l.info.host_pid);
+                        if restarted.is_some() {
+                            write_terminal(b"\x07"); // a crashed host that came back is worth a bell
+                        }
+                        pending = match (restarted, skew_notice(&l.info.host_version)) {
+                            (Some(r), Some(k)) => Some(format!("{r} | {k}")),
+                            (r, k) => r.or(k),
+                        };
+                        link = l;
+                    }
+                    Err(o) => return o,
                 }
-                Err(o) => return o,
-            },
+            }
         }
     }
 }
@@ -126,8 +134,11 @@ fn skew_notice(host_version: &str) -> Option<String> {
     super::skew::skew_notice(crate::version_info::VERSION, host_version)
 }
 
-fn restart_notice(why: &str, deliberate: bool) -> String {
-    super::skew::restart_notice(why, deliberate)
+/// The notice to show on reconnect: a different host process after the link broke without a
+/// deliberate shutdown means the host crashed and the supervisor restarted it (a live hand-off
+/// says `Bye{host_shutdown}` first and keeps the shells).
+fn restart_notice(deliberate: bool, old_pid: u32, new_pid: u32) -> Option<String> {
+    (!deliberate && old_pid != new_pid).then(|| HOST_RESTARTED_NOTICE.to_string())
 }
 
 /// A host `Bye` as either the end of the session or a reason to look for the host again.
@@ -276,7 +287,13 @@ async fn reconnect(term: &mut Term, events: &mut EventStream, signals: &mut Sign
             }
         }
         if gone {
-            let msg = if deliberate { "host ended" } else { "the host is no longer running" };
+            let msg = if deliberate {
+                "host ended".to_string()
+            } else if crate::thin::ensure::host_crash_looped(&target.runtime_dir, &target.name) {
+                format!("the host crashed repeatedly and was NOT restarted (crash-loop breaker); run `bilterm daemon start {}` to try again", target.name)
+            } else {
+                "the host is no longer running".to_string()
+            };
             return Err(out(if deliberate { EXIT_DETACHED } else { EXIT_IO }, msg));
         }
         if start.elapsed() >= window {
@@ -314,6 +331,13 @@ mod tests {
         for r in [ByeReason::LaggedResyncFailed, ByeReason::IdleTimeout, ByeReason::Unknown] {
             assert!(!bye(r).unwrap_err().1);
         }
+    }
+
+    #[test]
+    fn restart_notice_only_for_a_new_host_after_an_unannounced_loss() {
+        assert_eq!(restart_notice(false, 1, 2).as_deref(), Some(HOST_RESTARTED_NOTICE));
+        assert_eq!(restart_notice(false, 7, 7), None, "same process: just a dropped link");
+        assert_eq!(restart_notice(true, 1, 2), None, "live hand-off keeps the shells");
     }
 
     #[test]

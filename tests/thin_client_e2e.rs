@@ -368,6 +368,84 @@ fn client_reconnects_when_the_host_restarts() {
     assert!(t.exit_code().is_none());
 }
 
+fn journal_text(rig: &Rig) -> String {
+    std::fs::read_to_string(rig.rt.join("journals/host-main.journal.toml")).unwrap_or_default()
+}
+
+/// Kills the host with SIGKILL and waits for the supervisor's replacement; returns its pid.
+fn crash_host(rig: &Rig, host: u32) -> u32 {
+    unsafe { libc::kill(host as i32, libc::SIGKILL) };
+    wait_for("the supervisor to bring up a new host", || rig.host_pid().is_some_and(|p| p != host));
+    rig.host_pid().unwrap()
+}
+
+#[test]
+fn host_crash_restores_layout_cwd_and_scrollback_with_fresh_shells() {
+    let rig = Rig::new("journal");
+    let (mut t, host, _shell) = first_run(&rig, 77777);
+    t.send(b":window split\r");
+    wait_for("a second window", || rig.shells().len() == 2);
+    std::thread::sleep(Duration::from_millis(500));
+    t.send(b"cd /usr\r");
+    wait_for("the journal to hold the scrollback, the cwd and both windows", || {
+        let j = journal_text(&rig);
+        j.contains("M77777") && j.contains("cwd = \"/usr\"") && j.matches("[[session.panes]]").count() == 2
+    });
+    let journal_mode = std::fs::metadata(rig.rt.join("journals/host-main.journal.toml")).unwrap();
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&journal_mode.permissions()) & 0o777, 0o600);
+    let old_shells = rig.shells();
+
+    let new_host = crash_host(&rig, host);
+    assert_ne!(new_host, host);
+    t.wait_screen("the host restarted notice", |s| s.contains("host restarted - shells are fresh, scrollback restored"));
+    wait_for("two fresh shells", || {
+        let now = rig.shells();
+        now.len() == 2 && now.iter().all(|p| !old_shells.contains(p))
+    });
+    assert!(t.exit_code().is_none(), "the client stays up across the crash");
+    // The new host rebuilt the workspace from the journal and journals it again: layout, cwd and
+    // the old scrollback (which the fresh shell never printed) are all back.
+    wait_for("the restored workspace in the new journal", || {
+        let j = journal_text(&rig);
+        j.contains("M77777") && j.contains("cwd = \"/usr\"") && j.matches("[[session.panes]]").count() == 2
+    });
+}
+
+#[test]
+fn quit_end_leaves_no_journal_and_the_next_start_is_fresh() {
+    let rig = Rig::new("journal-end");
+    let (mut t, host, _shell) = first_run(&rig, 88888);
+    wait_for("a journal", || journal_text(&rig).contains("M88888"));
+    t.send(b":quit --end\r");
+    assert_eq!(t.wait_exit(), 0);
+    wait_for("the host to end", || !alive(host));
+    assert!(journal_text(&rig).is_empty(), "a clean end discards the journal");
+    let mut t2 = rig.start_thin(&[]);
+    ready(&t2);
+    wait_for("a new host", || rig.host_pid().is_some_and(|p| p != host));
+    std::thread::sleep(Duration::from_secs(1));
+    let screen = t2.screen();
+    assert!(!screen.contains("M88888") && !screen.contains("shells are fresh"), "nothing restored:\n{screen}");
+    t2.send(b":quit --end\r");
+    t2.wait_exit();
+}
+
+#[test]
+fn crash_loop_stops_restarting_and_the_client_says_so() {
+    use bilterm::daemon::supervise::{read_supervisor_record, SupState};
+    let rig = Rig::new("breaker");
+    let (mut t, mut host, _shell) = first_run(&rig, 99999);
+    // The 5th crash inside the window trips the breaker (backoff 1+2+4+8 s between the first four).
+    for _ in 0..4 {
+        host = crash_host(&rig, host);
+    }
+    unsafe { libc::kill(host as i32, libc::SIGKILL) };
+    wait_for("the breaker to trip", || read_supervisor_record(&rig.rt, "main").is_some_and(|r| r.state == SupState::Failed));
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(rig.host_pid().is_none(), "no host is started after the breaker tripped");
+    assert_ne!(t.wait_exit(), 0, "the client gives up loudly instead of waiting forever");
+}
+
 #[test]
 fn a_host_without_attach_is_a_clear_error_and_never_an_in_process_ui() {
     let rig = Rig::new("noattach");
@@ -530,11 +608,10 @@ fn a_host_crash_restart_shows_a_loud_notice_in_the_reattached_client() {
     unsafe { libc::kill(host as i32, libc::SIGKILL) };
     wait_for("the supervisor to bring up a new host", || rig.host_pid().is_some_and(|p| p != host));
     let end = Instant::now() + Duration::from_secs(60);
-    while !flat(&t).contains("HOST RESTARTED") {
+    while !flat(&t).contains("host restarted - shells are fresh") {
         assert!(Instant::now() < end, "no restart notice; screen:\n{}", t.screen());
         std::thread::sleep(Duration::from_millis(100));
     }
-    assert!(flat(&t).contains("daemon logs main"));
     let log = std::fs::read_to_string(rig.rt.join("logs/host-main.log")).unwrap();
     assert_eq!(log.matches("supervisor: host started").count(), 2, "both host generations are in the log: {log}");
     assert!(log.contains("supervisor: host exited"), "{log}");
