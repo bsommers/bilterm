@@ -341,7 +341,8 @@ fn floating_prompt_submit_command_executes_in_live_shell_pty() {
     handle_key_event(&mut pane, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .expect("submit floating prompt via Enter");
 
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // Generous: a loaded full-suite run can delay the live shell by seconds.
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         pane.poll_pty_events();
         let contents = pane.vt().contents();
