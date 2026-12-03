@@ -228,3 +228,67 @@ fn host_composed_frame_for_thin_clients_carries_the_tab_bar() {
     assert!(row.contains("1:") && row.contains("2:"), "{row:?}");
     assert_eq!(row, row_text(&area_buf, bar.y));
 }
+
+fn alt_digit(wm: &mut WindowManager, d: char) {
+    use crossterm::event::{KeyCode, KeyEvent};
+    crate::input::handle_wm_key_event(wm, KeyEvent::new(KeyCode::Char(d), KeyModifiers::ALT)).unwrap();
+}
+
+#[test]
+fn alt_digit_selects_tab_position_in_tabbed_and_window_id_elsewhere() {
+    let mut wm = wm_with(3, 24, 80);
+    // Window order 3, 1, 2: tab positions differ from window ids.
+    wm.reorder_window(Some(3), "top").unwrap();
+    assert_eq!(wm.tab_order(), vec![3, 1, 2]);
+
+    alt_digit(&mut wm, '1');
+    assert_eq!(wm.active_pane_id(), 1, "tiled: Alt+1 focuses window #1");
+
+    wm.set_layout_mode(WorkspaceLayoutMode::Tabbed);
+    alt_digit(&mut wm, '1');
+    assert_eq!(wm.active_pane_id(), 3, "tabbed: Alt+1 selects the first tab");
+    alt_digit(&mut wm, '3');
+    assert_eq!(wm.active_pane_id(), 2);
+
+    wm.set_layout_mode(WorkspaceLayoutMode::Stacked);
+    alt_digit(&mut wm, '3');
+    assert_eq!(wm.active_pane_id(), 3, "stacked: Alt+3 focuses window #3");
+}
+
+#[test]
+fn navigator_pills_hide_while_tabbed_and_return_after() {
+    use crate::ui::shell::TopBarKind;
+    let mut wm = wm_with(3, 24, 80);
+    wm.config_mut().appearance.profile = Some(crate::ui::design::AppearanceProfile::Obsidian);
+    let area = Rect::new(0, 0, 80, 24);
+    assert_eq!(wm.shell_layout(area).top_bar_kind, Some(TopBarKind::Pills));
+
+    wm.apply(Action::LayoutMode(WorkspaceLayoutMode::Tabbed)).unwrap();
+    let shell = wm.shell_layout(area);
+    assert_eq!(shell.top_bar_kind, None);
+    assert_eq!(wm.tab_bar_rect(shell.workspace).map(|r| r.y), Some(0), "tab bar takes the top row");
+    let mut buf = Buffer::empty(area);
+    crate::ui::WorkspaceWidget::new(&wm).render(area, &mut buf);
+    assert!(row_text(&buf, 0).contains("1:"), "{:?}", row_text(&buf, 0));
+    // Mouse on row 0 now reaches the tab bar, not the pills.
+    let order = wm.tab_order();
+    let second = layout_tabs(&wm, wm.tab_bar_rect(shell.workspace).unwrap()).tabs[1].clone();
+    click(&mut wm, MouseButton::Left, second.x0, 0, area);
+    assert_eq!(wm.active_pane_id(), order[1]);
+
+    wm.apply(Action::LayoutMode(WorkspaceLayoutMode::Tiled)).unwrap();
+    assert_eq!(wm.shell_layout(area).top_bar_kind, Some(TopBarKind::Pills));
+}
+
+#[test]
+fn window_menu_offers_tabbed_and_cycle_layout() {
+    let window = crate::ui::menu_model::MENUBAR_CATEGORIES.iter().find(|c| c.title == "Window").unwrap();
+    let item = |label: &str| window.items.iter().find(|i| i.label == label).map(|i| i.command);
+    assert_eq!(item("Tabbed"), Some(":layout tabbed"));
+    assert_eq!(item("Cycle Layout"), Some(":layout cycle"));
+    assert_eq!(item("Toggle Stack/Tile"), None);
+    let tabbed = parse_colon_command(":layout tabbed").unwrap().unwrap();
+    let mut wm = wm_with(2, 24, 80);
+    wm.apply(tabbed).unwrap();
+    assert!(wm.is_tabbed());
+}

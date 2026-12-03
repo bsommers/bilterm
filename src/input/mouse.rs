@@ -596,7 +596,7 @@ pub(super) fn route_wm_mouse_event(
         ) {
             wm.close_context_menu();
             wm.apply_drawer_nav(crate::wm::drawer::DrawerNavOp::MenuPick(entry_idx));
-            let shell = crate::ui::shell::ShellLayout::compute(screen_area, wm.config(), wm.pane_count());
+            let shell = wm.shell_layout(screen_area);
             wm.resize_all(shell.workspace)?;
             return Ok(AppAction::Handled);
         }
@@ -606,7 +606,7 @@ pub(super) fn route_wm_mouse_event(
         }
     }
 
-    let shell = crate::ui::shell::ShellLayout::compute(screen_area, wm.config(), wm.pane_count());
+    let shell = wm.shell_layout(screen_area);
     let top_off = shell.top_offset();
     let bot_off = u16::from(shell.bottom_bar.is_some());
     let workspace_area = shell.workspace;

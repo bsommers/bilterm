@@ -62,8 +62,14 @@ pub struct ShellLayout {
 impl ShellLayout {
     /// Computes the layout for `area` under `cfg`.
     pub fn compute(area: Rect, cfg: &BiltermConfig, pane_count: usize) -> Self {
+        Self::compute_with(area, cfg, wants_pill_bar(cfg, pane_count, area.height))
+    }
+
+    /// [`Self::compute`] with the pill-bar decision made by the caller
+    /// (`WindowManager::shell_layout` hides the pills in the tabbed layout).
+    pub fn compute_with(area: Rect, cfg: &BiltermConfig, pills_wanted: bool) -> Self {
         let menubar = cfg.show_top_menubar && area.height > 3;
-        let pills = !menubar && wants_pill_bar(cfg, pane_count, area.height);
+        let pills = !menubar && pills_wanted;
         let top = u16::from(menubar || pills);
         let bottom = u16::from(cfg.show_dos_fkey_bar && area.height > 2 + top);
         let workspace = Rect {

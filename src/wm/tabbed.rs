@@ -127,6 +127,17 @@ impl WindowManager {
         Some(next)
     }
 
+    /// Whether the Navigator pill bar shows for a viewport `height` rows tall. Hidden while the
+    /// tabbed layout is active: its tab bar already lists the windows.
+    pub fn shows_pill_bar(&self, height: u16) -> bool {
+        !self.is_tabbed() && crate::ui::shell::wants_pill_bar(&self.config, self.panes.len(), height)
+    }
+
+    /// The fixed rows around the workspace for `area` (menubar / pills / key bar).
+    pub fn shell_layout(&self, area: Rect) -> crate::ui::shell::ShellLayout {
+        crate::ui::shell::ShellLayout::compute_with(area, &self.config, self.shows_pill_bar(area.height))
+    }
+
     /// Applies `default_layout_mode` from the config (startup only; a restored session's saved
     /// layout overrides it afterwards). Unknown names are ignored.
     pub fn apply_default_layout_mode(&mut self) {

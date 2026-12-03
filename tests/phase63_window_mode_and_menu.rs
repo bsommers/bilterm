@@ -509,7 +509,7 @@ fn menu_labels_carry_no_key_text_and_dropdown_renders_computed_hints() {
     wm.apply(Action::MenuOpen { category: Some(category_index("Window")) }).unwrap();
     let screen = render(&mut wm);
     let line = |needle: &str| screen.lines().find(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle} not drawn:\n{screen}")).to_string();
-    assert!(line("Toggle Stack/Tile").contains("⌘L"));
+    assert!(line("Cycle Layout").contains("⌘L"));
     assert!(line("Stack Windows").contains("Ctrl+X w s"));
     assert!(line("Window Mode").contains("⌘O"));
     assert!(!screen.contains("Alt+"), "no Alt chord advertised on macOS");

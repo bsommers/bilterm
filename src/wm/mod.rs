@@ -1081,7 +1081,7 @@ impl WindowManager {
     pub fn resize_all(&mut self, area: Rect) -> Result<()> {
         self.default_size = (area.height.max(1), area.width.max(1));
         let mut top_off = u16::from(self.config.show_top_menubar && area.y == 0 && area.height >= 4);
-        if top_off == 0 && crate::ui::shell::wants_pill_bar(&self.config, self.panes.len(), area.height) {
+        if top_off == 0 && self.shows_pill_bar(area.height) {
             top_off = 1; // navigator pills (non-Legacy only; never true for Legacy)
         }
         let bot_off = u16::from(self.config.show_dos_fkey_bar && area.height >= 4 + top_off);

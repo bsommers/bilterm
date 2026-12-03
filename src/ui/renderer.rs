@@ -51,7 +51,7 @@ pub struct WorkspaceFrameSnapshot {
 impl WorkspaceFrameSnapshot {
     /// Captures a complete point-in-time [`WorkspaceFrameSnapshot`] from `wm` at `viewport`.
     pub fn capture(wm: &WindowManager, viewport: Rect) -> Self {
-        let shell = crate::ui::shell::ShellLayout::compute(viewport, wm.config(), wm.pane_count());
+        let shell = wm.shell_layout(viewport);
         let workspace_area = shell.workspace;
         let framed = wm.is_framed();
 
@@ -518,7 +518,7 @@ impl GuiWorkspaceRenderer {
         let default_bg = ratatui_color_to_rgba(palette.window_frame_bg, [0, 0, 0x84, 255]);
         let default_fg = ratatui_color_to_rgba(palette.title_fg, [255, 255, 255, 255]);
 
-        let shell = crate::ui::shell::ShellLayout::compute(viewport, wm.config(), wm.pane_count());
+        let shell = wm.shell_layout(viewport);
         let ws_area = shell.workspace;
         let pane_rects = wm.compute_workspace_rects(ws_area);
         let vp_scale = wm.viewport_scale_pct();

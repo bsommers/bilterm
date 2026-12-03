@@ -616,7 +616,7 @@ impl Widget for WorkspaceWidget<'_> {
         let palette = cfg.palette();
         let glyphs = cfg.glyph_set();
 
-        let shell = shell::ShellLayout::compute(area, cfg, self.wm.pane_count());
+        let shell = self.wm.shell_layout(area);
         let workspace_area = shell.workspace;
 
         let mut rects = self.wm.compute_workspace_rects(workspace_area);

@@ -79,7 +79,7 @@ pub fn route_gui_wheel(
     if !mods.contains(KeyModifiers::CONTROL) {
         return GuiWheelRoute::Forward(mouse);
     }
-    let shell = crate::ui::shell::ShellLayout::compute(viewport, wm.config(), wm.pane_count());
+    let shell = wm.shell_layout(viewport);
     if over_scalable_panel(wm, mouse, shell.workspace) {
         GuiWheelRoute::Forward(mouse)
     } else {
