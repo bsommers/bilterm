@@ -110,6 +110,9 @@ pub enum HostMsg {
     /// v2 (`surfaces`): the pixel placements on the composed screen (the complete current set;
     /// an item without `data_b64` reuses the pixels the client holds for that id).
     Surfaces { screen_cols: u16, screen_rows: u16, items: Vec<super::sideband::SurfaceItem> },
+    /// v2 (`open_url`): the user clicked `url` (optionally choosing browser id `browser` from the
+    /// client's own `ClientInfo.browsers`); the client validates it again and opens it locally.
+    OpenUrl { url: String, #[serde(default)] browser: Option<String> },
 }
 
 /// Why a payload could not be turned into (or from) a message.
@@ -272,6 +275,7 @@ impl HostMsg {
             Self::Pong { .. } => MsgType::Pong,
             Self::Bye { .. } => MsgType::Bye,
             Self::Surfaces { .. } => MsgType::Surfaces,
+            Self::OpenUrl { .. } => MsgType::OpenUrl,
         }
     }
 

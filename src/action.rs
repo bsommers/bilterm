@@ -355,6 +355,15 @@ pub enum Action {
     WebOpenExternal {
         url: Option<String>,
     },
+    /// `:open-url [browser] [url]`: open `url` (default: the selected URL, else the URL under the
+    /// copy cursor) in `browser` (an installed-browser id) or the default browser (`URL-01`).
+    /// A left click on a URL lowers to this too.
+    OpenUrl {
+        url: Option<String>,
+        browser: Option<String>,
+    },
+    /// `:url-menu ...`: the browser chooser shown by a right click on a URL (`URL-01`).
+    UrlMenu(crate::wm::url_open::UrlMenuOp),
     /// `:wmode [on|off|focus|resize|move]`: sticky Window mode (`KEY-01`, Phase 63).
     WindowMode(WindowModeOp),
     /// `:menu open [category]`: open the menu bar from the keyboard (`KEY-01`, Phase 63).
@@ -563,6 +572,15 @@ impl Action {
             Self::Web(op) => op.colon_form(),
             Self::WebOpenExternal { url: None } => ":web external".to_string(),
             Self::WebOpenExternal { url: Some(u) } => format!(":web external {u}"),
+            Self::OpenUrl { url, browser } => {
+                let mut out = ":open-url".to_string();
+                for part in [browser, url].into_iter().flatten() {
+                    out.push(' ');
+                    out.push_str(part);
+                }
+                out
+            }
+            Self::UrlMenu(op) => op.colon_form(),
             Self::WindowMode(op) => op.colon_form(),
             Self::MenuOpen { category: None } => ":menu open".to_string(),
             Self::MenuOpen { category: Some(c) } => format!(":menu open {c}"),

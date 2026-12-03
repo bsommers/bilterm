@@ -813,6 +813,11 @@ impl CompositePane {
         count
     }
 
+    /// Click count (1..=3) of the most recent left click recorded by [`Self::record_click`].
+    pub fn last_click_count(&self) -> u8 {
+        self.last_click.map_or(0, |c| c.3)
+    }
+
     pub fn mouse_select_sticky(&self) -> bool {
         self.mouse_select_sticky
     }

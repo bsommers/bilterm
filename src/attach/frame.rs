@@ -79,14 +79,16 @@ pub enum MsgType {
     Bye = 0x8e,
     /// v2: sideband pixel surfaces over the composed screen (`surfaces` capability).
     Surfaces = 0x8f,
+    /// v2 (`open_url`): open a URL the user clicked, on the client's machine (`URL-01`).
+    OpenUrl = 0x90,
 }
 
 impl MsgType {
-    pub const ALL: [MsgType; 28] = [
+    pub const ALL: [MsgType; 29] = [
         Self::Hello, Self::Attach, Self::Detach, Self::Input, Self::Act, Self::Resize, Self::Ack,
         Self::Ping, Self::ClipboardReply, Self::Event, Self::ClientInfo, Self::Env, Self::ImageChunk, Self::HelloOk, Self::Refuse, Self::Layout, Self::Snapshot,
         Self::Delta, Self::Scrollback, Self::Bell, Self::Title, Self::Exit, Self::ClipboardSet,
-        Self::Resized, Self::Error, Self::Pong, Self::Bye, Self::Surfaces,
+        Self::Resized, Self::Error, Self::Pong, Self::Bye, Self::Surfaces, Self::OpenUrl,
     ];
 
     /// `None` for codes this build does not know (the caller answers `unknown_message`).
@@ -98,7 +100,7 @@ impl MsgType {
     /// stamped with.
     pub const fn min_proto(self) -> u16 {
         match self {
-            Self::Event | Self::ClientInfo | Self::Env | Self::ImageChunk | Self::Surfaces => 2,
+            Self::Event | Self::ClientInfo | Self::Env | Self::ImageChunk | Self::Surfaces | Self::OpenUrl => 2,
             _ => ATTACH_PROTO_V1,
         }
     }

@@ -309,7 +309,7 @@ mod tests {
                 cell_px_w: 8,
                 cell_px_h: 16,
                 color_depth: crate::attach::compose::ColorDepth::Truecolor,
-                graphics: vec![],
+                graphics: vec![], browsers: vec![],
             },
             env: vec![("DISPLAY".into(), ":0".into())],
             extra_caps: vec![],

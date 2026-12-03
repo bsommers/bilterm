@@ -26,6 +26,8 @@ use crate::attach::sideband::CAP_IMAGE_UPLOAD;
 use crate::clipboard_image::ImageLimits;
 
 const TICK: Duration = Duration::from_millis(25);
+/// A host `OpenUrl` is honoured only this soon after a local click or key press (`URL-01`).
+const OPEN_URL_GESTURE_WINDOW: Duration = Duration::from_secs(10);
 const PING_EVERY: Duration = Duration::from_secs(10);
 const NOTICE_TTL: Duration = Duration::from_secs(4);
 /// Skew and host-restart notices carry options the user must be able to read.
@@ -109,6 +111,16 @@ fn pixel_size() -> (Option<u32>, Option<u32>) {
     match crossterm::terminal::window_size() {
         Ok(w) if w.width > 0 && w.height > 0 => (Some(u32::from(w.width)), Some(u32::from(w.height))),
         _ => (None, None),
+    }
+}
+
+/// A button press/release or a key press: the only events that may lead the host to open a URL.
+fn is_user_gesture(ev: &Event) -> bool {
+    use crossterm::event::{KeyEventKind, MouseEventKind};
+    match ev {
+        Event::Mouse(m) => matches!(m.kind, MouseEventKind::Down(_) | MouseEventKind::Up(_)),
+        Event::Key(k) => k.kind == KeyEventKind::Press,
+        _ => false,
     }
 }
 
@@ -205,6 +217,8 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
     let mut probe: Option<Probe> = None;
     let mut upload: Option<Uploader> = None;
     let mut bad_pixels_noted = false;
+    // URL-01: the host may only open a URL here right after the user clicked or typed.
+    let mut last_gesture: Option<Instant> = None;
     // A reconnect starts from a fresh keyboard: nothing typed during the outage is replayed.
     macro_rules! say {
         ($($a:tt)*) => {{ notice = Some((format!($($a)*), Instant::now(), NOTICE_TTL)); dirty = true; }};
@@ -226,6 +240,9 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
             ev = events.next() => {
                 match ev {
                     Some(Ok(ev)) => {
+                        if is_user_gesture(&ev) {
+                            last_gesture = Some(Instant::now());
+                        }
                         if matches!(ev, Event::Resize(..)) {
                             let _ = term.autoresize();
                             let _ = side.view.invalidate(&mut io::stdout()); // a resize clears the terminal's images
@@ -286,6 +303,18 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
                         if side.view.apply(screen_cols, screen_rows, &items).is_err() && !bad_pixels_noted {
                             bad_pixels_noted = true;
                             say!("ignored a malformed pixel frame from the host");
+                        }
+                        continue
+                    }
+                    Ok(Applied::OpenUrl { url, browser }) => {
+                        if last_gesture.is_none_or(|t| t.elapsed() > OPEN_URL_GESTURE_WINDOW) {
+                            say!("ignored a URL open the host sent without a recent click");
+                            continue
+                        }
+                        last_gesture = None;
+                        match crate::url_open::open_url(&url, browser.as_deref()) {
+                            Ok(m) => say!("{m}"),
+                            Err(e) => say!("could not open URL: {e}"),
                         }
                         continue
                     }

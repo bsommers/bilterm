@@ -78,8 +78,17 @@ pub fn launch_detached(url: &str) -> std::io::Result<()> {
         return Err(std::io::Error::other("BILTERM_NO_BROWSER is set"));
     }
     let (program, args) = opener_command(OpenerPlatform::current(), url);
+    spawn_detached(program, &args)
+}
+
+/// Spawns `program` with `args` (argv, never a shell), detached from bilterm with null stdio, and
+/// reaps it in the background. Shared by the system-browser opener and the clickable-URL opener.
+pub fn spawn_detached(program: &str, args: &[String]) -> std::io::Result<()> {
+    if std::env::var_os("BILTERM_NO_BROWSER").is_some() {
+        return Err(std::io::Error::other("BILTERM_NO_BROWSER is set"));
+    }
     let mut cmd = Command::new(program);
-    cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
