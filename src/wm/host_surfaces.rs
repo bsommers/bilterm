@@ -72,7 +72,7 @@ impl<'a> HostView<'a> {
 
     fn vt_graphics(&self, viewport: Rect) -> Vec<Candidate<'a>> {
         let wm = self.wm;
-        let shell = crate::ui::shell::ShellLayout::compute(viewport, wm.config(), wm.pane_count());
+        let shell = wm.shell_layout(viewport);
         let framed = wm.is_framed();
         let mut out = Vec::new();
         for (id, outer) in wm.compute_workspace_rects(shell.workspace) {

@@ -16,12 +16,12 @@ expression: "menu_overlay(linux_tui(), \"Window\")"
 │         ║  Reset Window Style                  ║│                       │║                       ║
 │         ║  Tile Windows & Panels               ║│                       │║                       ║
 │         ║  Tile Windows              Ctrl+X w t║│                       │║                       ║
-│         ║  Toggle Stack/Tile           Ctrl+X M║│                       │║                       ║
+│         ║  Tabbed                    Ctrl+X w b║│                       │║                       ║
+│         ║  Cycle Layout                Ctrl+X M║│                       │║                       ║
 │         ║  Window Mode                 Ctrl+X w║│                       │║                       ║
 │         ║  Copy Coordinate                     ║│                       │║                       ║
 │         ║  Rename Window...                    ║│                       │║                       ║
 │         ╚══════════════════════════════════════◢│                       │║                       ║
-│                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║

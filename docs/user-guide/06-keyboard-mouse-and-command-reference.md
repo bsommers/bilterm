@@ -87,7 +87,7 @@
 | **`F10`** / `Alt+\`` / `Ctrl+\` / `Ctrl+Space` | `<L> q` / `<L> \`` / `<L> ~` / `<L> F10` | `:quake` / `:guake` | Toggle persistent Guake/Quake-style drop-down quick terminal |
 | **`F12`** / `Ctrl+G` | `<L> g` / `<L> F12` | `:raw` | Toggle between `INPUT: CMD BOX` and `INPUT: RAW PTY` |
 | **`Ctrl+P`** / `Alt+Space` | `<L> :` / `<L> Space` | `:palette` / `:cmd` | Open interactive Fuzzy Command Palette (`nucleo-matcher`) |
-| `Alt+1` .. `Alt+9` | `<L> 1` .. `<L> 9` | `:focus <1..9>` | Selectively raise and focus pane `#1..#9` |
+| `Alt+1` .. `Alt+9` | `<L> 1` .. `<L> 9` | `:focus <1..9>` / `:tab <1..9>` | Selectively raise and focus pane `#1..#9`; in the Tabbed layout `Alt+N` selects tab `N` instead |
 | `Cmd+L` / `Ctrl+Shift+L` | `<L> M` / `<L> w s` / `<L> w b` | `:layout stack\|tile\|tabbed\|cycle` | Cycle Tiled Splits, Overlapping Z-Order Cascade and Tabbed (tab bar) |
 | - | - | `:tab <n>` / `:tab select <n>` | Select tab `n` (window order position); click a tab in the Tabbed layout |
 | `Alt+W` | `<L> w` | `:close` | Close focused composite pane |
@@ -150,7 +150,8 @@ Non-interactive banners (`Connecting`) pass keystrokes directly to the remote `s
 | View > Stop Agent Demo (Ctrl+X Y) | `:agents demo stop` |
 | Window > Tile Windows & Panels | `:arrange grid` |
 | Window > Tile Windows | `:layout tile` |
-| Window > Toggle Stack/Tile | `:layout cycle` (now cycles Tiled, Stacked, Tabbed) |
+| Window > Tabbed | `:layout tabbed` |
+| Window > Cycle Layout | `:layout cycle` (Tiled, Stacked, Tabbed) |
 | Window > Window Mode | `:wmode` |
 | Help > Keyboard Conflicts... | `:keys check` |
 | Help > Inject Agent Guide (Ctrl+Alt+G) | `:agent guide` |

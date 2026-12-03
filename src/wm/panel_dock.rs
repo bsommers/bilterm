@@ -105,7 +105,7 @@ impl WindowManager {
     pub fn dock_base_area(&self) -> Rect {
         let (rows, cols) = self.default_size;
         let full = Rect::new(0, 0, cols.max(1), rows.max(1));
-        crate::ui::shell::ShellLayout::compute(full, &self.config, self.panes.len()).workspace
+        self.shell_layout(full).workspace
     }
 
     /// `real_ws` minus the drawer (Push) and the MCP console (Push), exactly as
@@ -184,7 +184,7 @@ impl WindowManager {
         let (rows, cols) = self.default_size;
         let full = Rect::new(0, 0, cols.max(1), rows.max(1));
         let mut top = u16::from(self.config.show_top_menubar && full.height >= 4);
-        if top == 0 && crate::ui::shell::wants_pill_bar(&self.config, self.panes.len(), full.height) {
+        if top == 0 && self.shows_pill_bar(full.height) {
             top = 1;
         }
         let bot = u16::from(self.config.show_dos_fkey_bar && full.height >= 4 + top);

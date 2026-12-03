@@ -16,12 +16,12 @@ expression: "menu_overlay(KeyEnv::new(HostOs::MacOs, Surface::Gui), \"Window\")"
 │         ║  Reset Window Style                  ║│                       │║                       ║
 │         ║  Tile Windows & Panels               ║│                       │║                       ║
 │         ║  Tile Windows              Ctrl+X w t║│                       │║                       ║
-│         ║  Toggle Stack/Tile                 ⌘L║│                       │║                       ║
+│         ║  Tabbed                    Ctrl+X w b║│                       │║                       ║
+│         ║  Cycle Layout                      ⌘L║│                       │║                       ║
 │         ║  Window Mode                       ⌘O║│                       │║                       ║
 │         ║  Copy Coordinate                     ║│                       │║                       ║
 │         ║  Rename Window...                    ║│                       │║                       ║
 │         ╚══════════════════════════════════════◢│                       │║                       ║
-│                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║

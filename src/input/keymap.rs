@@ -487,7 +487,7 @@ pub(super) fn handle_wm_user_binding_or_leader_entry(
                 | Action::DeckPrev
         )
     {
-        return Ok(Some(wm.apply(action)?));
+        return Ok(Some(wm.apply(tab_digit_action(wm, key, action))?));
     }
 
     if wm.pane_count() > 1
@@ -573,7 +573,22 @@ pub(super) fn handle_wm_shortcut_key(
         ));
     }
     if let Some(action) = km.global_action(key, fuzzy_active) {
-        return Ok(Some(wm.apply(action)?));
+        return Ok(Some(wm.apply(tab_digit_action(wm, key, action))?));
     }
     Ok(None)
+}
+
+/// `Alt+1..9` selects tab N (`Action::TabSelect`) in the tabbed layout; in every other layout it
+/// keeps focusing the window with id N (`Action::FocusPane`).
+pub(super) fn tab_digit_action(wm: &WindowManager, key: KeyEvent, action: Action) -> Action {
+    match action {
+        Action::FocusPane(n)
+            if wm.is_tabbed()
+                && key.modifiers == KeyModifiers::ALT
+                && matches!(key.code, KeyCode::Char('1'..='9')) =>
+        {
+            Action::TabSelect(n)
+        }
+        other => other,
+    }
 }
