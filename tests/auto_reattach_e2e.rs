@@ -16,7 +16,10 @@ use portable_pty::{native_pty_system, Child, CommandBuilder, PtySize};
 
 const EXE: &str = env!("CARGO_BIN_EXE_bilterm");
 
+/// A private temp root for one test. Dropping it (also on panic) reaps everything the test started:
+/// keepers detach with `setsid`, so killing the UI child alone never reaches them.
 struct Env {
+    root: PathBuf,
     rt: PathBuf,
     home: PathBuf,
 }
@@ -29,8 +32,48 @@ impl Env {
         let home = root.join("home");
         bilterm::secure_fs::create_private_dir_all(&rt).unwrap();
         bilterm::secure_fs::create_private_dir_all(&home).unwrap();
-        Self { rt, home }
+        Self { root, rt, home }
     }
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        // Normal protocol first: ask each registered keeper to stop.
+        for k in kept_names(self) {
+            let _ = Command::new(EXE).args(["daemon", "stop", &k, "--force"]).env("BILTERM_RUNTIME_DIR", &self.rt).output();
+        }
+        // Last resort: SIGKILL only processes provably ours, i.e. whose environment points into this
+        // test's unique root (keepers, their shells, a stray UI). Bilterm itself never does this.
+        let mine = std::process::id();
+        for _ in 0..50 {
+            let pids = pids_in_root(&self.root, mine);
+            if pids.is_empty() {
+                break;
+            }
+            for p in pids {
+                unsafe { libc::kill(p as i32, libc::SIGKILL) };
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// Pids (other than `mine`) with an environment value equal to `root` or under it.
+fn pids_in_root(root: &std::path::Path, mine: u32) -> Vec<u32> {
+    let root = root.as_os_str().as_encoded_bytes();
+    let Ok(rd) = std::fs::read_dir("/proc") else { return Vec::new() };
+    rd.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|&p| p != mine)
+        .filter(|p| {
+            let Ok(raw) = std::fs::read(format!("/proc/{p}/environ")) else { return false };
+            raw.split(|b| *b == 0).any(|kv| {
+                let Some(i) = kv.iter().position(|b| *b == b'=') else { return false };
+                let v = &kv[i + 1..];
+                v.starts_with(root) && (v.len() == root.len() || v[root.len()] == b'/')
+            })
+        })
+        .collect()
 }
 
 struct Ui {
@@ -143,16 +186,6 @@ fn first_start_then_quit(env: &Env) -> (String, u32) {
     (k, shell.unwrap())
 }
 
-fn cleanup(env: &Env, shells: &[u32]) {
-    for k in kept_names(env) {
-        let _ = Command::new(EXE).args(["daemon", "stop", &k, "--force"]).env("BILTERM_RUNTIME_DIR", &env.rt).output();
-    }
-    for s in shells {
-        unsafe { libc::kill(*s as i32, libc::SIGKILL) };
-    }
-    let _ = std::fs::remove_dir_all(env.rt.parent().unwrap());
-}
-
 #[test]
 fn quit_then_start_returns_to_the_same_shell_and_keeps_a_single_keeper() {
     let env = Env::new("cycle");
@@ -173,7 +206,6 @@ fn quit_then_start_returns_to_the_same_shell_and_keeps_a_single_keeper() {
     assert_eq!(kept_names(&env), vec![k2.clone()], "no accumulation");
     wait_for("same shell in the new keeper", || kept_shell(&env, &k2) == Some(shell));
     assert!(alive(shell));
-    cleanup(&env, &[shell]);
 }
 
 /// `BILTERM_SOCKET` as the (surviving) shell itself holds it.
@@ -232,7 +264,6 @@ fn shells_original_socket_env_reaches_the_live_ui_after_every_quit_and_reattach(
         ui.wait_exit();
         prev = vec![only_new_keeper(&env, &[])];
     }
-    cleanup(&env, &[shell]);
 }
 
 #[test]
@@ -283,6 +314,5 @@ fn fresh_and_config_opt_out_and_quit_end_terminates() {
     ui.wait_exit();
     wait_for("the adopted shells to end", || !alive(s1) && !alive(s2));
     assert!(kept_names(&env).is_empty(), "`:quit --end` keeps nothing");
-    cleanup(&env, &[s1, s2]);
 }
 
