@@ -24,6 +24,8 @@ pub enum Applied {
     HostError(ErrorCode, String),
     /// Host pixel placements over the composed screen (`surfaces` capability).
     Surfaces { screen_cols: u16, screen_rows: u16, items: Vec<crate::attach::sideband::SurfaceItem> },
+    /// Host `OpenUrl`: the user clicked a URL; open it here (after [`crate::url_open::validate_open_url`]).
+    OpenUrl { url: String, browser: Option<String> },
 }
 
 #[derive(Default)]
@@ -98,6 +100,7 @@ impl Screen {
             HostMsg::Bye { reason } => Applied::Bye(reason),
             HostMsg::Error { code, message } => Applied::HostError(code, message),
             HostMsg::Surfaces { screen_cols, screen_rows, items } => Applied::Surfaces { screen_cols, screen_rows, items },
+            HostMsg::OpenUrl { url, browser } => Applied::OpenUrl { url, browser },
             _ => Applied::Nothing,
         })
     }

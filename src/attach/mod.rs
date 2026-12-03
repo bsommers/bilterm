@@ -40,6 +40,8 @@ mod compose_tests;
 #[cfg(test)]
 mod input_route_tests;
 #[cfg(test)]
+mod url_route_tests;
+#[cfg(test)]
 mod v2_golden_tests;
 #[cfg(test)]
 mod v2_conn_tests;

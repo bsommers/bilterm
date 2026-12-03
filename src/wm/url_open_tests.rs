@@ -1,0 +1,155 @@
+//! `URL-01` WM-side tests: parsing, the open decision per target, the menu, the API gate.
+
+use std::sync::{Arc, Mutex};
+
+use super::*;
+use crate::colon_command::parse_colon_command;
+
+type Log = Arc<Mutex<Vec<UrlOpenRequest>>>;
+
+fn recording_wm() -> (WindowManager, Log) {
+    let mut wm = WindowManager::new_headless(24, 80);
+    let log: Log = Arc::default();
+    let sink = log.clone();
+    wm.set_url_opener(Some(Box::new(move |r: &UrlOpenRequest| {
+        sink.lock().unwrap().push(r.clone());
+        Ok(format!("test-opened {}", r.url))
+    })));
+    (wm, log)
+}
+
+fn status(wm: &WindowManager) -> String {
+    wm.active_pane().status_message().unwrap_or("").to_string()
+}
+
+fn req(url: &str, browser: Option<&str>) -> UrlOpenRequest {
+    UrlOpenRequest { url: url.into(), browser: browser.map(str::to_string) }
+}
+
+#[test]
+fn parses_open_url_and_url_menu() {
+    let p = |s: &str| parse_colon_command(s);
+    assert_eq!(p(":open-url"), Some(Ok(Action::OpenUrl { url: None, browser: None })));
+    assert_eq!(p(":open-url https://a.b/c"), Some(Ok(Action::OpenUrl { url: Some("https://a.b/c".into()), browser: None })));
+    assert_eq!(
+        p(":open-url firefox https://a.b/c"),
+        Some(Ok(Action::OpenUrl { url: Some("https://a.b/c".into()), browser: Some("firefox".into()) }))
+    );
+    assert_eq!(p(":open-url default mailto:x@y.z"), Some(Ok(Action::OpenUrl { url: Some("mailto:x@y.z".into()), browser: None })));
+    assert!(matches!(p(":open-url /bin/sh"), Some(Err(_))));
+    assert!(matches!(p(":open-url https://a https://b"), Some(Err(_))));
+    assert!(matches!(p(":open-url https://a firefox"), Some(Err(_))), "browser goes first");
+    assert_eq!(p(":url-menu"), Some(Ok(Action::UrlMenu(UrlMenuOp::Open { url: None, at: None }))));
+    assert_eq!(p(":url-menu pick 2"), Some(Ok(Action::UrlMenu(UrlMenuOp::Pick(Some(1))))));
+    assert!(matches!(p(":url-menu pick 0"), Some(Err(_))));
+    assert!(matches!(p(":url-menu bogus"), Some(Err(_))));
+    for a in [
+        Action::OpenUrl { url: Some("https://a.b".into()), browser: Some("chrome".into()) },
+        Action::UrlMenu(UrlMenuOp::Next),
+        Action::UrlMenu(UrlMenuOp::Pick(Some(0))),
+        Action::UrlMenu(UrlMenuOp::Close),
+    ] {
+        assert_eq!(p(&a.colon_form_or_summary()), Some(Ok(a.clone())), "{a:?} round-trips");
+    }
+}
+
+#[test]
+fn local_open_uses_the_injected_opener_only_for_valid_urls() {
+    let (mut wm, log) = recording_wm();
+    wm.apply(Action::OpenUrl { url: Some("https://example.com/x".into()), browser: None }).unwrap();
+    assert_eq!(*log.lock().unwrap(), vec![req("https://example.com/x", None)]);
+    assert!(status(&wm).contains("test-opened https://example.com/x"));
+
+    for bad in ["javascript:alert(1)", "-https://x", "https://a b"] {
+        wm.apply(Action::OpenUrl { url: Some(bad.into()), browser: None }).unwrap();
+    }
+    wm.apply(Action::OpenUrl { url: Some("https://x".into()), browser: Some("Bad Id".into()) }).unwrap();
+    assert_eq!(log.lock().unwrap().len(), 1, "invalid URLs and browser ids never reach the opener");
+    assert!(status(&wm).starts_with("Open URL:"));
+}
+
+#[test]
+fn open_without_url_reports_and_headless_never_launches() {
+    let mut wm = WindowManager::new_headless(24, 80);
+    wm.apply(Action::OpenUrl { url: None, browser: None }).unwrap();
+    assert!(status(&wm).contains("no URL here"));
+    wm.apply(Action::OpenUrl { url: Some("https://example.com".into()), browser: None }).unwrap();
+    assert!(status(&wm).contains("would open https://example.com (headless)"));
+}
+
+#[test]
+fn open_url_without_argument_uses_the_url_under_the_copy_cursor() {
+    let (mut wm, log) = recording_wm();
+    wm.active_pane_mut().process_pty_output(b"see https://cursor.example/p here\r\n");
+    let copy = wm.active_pane_mut().copy_mode_mut();
+    copy.cursor_row = 0;
+    copy.cursor_col = 10;
+    wm.apply(Action::OpenUrl { url: None, browser: None }).unwrap();
+    assert_eq!(*log.lock().unwrap(), vec![req("https://cursor.example/p", None)]);
+}
+
+#[test]
+fn client_target_queues_for_the_client_and_never_opens_locally() {
+    let (mut wm, log) = recording_wm();
+    wm.set_url_open_target(UrlOpenTarget::Client { browsers: vec!["firefox".into()], can_open: true });
+    wm.apply(Action::OpenUrl { url: Some("https://a.b/1".into()), browser: Some("firefox".into()) }).unwrap();
+    wm.apply(Action::OpenUrl { url: Some("https://a.b/2".into()), browser: Some("chrome".into()) }).unwrap();
+    assert!(status(&wm).contains("not installed on the client"));
+    assert_eq!(wm.take_client_url_opens(), vec![req("https://a.b/1", Some("firefox"))]);
+    assert!(wm.take_client_url_opens().is_empty());
+    assert!(log.lock().unwrap().is_empty());
+
+    wm.set_url_open_target(UrlOpenTarget::Client { browsers: vec![], can_open: false });
+    wm.apply(Action::OpenUrl { url: Some("https://a.b/3".into()), browser: None }).unwrap();
+    assert!(status(&wm).contains("cannot open URLs"));
+    assert!(wm.take_client_url_opens().is_empty());
+}
+
+#[test]
+fn menu_lists_client_browsers_and_copy_and_picks() {
+    let (mut wm, log) = recording_wm();
+    wm.set_url_open_target(UrlOpenTarget::Client { browsers: vec!["firefox".into(), "chrome".into()], can_open: true });
+    wm.apply(Action::UrlMenu(UrlMenuOp::Open { url: Some("https://m.example".into()), at: Some((3, 4)) })).unwrap();
+    let items = wm.url_menu().unwrap().items.clone();
+    assert_eq!(items, vec![UrlMenuItem::Open(None), UrlMenuItem::Open(Some("firefox".into())), UrlMenuItem::Open(Some("chrome".into())), UrlMenuItem::Copy]);
+    assert_eq!(items[1].label(), "Open in Firefox");
+    wm.apply(Action::UrlMenu(UrlMenuOp::Prev)).unwrap();
+    assert_eq!(wm.url_menu().unwrap().selected, 3, "prev wraps");
+    wm.apply(Action::UrlMenu(UrlMenuOp::Next)).unwrap();
+    wm.apply(Action::UrlMenu(UrlMenuOp::Next)).unwrap();
+    wm.apply(Action::UrlMenu(UrlMenuOp::Pick(None))).unwrap();
+    assert!(wm.url_menu().is_none());
+    assert_eq!(wm.take_client_url_opens(), vec![req("https://m.example", Some("firefox"))]);
+
+    wm.set_url_open_target(UrlOpenTarget::Local);
+    wm.apply(Action::UrlMenu(UrlMenuOp::Open { url: Some("https://m.example".into()), at: None })).unwrap();
+    let last = wm.url_menu().unwrap().items.len() - 1;
+    wm.apply(Action::UrlMenu(UrlMenuOp::Pick(Some(last)))).unwrap();
+    assert_eq!(wm.active_pane().prompt().yank_buffer, "https://m.example");
+    assert!(log.lock().unwrap().is_empty(), "Copy URL opens nothing");
+}
+
+#[test]
+fn mailto_menu_offers_default_and_copy_only() {
+    let mut wm = WindowManager::new_headless(24, 80);
+    wm.set_url_open_target(UrlOpenTarget::Client { browsers: vec!["firefox".into()], can_open: true });
+    wm.apply(Action::UrlMenu(UrlMenuOp::Open { url: Some("mailto:a@b.c".into()), at: None })).unwrap();
+    assert_eq!(wm.url_menu().unwrap().items, vec![UrlMenuItem::Open(None), UrlMenuItem::Copy]);
+    wm.apply(Action::UrlMenu(UrlMenuOp::Close)).unwrap();
+    assert!(wm.url_menu().is_none());
+    wm.apply(Action::UrlMenu(UrlMenuOp::Open { url: Some("javascript:x".into()), at: None })).unwrap();
+    assert!(wm.url_menu().is_none(), "a non-openable URL opens no menu");
+}
+
+#[test]
+fn api_callers_need_the_write_gate_to_open_urls() {
+    let (mut wm, log) = recording_wm();
+    let dir = std::path::Path::new("/nonexistent-confine");
+    let open = Action::OpenUrl { url: Some("https://api.example".into()), browser: None };
+    assert!(wm.apply_automation(open.clone(), Some(dir)).is_err());
+    assert!(wm.apply_automation(Action::UrlMenu(UrlMenuOp::Pick(None)), Some(dir)).is_err());
+    assert!(log.lock().unwrap().is_empty());
+    wm.config_mut().api.allow_config_write = true;
+    assert!(wm.apply_automation(open, Some(dir)).is_ok());
+    assert_eq!(log.lock().unwrap().len(), 1);
+}

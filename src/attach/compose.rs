@@ -218,6 +218,10 @@ pub struct ClientInfo {
     /// Graphics protocols the client can display (`"sixel"`, `"kitty"`, `"iterm2"`).
     #[serde(default)]
     pub graphics: Vec<String>,
+    /// Browser ids installed on the client (`URL-01`), offered in the host's URL menu. Only ids
+    /// from the client's own table are ever launched there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub browsers: Vec<String>,
 }
 
 /// Largest accepted cell pixel size.
@@ -230,6 +234,9 @@ impl ClientInfo {
         }
         if self.graphics.len() > MAX_INFO_GRAPHICS || self.graphics.iter().any(|g| g.len() > MAX_INFO_STRING_BYTES) {
             return Err(MsgError::Invalid("graphics"));
+        }
+        if self.browsers.len() > crate::url_open::MAX_BROWSERS || !self.browsers.iter().all(|b| crate::url_open::is_valid_browser_id(b)) {
+            return Err(MsgError::Invalid("browsers"));
         }
         Ok(())
     }

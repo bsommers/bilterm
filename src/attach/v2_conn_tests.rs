@@ -286,7 +286,7 @@ async fn event_before_attach_is_refused_but_info_and_env_are_accepted() {
     p.expect_error(ErrorCode::BadRequest).await;
     let info = ClientInfo {
         os: InfoOs::Linux, surface: InfoSurface::Tui, kitty_kb: false, inside_tmux: false, cell_px_w: 8, cell_px_h: 16,
-        color_depth: ColorDepth::Truecolor, graphics: vec![],
+        color_depth: ColorDepth::Truecolor, graphics: vec![], browsers: vec![],
     };
     p.send(&ClientMsg::ClientInfo { info: info.clone() }).await;
     p.send(&ClientMsg::Env { vars: vec![("DISPLAY".into(), ":1".into())] }).await;

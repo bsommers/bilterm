@@ -41,6 +41,7 @@ pub mod mouse;
 pub mod mouse_media;
 mod mouse_focus;
 pub mod mouse_select;
+mod url_mouse;
 mod mouse_wm;
 pub mod script_studio;
 pub mod script_studio_keys;

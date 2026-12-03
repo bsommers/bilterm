@@ -34,7 +34,7 @@ fn client_cases() -> Vec<(&'static str, ClientMsg)> {
             ClientMsg::ClientInfo {
                 info: ClientInfo {
                     os: InfoOs::Linux, surface: InfoSurface::Tui, kitty_kb: true, inside_tmux: false, cell_px_w: 8,
-                    cell_px_h: 16, color_depth: ColorDepth::Truecolor, graphics: vec!["kitty".into()],
+                    cell_px_h: 16, color_depth: ColorDepth::Truecolor, graphics: vec!["kitty".into()], browsers: vec![],
                 },
             },
         ),
@@ -75,7 +75,7 @@ fn only_new_message_types_use_header_version_2() {
     }
     assert_eq!(unhex(HELLO_OK_V2)[5], 1);
     for t in MsgType::ALL {
-        let want = if matches!(t, MsgType::Event | MsgType::ClientInfo | MsgType::Env | MsgType::ImageChunk | MsgType::Surfaces) { 2 } else { 1 };
+        let want = if matches!(t, MsgType::Event | MsgType::ClientInfo | MsgType::Env | MsgType::ImageChunk | MsgType::Surfaces | MsgType::OpenUrl) { 2 } else { 1 };
         assert_eq!(t.min_proto(), want, "{t:?}");
     }
 }
@@ -84,6 +84,7 @@ fn only_new_message_types_use_header_version_2() {
 fn msg_type_codes_v2_are_pinned() {
     assert_eq!((MsgType::Event as u8, MsgType::ClientInfo as u8, MsgType::Env as u8), (0x0a, 0x0b, 0x0c));
     assert_eq!((MsgType::ImageChunk as u8, MsgType::Surfaces as u8), (0x0d, 0x8f), "PR 9 sideband codes");
+    assert_eq!(MsgType::OpenUrl as u8, 0x90, "URL-01 open_url");
 }
 
 #[test]

@@ -50,6 +50,7 @@ pub fn client_info() -> ClientInfo {
         cell_px_h: ch,
         color_depth: color_depth_from(std::env::var("COLORTERM").ok().as_deref(), std::env::var("TERM").ok().as_deref()),
         graphics: if pixel_surfaces_enabled() { vec!["kitty".to_string()] } else { Vec::new() },
+        browsers: crate::url_open::installed_browser_ids(),
     }
 }
 
@@ -60,11 +61,11 @@ pub fn pixel_surfaces_enabled() -> bool {
     matches!(crate::ui::tui_media_gfx::TuiPixelProto::detect(), crate::ui::tui_media_gfx::TuiPixelProto::Kitty)
 }
 
-/// Capabilities offered beside `compose`: client-side image paste always, pixel `surfaces` when
+/// Capabilities offered beside `compose`: client-side image paste and URL opening always, pixel `surfaces` when
 /// the terminal paints kitty graphics.
 pub fn sideband_caps() -> Vec<String> {
-    use crate::attach::sideband::{CAP_IMAGE_UPLOAD, CAP_SURFACES};
-    let mut caps = vec![CAP_IMAGE_UPLOAD.to_string()];
+    use crate::attach::sideband::{CAP_IMAGE_UPLOAD, CAP_OPEN_URL, CAP_SURFACES};
+    let mut caps = vec![CAP_IMAGE_UPLOAD.to_string(), CAP_OPEN_URL.to_string()];
     if pixel_surfaces_enabled() {
         caps.push(CAP_SURFACES.to_string());
     }
