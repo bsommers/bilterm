@@ -571,6 +571,12 @@ impl WindowManager {
 
     /// Restores a previously saved workspace session from `<session_dir>/<name>.toml` (`:session restore <name>`, `ECO-02`).
     pub fn restore_session(&mut self, name: &str) -> Result<usize> {
+        self.restore_session_impl(name, false)
+    }
+
+    /// [`Self::restore_session`]; with `keep_live`, windows still running are rebound into the
+    /// restored layout or parked instead of being replaced (#93).
+    pub(super) fn restore_session_impl(&mut self, name: &str, keep_live: bool) -> Result<usize> {
         let fallback = if self.config.history_session.trim().is_empty() {
             "default"
         } else {
@@ -606,7 +612,11 @@ impl WindowManager {
         let was_detached = saved.detached;
         self.config.history_session = file_stem.clone();
         self.config.active_layout_profile = file_stem.clone();
-        let pane_count = self.apply_saved_session_snapshot(&saved);
+        let pane_count = if keep_live {
+            self.apply_saved_session_snapshot_keeping_live(&saved)
+        } else {
+            self.apply_saved_session_snapshot(&saved)
+        };
         self.client_detached = false;
         self.layout_profiles_mem.insert(file_stem.clone(), saved.clone());
         self.daemon_state

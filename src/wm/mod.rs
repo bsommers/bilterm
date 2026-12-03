@@ -68,6 +68,7 @@ pub mod dos_jobs;
 pub mod link_cmd;
 pub mod pane_hold;
 pub mod panel_dock;
+mod pane_rebind;
 pub mod pty_drain;
 pub mod quick_terminal;
 pub mod registry;
