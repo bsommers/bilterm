@@ -90,13 +90,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
 
     /// As [`Self::connect`]; with `compose` the link speaks protocol 2 and attaches to `@screen`.
     pub async fn connect_with(stream: S, role: Role, cols: u16, rows: u16, compose: Option<&ComposeOpts>) -> Result<Self, LinkError> {
+        Self::connect_with_timeout(stream, role, cols, rows, compose, HANDSHAKE_TIMEOUT).await
+    }
+
+    /// As [`Self::connect_with`] with an explicit handshake deadline: a stream relayed over `ssh`
+    /// (thin client `--remote`) carries connection setup and authentication inside the handshake.
+    pub async fn connect_with_timeout(stream: S, role: Role, cols: u16, rows: u16, compose: Option<&ComposeOpts>, limit: Duration) -> Result<Self, LinkError> {
         let mut raw = Self {
             stream,
             reader: FrameReader::new(Direction::HostToClient),
             ready: VecDeque::new(),
             info: HostInfo { proto: 0, host_name: String::new(), host_pid: 0, host_version: String::new(), client_id: 0, caps: Vec::new() },
         };
-        match timeout(HANDSHAKE_TIMEOUT, raw.handshake(role, cols, rows, compose)).await {
+        match timeout(limit, raw.handshake(role, cols, rows, compose)).await {
             Ok(Ok(())) => Ok(raw),
             Ok(Err(e)) => Err(e),
             Err(_) => Err(LinkError::Handshake("timed out".into())),
@@ -185,10 +191,17 @@ pub async fn connect_unix_with(
     rows: u16,
     compose: Option<&ComposeOpts>,
 ) -> Result<Link<tokio::net::UnixStream>, LinkError> {
+    let stream = connect_unix_stream(path).await?;
+    Link::connect_with(stream, role, cols, rows, compose).await
+}
+
+/// Connects to a unix attach socket and checks the listener runs as this user (no handshake yet).
+#[cfg(unix)]
+pub async fn connect_unix_stream(path: &std::path::Path) -> Result<tokio::net::UnixStream, LinkError> {
     let stream = tokio::net::UnixStream::connect(path).await.map_err(LinkError::Io)?;
     let peer = stream.peer_cred().map_err(LinkError::Io)?;
     crate::secure_fs::check_peer_uid(peer.uid(), crate::secure_fs::current_euid()).map_err(LinkError::Io)?;
-    Link::connect_with(stream, role, cols, rows, compose).await
+    Ok(stream)
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {

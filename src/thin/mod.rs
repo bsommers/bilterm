@@ -13,6 +13,8 @@
 //! * [`surfaces`]  pixel sideband: host `Surfaces` painted as kitty graphics (opt-in), cells otherwise
 //! * [`imgup`]     client-side image paste: local clipboard image uploaded to the host
 //! * [`term`]      `ClientInfo`, allowlisted env, `oom_score_adj`
+//! * [`transport`] `--remote [USER@]HOST` / `--socket PATH` parsing and the remote command template
+//! * [`connect`]   opens links over the local socket, a named socket, or a spawned `ssh` relay
 //!
 //! `:quit` / Ctrl-quit detach only (the client exits, the host and every terminal keep running,
 //! nothing is signalled); `:quit --end` ends the host. The in-process UI stays the default.
@@ -24,7 +26,10 @@ pub mod skew;
 pub mod surfaces;
 pub mod term;
 pub mod translate;
+pub mod transport;
 
+#[cfg(unix)]
+pub mod connect;
 #[cfg(unix)]
 pub mod ensure;
 #[cfg(unix)]
@@ -48,9 +53,13 @@ fn config_arg(args: &[String]) -> Option<PathBuf> {
     args.get(i + 1).map(PathBuf::from)
 }
 
-/// Pure choice rule: `--in-process` wins, then `--thin`, then `ui_mode = "thin"` (which only
+/// Pure choice rule: `--remote`/`--socket` always mean the thin client (they mean nothing else),
+/// then `--in-process` wins, then `--thin`, then `ui_mode = "thin"` (which only
 /// applies to a bare launch: with session subcommands/flags the in-process UI keeps its meaning).
 pub fn choose(args: &[String], ui_mode: &str) -> UiChoice {
+    if transport::has_transport_flag(args) {
+        return UiChoice::Thin;
+    }
     if has(args, "--in-process") {
         return UiChoice::InProcess;
     }
@@ -73,6 +82,9 @@ fn load_config(args: &[String]) -> Option<crate::config::BiltermConfig> {
 
 /// Whether this launch should be the thin client.
 pub fn selected(args: &[String]) -> bool {
+    if transport::has_transport_flag(args) {
+        return true;
+    }
     if has(args, "--in-process") {
         return false;
     }
@@ -92,64 +104,53 @@ pub async fn run(_args: &[String]) -> i32 {
 pub async fn run(args: &[String]) -> i32 {
     use std::io::IsTerminal;
 
-    use crate::attach::client::link::{ComposeOpts, LinkError};
-    use crate::attach::client::{EXIT_IO, EXIT_REFUSED};
+    use crate::attach::client::link::ComposeOpts;
+    use crate::attach::client::{EXIT_IO, EXIT_USAGE};
 
+    let transport = match transport::parse(args) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("bilterm: {e}");
+            return EXIT_USAGE;
+        }
+    };
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         eprintln!("bilterm: --thin needs an interactive terminal");
         return EXIT_IO;
     }
-    let runtime_dir = match crate::daemon::supervisor::resolve_runtime_dir() {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("bilterm: runtime directory error: {e}");
-            return EXIT_IO;
-        }
-    };
-    let dir = runtime_dir.clone();
-    let mut sock = match tokio::task::spawn_blocking(move || ensure::ensure_host(&dir)).await {
-        Ok(Ok(p)) => p,
-        Ok(Err(e)) => {
-            eprintln!("bilterm: cannot start or reach the host '{}': {e}", ensure::HOST_NAME);
-            return EXIT_IO;
-        }
-        Err(e) => {
-            eprintln!("bilterm: host start task failed: {e}");
-            return EXIT_IO;
-        }
-    };
-    term::raise_oom_score_adj();
-    let kitty = load_config(args).map_or(crate::config::keys::KittyProtocol::Auto, |c| c.keys.kitty_protocol);
-    // Raw mode, alternate screen, mouse, bracketed paste (+ kitty keys); restored on drop and by the panic hook.
-    let guard = match crate::error::TerminalRestoreGuard::enter_host_tui_with(kitty) {
-        Ok(g) => g,
-        Err(e) => {
-            eprintln!("bilterm: cannot enter raw mode: {e}");
-            return EXIT_IO;
-        }
-    };
     let opts = ComposeOpts { client_name: "bilterm-thin".into(), info: term::client_info(), env: term::current_env(), extra_caps: term::sideband_caps() };
     let (cols, rows) = crossterm::terminal::size().map_or((80, 24), |(c, r)| (c.max(1), r.max(1)));
-    let mut link = connect_with_retry(&sock, cols, rows, &opts).await;
-    // The host we found can be ending at this very moment (`daemon stop main` raced our launch):
-    // when it is gone, find or start a fresh one once instead of failing.
-    if matches!(link, Err(LinkError::Io(_) | LinkError::Eof)) && !ensure::host_may_return(&runtime_dir, ensure::HOST_NAME) {
-        let dir = runtime_dir.clone();
-        if let Ok(Ok(fresh)) = tokio::task::spawn_blocking(move || ensure::ensure_host(&dir)).await {
-            sock = fresh;
-            link = connect_with_retry(&sock, cols, rows, &opts).await;
+    let kitty = load_config(args).map_or(crate::config::keys::KittyProtocol::Auto, |c| c.keys.kitty_protocol);
+    let enter_tui = || crate::error::TerminalRestoreGuard::enter_host_tui_with(kitty).map_err(|e| eprintln!("bilterm: cannot enter raw mode: {e}"));
+    // Raw mode, alternate screen, mouse, bracketed paste (+ kitty keys); restored on drop and by the panic hook.
+    let (connector, link, guard) = match connect::Connector::for_transport(&transport) {
+        // `--socket` / `--remote`: connect BEFORE raw mode, so `ssh` can ask for a passphrase or a
+        // host-key confirmation on the terminal as usual. Nothing local is started or checked.
+        Some(c) => {
+            let link = connect_other(&c, cols, rows, &opts).await;
+            term::raise_oom_score_adj();
+            // A failed connect prints its error on the normal screen: no alternate-screen flash.
+            let guard = match &link {
+                Ok(_) => match enter_tui() {
+                    Ok(g) => Some(g),
+                    Err(()) => return EXIT_IO,
+                },
+                Err(_) => None,
+            };
+            (c, link, guard)
         }
-    }
+        None => {
+            let Some((c, link, guard)) = connect_local(cols, rows, &opts, enter_tui).await else { return EXIT_IO };
+            (c, link, Some(guard))
+        }
+    };
     let outcome = match link {
         Ok(link) => {
             let image_limits = load_config(args).map_or_else(Default::default, |c| c.clipboard.images.settings().limits);
-            let target = session::Target { runtime_dir, name: ensure::HOST_NAME.to_string(), sock, opts, image_limits };
+            let target = session::Target { connector, opts, image_limits };
             session::run(&target, link).await
         }
-        Err(e @ (LinkError::HostTooOld { .. } | LinkError::Refused(_) | LinkError::Host(..) | LinkError::Handshake(_))) => {
-            session::Outcome { code: EXIT_REFUSED, message: e.to_string() }
-        }
-        Err(e) => session::Outcome { code: EXIT_IO, message: format!("cannot attach to the host: {e}") },
+        Err(e) => first_failure(&connector, e).await,
     };
     drop(guard);
     if !outcome.message.is_empty() {
@@ -158,19 +159,92 @@ pub async fn run(args: &[String]) -> i32 {
     outcome.code
 }
 
-/// The listener may not be accepting for a moment after the socket file appears.
+/// The outcome for a first connect that failed.
 #[cfg(unix)]
-async fn connect_with_retry(
-    sock: &std::path::Path,
+async fn first_failure(connector: &connect::Connector, e: crate::attach::client::link::LinkError) -> session::Outcome {
+    use crate::attach::client::link::LinkError;
+    use crate::attach::client::{EXIT_IO, EXIT_REFUSED};
+    match e {
+        e @ (LinkError::HostTooOld { .. } | LinkError::Refused(_) | LinkError::Host(..) | LinkError::Handshake(_)) => {
+            session::Outcome { code: EXIT_REFUSED, message: connector.explain(&e.to_string()).await }
+        }
+        e if connector.is_remote() => session::Outcome { code: EXIT_IO, message: format!("cannot attach to {}: {}", connector.label(), connector.explain(&e.to_string()).await) },
+        e => session::Outcome { code: EXIT_IO, message: format!("cannot attach to the host: {e}") },
+    }
+}
+
+/// Today's local path: find or start host `main`, enter raw mode, then attach (once more against a
+/// fresh host when the one we found was ending). `None` after an error was already printed.
+#[cfg(unix)]
+async fn connect_local<G>(
     cols: u16,
     rows: u16,
     opts: &crate::attach::client::link::ComposeOpts,
-) -> Result<crate::attach::client::link::Link<tokio::net::UnixStream>, crate::attach::client::link::LinkError> {
-    use crate::attach::client::link::{connect_unix_with, LinkError};
-    use crate::attach::msg::Role;
+    enter_tui: impl FnOnce() -> Result<G, ()>,
+) -> Option<(connect::Connector, Result<connect::ThinLink, crate::attach::client::link::LinkError>, G)> {
+    use crate::attach::client::link::LinkError;
+    let runtime_dir = match crate::daemon::supervisor::resolve_runtime_dir() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("bilterm: runtime directory error: {e}");
+            return None;
+        }
+    };
+    let dir = runtime_dir.clone();
+    let sock = match tokio::task::spawn_blocking(move || ensure::ensure_host(&dir)).await {
+        Ok(Ok(p)) => p,
+        Ok(Err(e)) => {
+            eprintln!("bilterm: cannot start or reach the host '{}': {e}", ensure::HOST_NAME);
+            return None;
+        }
+        Err(e) => {
+            eprintln!("bilterm: host start task failed: {e}");
+            return None;
+        }
+    };
+    term::raise_oom_score_adj();
+    let guard = enter_tui().ok()?;
+    let mut connector = connect::Connector::local(runtime_dir.clone(), ensure::HOST_NAME.to_string(), sock);
+    let mut link = connect_with_retry(&connector, cols, rows, opts).await;
+    // The host we found can be ending at this very moment (`daemon stop main` raced our launch):
+    // when it is gone, find or start a fresh one once instead of failing.
+    if matches!(link, Err(LinkError::Io(_) | LinkError::Eof)) && !ensure::host_may_return(&runtime_dir, ensure::HOST_NAME) {
+        let dir = runtime_dir.clone();
+        if let Ok(Ok(fresh)) = tokio::task::spawn_blocking(move || ensure::ensure_host(&dir)).await {
+            connector = connect::Connector::local(runtime_dir, ensure::HOST_NAME.to_string(), fresh);
+            link = connect_with_retry(&connector, cols, rows, opts).await;
+        }
+    }
+    Some((connector, link, guard))
+}
+
+/// `--socket`: retried briefly like the local socket; `--remote`: one spawn (a failing `ssh` says why).
+#[cfg(unix)]
+async fn connect_other(
+    c: &connect::Connector,
+    cols: u16,
+    rows: u16,
+    opts: &crate::attach::client::link::ComposeOpts,
+) -> Result<connect::ThinLink, crate::attach::client::link::LinkError> {
+    if c.is_remote() {
+        c.connect(cols, rows, opts, true).await
+    } else {
+        connect_with_retry(c, cols, rows, opts).await
+    }
+}
+
+/// The listener may not be accepting for a moment after the socket file appears.
+#[cfg(unix)]
+async fn connect_with_retry(
+    c: &connect::Connector,
+    cols: u16,
+    rows: u16,
+    opts: &crate::attach::client::link::ComposeOpts,
+) -> Result<connect::ThinLink, crate::attach::client::link::LinkError> {
+    use crate::attach::client::link::LinkError;
     let start = std::time::Instant::now();
     loop {
-        match connect_unix_with(sock, Role::Rw, cols, rows, Some(opts)).await {
+        match c.connect(cols, rows, opts, true).await {
             Err(LinkError::Io(_) | LinkError::Eof) if start.elapsed() < std::time::Duration::from_secs(5) => {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
@@ -206,6 +280,15 @@ mod tests {
         assert_eq!(choose(&v(&["-n"]), "thin"), UiChoice::InProcess);
         assert_eq!(choose(&v(&["--fresh"]), "thin"), UiChoice::InProcess);
         assert_eq!(choose(&v(&["--thin", "new"]), ""), UiChoice::Thin, "an explicit flag always wins");
+    }
+
+    #[test]
+    fn remote_and_socket_select_the_thin_client_without_thin() {
+        for a in [&["--remote", "h"][..], &["--socket", "/s"], &["--remote=h"], &["--in-process", "--socket", "/s"]] {
+            assert_eq!(choose(&v(a), "in-process"), UiChoice::Thin, "{a:?}");
+            assert!(selected(&v(a)), "{a:?}");
+        }
+        assert!(!selected(&v(&["--in-process"])));
     }
 
     #[test]
