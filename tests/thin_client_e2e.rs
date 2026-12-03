@@ -513,6 +513,185 @@ fn a_protocol_1_host_is_a_clear_error_and_never_an_in_process_ui() {
     drop(lock);
 }
 
+/// Screen text with whitespace collapsed, so a wrapped notice reads as one sentence.
+fn flat(t: &Thin) -> String {
+    t.screen().split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn the_host_log_is_private_receives_host_output_and_daemon_logs_reads_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::new("log");
+    let t = rig.start_thin(&[]);
+    ready(&t);
+    wait_for("the host", || rig.host_pid().is_some());
+    let log = rig.rt.join("logs/host-main.log");
+    wait_for("the host log", || std::fs::read_to_string(&log).is_ok_and(|s| s.contains("host 'main'") && s.contains("attach listening")));
+    assert_eq!(std::fs::metadata(&log).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::metadata(rig.rt.join("logs")).unwrap().permissions().mode() & 0o777, 0o700);
+    let body = std::fs::read_to_string(&log).unwrap();
+    assert!(body.contains("supervisor: host started"), "supervisor notes are in the same file: {body}");
+    let o = rig.cmd(&["daemon", "logs", "-n", "50"]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("attach listening"), "daemon logs defaults to main");
+    let none = rig.cmd(&["daemon", "logs", "nosuchhost"]).output().unwrap();
+    assert_eq!(none.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&none.stderr).contains("no log for host 'nosuchhost'"));
+}
+
+#[test]
+fn daemon_stop_main_ends_the_host_its_shells_and_the_client_like_quit_end() {
+    let rig = Rig::new("stop");
+    let (mut t, host, shell) = first_run(&rig, 88888);
+    let o = rig.cmd(&["daemon", "stop", "main"]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    wait_for("the host to end", || !alive(host));
+    wait_for("the shell to end", || !alive(shell));
+    assert_eq!(t.wait_exit(), 0, "the attached client sees the host end and exits cleanly");
+    assert!(t.raw_text().contains("host ended"), "{}", t.raw_text());
+    // The supervisor honours the deliberate stop: no respawn.
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(rig.host_pid().is_none(), "stopped hosts stay stopped");
+    wait_for("no bilterm process left for this runtime dir", || rig.tagged_pids().is_empty());
+}
+
+#[test]
+fn ctl_without_a_target_prefers_the_running_main_host() {
+    let rig = Rig::new("ctlmain");
+    let t = rig.start_thin(&[]);
+    ready(&t);
+    wait_for("the host's shell", || !rig.shells().is_empty());
+    // No --daemon-name and no BILTERM_SOCKET: the default target is `main`, not a model-only `default` daemon.
+    let o = rig.cmd(&["ctl", "daemon.host_state", "{\"name\":\"main\"}"]).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(out.contains("child_pid"), "reached the host's panes: {out} / {}", String::from_utf8_lossy(&o.stderr));
+    let list = rig.cmd(&["daemon", "list", "--json"]).output().unwrap();
+    assert!(!String::from_utf8_lossy(&list.stdout).contains("\"default\""), "no `default` daemon was auto-started");
+}
+
+#[test]
+fn many_simultaneous_launches_start_exactly_one_host() {
+    let rig = Rig::new("race6");
+    let barrier = Arc::new(std::sync::Barrier::new(6));
+    let rig_ref = &rig;
+    let clients: Vec<Thin> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..6)
+            .map(|_| {
+                let b = barrier.clone();
+                sc.spawn(move || {
+                    b.wait();
+                    rig_ref.start_thin(&[])
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for c in &clients {
+        ready(c);
+    }
+    wait_for("the shell", || !rig.shells().is_empty());
+    let supervisors = rig
+        .tagged_pids()
+        .into_iter()
+        .filter(|p| std::fs::read(format!("/proc/{p}/cmdline")).is_ok_and(|c| c.split(|b| *b == 0).any(|a| a == b"supervisor")))
+        .count();
+    assert_eq!(supervisors, 1, "exactly one supervisor");
+    assert_eq!(rig.shells().len(), 1, "exactly one shell");
+    let starts = std::fs::read_to_string(rig.rt.join("logs/host-main.log")).unwrap_or_default().matches("supervisor: host started").count();
+    assert_eq!(starts, 1, "the log records a single host start");
+}
+
+#[test]
+fn a_host_crash_restart_shows_a_loud_notice_in_the_reattached_client() {
+    let rig = Rig::new("crashnote");
+    let (t, host, _shell) = first_run(&rig, 99991);
+    unsafe { libc::kill(host as i32, libc::SIGKILL) };
+    wait_for("the supervisor to bring up a new host", || rig.host_pid().is_some_and(|p| p != host));
+    let end = Instant::now() + Duration::from_secs(60);
+    while !flat(&t).contains("host restarted - shells are fresh") {
+        assert!(Instant::now() < end, "no restart notice; screen:\n{}", t.screen());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let log = std::fs::read_to_string(rig.rt.join("logs/host-main.log")).unwrap();
+    assert_eq!(log.matches("supervisor: host started").count(), 2, "both host generations are in the log: {log}");
+    assert!(log.contains("supervisor: host exited"), "{log}");
+}
+
+/// A fake compose-capable host of version `version` on the real socket paths: completes the
+/// handshake and then just holds connections open. Returns the lock a live host would hold.
+fn fake_compose_host(rig: &Rig, version: &'static str) -> bilterm::daemon::supervisor::DaemonLock {
+    use bilterm::attach::frame::{Direction, FrameReader};
+    use bilterm::attach::msg::{ClientMsg, HostMsg};
+    use std::os::unix::net::UnixListener;
+    let rpc = bilterm::daemon::process::session_daemon_socket_path_in(&rig.rt, "main").unwrap();
+    let attach = bilterm::attach::listener::attach_socket_path_in(&rig.rt, "main").unwrap();
+    let lock = match bilterm::daemon::supervisor::acquire_lock(&rig.rt, "main", rpc.clone()).unwrap() {
+        bilterm::daemon::supervisor::DaemonLockResult::Acquired(l) => l,
+        other => panic!("{other:?}"),
+    };
+    let rpc_l = UnixListener::bind(&rpc).unwrap();
+    let attach_l = UnixListener::bind(&attach).unwrap();
+    for p in [&rpc, &attach] {
+        std::fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    }
+    std::thread::spawn(move || for _ in rpc_l.incoming() {});
+    std::thread::spawn(move || {
+        for s in attach_l.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut s = s;
+                let mut r = FrameReader::new(Direction::ClientToHost);
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    for f in r.push_all(&buf[..n]).unwrap_or_default() {
+                        if matches!(ClientMsg::decode(&f), Ok(ClientMsg::Hello { .. })) {
+                            let ok = HostMsg::HelloOk { proto: 2, host_version: version.into(), host_name: "main".into(), host_pid: std::process::id(), caps: vec!["compose".into()], sessions: vec![], client_id: 1 };
+                            let _ = s.write_all(&ok.encode().unwrap());
+                        }
+                    }
+                }
+            });
+        }
+    });
+    lock
+}
+
+/// The skew matrix: a host older than, newer than and equal to this client. The client attaches
+/// to all of them, explains the difference with the options, and never touches the host.
+#[test]
+fn version_skew_matrix_notices_name_the_options_and_never_touch_the_host() {
+    let this: &'static str = bilterm::version_info::VERSION;
+    let cases: [(&str, &str, &[&str]); 3] = [
+        ("0.0.1", "skewold", &["host is older", "host v0.0.1", "daemon restart --live", "daemon stop main", "left running"]),
+        ("999.0.0", "skewnew", &["host is newer", "Update this client", "daemon stop main", "left running"]),
+        (this, "skewsame", &[]),
+    ];
+    for (host_version, tag, needles) in cases {
+        let rig = Rig::new(tag);
+        let lock = fake_compose_host(&rig, host_version);
+        let mut t = rig.start_thin(&[]);
+        if needles.is_empty() {
+            std::thread::sleep(Duration::from_secs(3));
+            assert!(t.exit_code().is_none(), "an equal build attaches quietly");
+            assert!(!flat(&t).contains("host is "), "no skew notice for a matching host: {}", t.screen());
+        } else {
+            let end = Instant::now() + Duration::from_secs(30);
+            while !needles.iter().all(|n| flat(&t).contains(n)) {
+                assert!(Instant::now() < end, "{host_version}: missing notice parts {needles:?}; screen:\n{}", t.screen());
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            assert!(t.exit_code().is_none(), "a skewed host is not an error: the client keeps running");
+        }
+        assert!(rig.lock_pid().is_some_and(alive), "nothing signalled or ended the host");
+        unsafe { libc::kill(t.pid() as i32, libc::SIGHUP) };
+        t.wait_exit();
+        drop(lock);
+    }
+}
+
 #[test]
 fn in_process_ui_stays_the_default_without_thin() {
     // `--in-process` wins over a config that asks for thin: no host is started.

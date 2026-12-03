@@ -302,6 +302,18 @@ pub fn resolve_endpoint(env: &CliEnv, runtime: Option<&Path>) -> Option<String> 
     crate::api::instance_registry::resolve_client_socket(rt, None).map(|p| format!("unix:{}", p.display()))
 }
 
+/// [`resolve_endpoint`] that, with no explicit `BILTERM_SOCKET`, prefers a running per-user session
+/// host `main` (the thin-client host, found in `daemon_runtime`, the directory `bilterm daemon`
+/// uses) over any other instance and over the model-only `default` daemon.
+pub fn resolve_endpoint_prefer_main(env: &CliEnv, runtime: Option<&Path>, daemon_runtime: Option<&Path>) -> Option<String> {
+    if env.socket.is_none()
+        && let Some(p) = daemon_runtime.and_then(|d| crate::daemon::process::running_daemon_socket_in(d, "main"))
+    {
+        return Some(format!("unix:{}", p.display()));
+    }
+    resolve_endpoint(env, runtime)
+}
+
 /// Sends `call` and returns the final response line. Polls while `poll` is set and the result
 /// status is `pending`, up to the deadline (then returns the last response with status `timeout`).
 pub async fn run_call(
@@ -324,5 +336,29 @@ pub async fn run_call(
             return Ok(resp.replacen("\"pending\"", "\"timeout\"", 1));
         }
         tokio::time::sleep(std::time::Duration::from_millis(poll.interval_ms)).await;
+    }
+}
+
+#[cfg(test)]
+mod prefer_main_tests {
+    use super::*;
+
+    #[test]
+    fn a_running_main_host_beats_the_registry_but_never_an_explicit_socket() {
+        let t = crate::secure_fs::short_tempdir();
+        let rt = t.path();
+        let none = CliEnv::default();
+        assert_eq!(resolve_endpoint_prefer_main(&none, Some(rt), Some(rt)), None, "no main, no instances: nothing");
+        let sock = crate::daemon::process::session_daemon_socket_path_in(rt, "main").unwrap();
+        // This process stands in for a live host: it holds the lock record `main` would.
+        let lock = match crate::daemon::supervisor::acquire_lock(rt, "main", sock.clone()).unwrap() {
+            crate::daemon::supervisor::DaemonLockResult::Acquired(l) => l,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(resolve_endpoint_prefer_main(&none, Some(rt), Some(rt)), Some(format!("unix:{}", sock.display())));
+        assert_eq!(resolve_endpoint_prefer_main(&none, None, None), None, "no daemon runtime dir: falls through");
+        let env = CliEnv { socket: Some("/run/x/explicit.sock".into()), ..CliEnv::default() };
+        assert_eq!(resolve_endpoint_prefer_main(&env, Some(rt), Some(rt)).as_deref(), Some("unix:/run/x/explicit.sock"), "BILTERM_SOCKET always wins");
+        drop(lock);
     }
 }

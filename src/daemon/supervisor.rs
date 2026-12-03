@@ -402,6 +402,13 @@ pub fn spawn_daemon_opts(exe: &Path, runtime_dir: &Path, name: &str, mode: Resta
 
 /// [`spawn_daemon_opts`] plus `attach`: the host also serves the attach protocol (`--host-ptys --attach`).
 pub fn spawn_daemon_full(exe: &Path, runtime_dir: &Path, name: &str, mode: RestartMode, mem: MemoryLimits, host_ptys: bool, attach: bool) -> io::Result<(u32, PathBuf)> {
+    spawn_daemon_soft(exe, runtime_dir, name, mode, mem, host_ptys, attach, None)
+}
+
+/// [`spawn_daemon_full`] plus a `soft` memory limit in bytes (host-ptys hosts only; throttles or
+/// warns, never kills).
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_daemon_soft(exe: &Path, runtime_dir: &Path, name: &str, mode: RestartMode, mem: MemoryLimits, host_ptys: bool, attach: bool, soft: Option<u64>) -> io::Result<(u32, PathBuf)> {
     let mem = mem.validate().map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
     validate_safe_name(name)
         .map_err(|e| io::Error::new(ErrorKind::InvalidInput, format!("invalid daemon name: {e}")))?;
@@ -423,6 +430,9 @@ pub fn spawn_daemon_full(exe: &Path, runtime_dir: &Path, name: &str, mode: Resta
         cmd.arg("--host-ptys");
         if attach {
             cmd.arg("--attach");
+        }
+        if let Some(soft) = soft {
+            cmd.args(["--memory-soft", &soft.to_string()]);
         }
     }
     cmd.arg("--runtime-dir")
@@ -493,6 +503,12 @@ pub fn ensure_started_exe_opts(exe: &Path, runtime_dir: &Path, name: &str, mode:
 
 /// [`ensure_started_exe_opts`] plus `attach` (a new spawn serves the attach protocol).
 pub fn ensure_started_exe_full(exe: &Path, runtime_dir: &Path, name: &str, mode: RestartMode, mem: MemoryLimits, host_ptys: bool, attach: bool) -> io::Result<DaemonStartResult> {
+    ensure_started_exe_soft(exe, runtime_dir, name, mode, mem, host_ptys, attach, None)
+}
+
+/// [`ensure_started_exe_full`] plus a soft memory limit (bytes) for a newly spawned host.
+#[allow(clippy::too_many_arguments)]
+pub fn ensure_started_exe_soft(exe: &Path, runtime_dir: &Path, name: &str, mode: RestartMode, mem: MemoryLimits, host_ptys: bool, attach: bool, soft: Option<u64>) -> io::Result<DaemonStartResult> {
     mem.validate().map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
     validate_safe_name(name)
         .map_err(|e| io::Error::new(ErrorKind::InvalidInput, format!("invalid daemon name: {e}")))?;
@@ -531,7 +547,7 @@ pub fn ensure_started_exe_full(exe: &Path, runtime_dir: &Path, name: &str, mode:
             format!("daemon '{name}' is restarting after a crash (supervisor PID {}); `daemon stop {name}` cancels it", rec.supervisor_pid),
         ));
     }
-    spawn_daemon_full(exe, runtime_dir, name, mode, mem, host_ptys, attach)?;
+    spawn_daemon_soft(exe, runtime_dir, name, mode, mem, host_ptys, attach, soft)?;
     let start = Instant::now();
     while start.elapsed() < Duration::from_millis(3000) {
         std::thread::sleep(Duration::from_millis(25));

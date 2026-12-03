@@ -25,8 +25,8 @@ use crate::attach::msg::{ByeReason, ClientMsg, ErrorCode, Role};
 const TICK: Duration = Duration::from_millis(25);
 const PING_EVERY: Duration = Duration::from_secs(10);
 const NOTICE_TTL: Duration = Duration::from_secs(4);
-/// The "host restarted" notice is important: it stays up longer.
-const RESTART_NOTICE_TTL: Duration = Duration::from_secs(20);
+/// Skew and host-restart notices carry options the user must be able to read.
+const LONG_NOTICE_TTL: Duration = Duration::from_secs(25);
 /// Shown after the host came back as a different process following a crash.
 pub const HOST_RESTARTED_NOTICE: &str = "host restarted - shells are fresh, scrollback restored";
 /// How long to keep looking for a host that went away on its own (crash, supervisor restart).
@@ -104,7 +104,7 @@ pub async fn run(target: &Target, link: Link<UnixStream>) -> Outcome {
     let mut events = EventStream::new();
     let mut screen = Screen::default();
     let mut link = link;
-    let mut pending: Option<String> = None;
+    let mut pending: Option<String> = skew_notice(&link.info.host_version);
     loop {
         match drive(&mut term, &mut events, &mut signals, &mut screen, &mut link, pending.take()).await {
             Drive::Exit(o) => return o,
@@ -112,7 +112,14 @@ pub async fn run(target: &Target, link: Link<UnixStream>) -> Outcome {
                 let old_pid = link.info.host_pid;
                 match reconnect(&mut term, &mut events, &mut signals, &mut screen, target, &why, deliberate).await {
                     Ok(l) => {
-                        pending = restart_notice(deliberate, old_pid, l.info.host_pid);
+                        let restarted = restart_notice(deliberate, old_pid, l.info.host_pid);
+                        if restarted.is_some() {
+                            write_terminal(b"\x07"); // a crashed host that came back is worth a bell
+                        }
+                        pending = match (restarted, skew_notice(&l.info.host_version)) {
+                            (Some(r), Some(k)) => Some(format!("{r} | {k}")),
+                            (r, k) => r.or(k),
+                        };
                         link = l;
                     }
                     Err(o) => return o,
@@ -120,6 +127,11 @@ pub async fn run(target: &Target, link: Link<UnixStream>) -> Outcome {
             }
         }
     }
+}
+
+/// The skew notice for a host of version `host_version`, relative to this build.
+fn skew_notice(host_version: &str) -> Option<String> {
+    super::skew::skew_notice(crate::version_info::VERSION, host_version)
 }
 
 /// The notice to show on reconnect: a different host process after the link broke without a
@@ -145,18 +157,18 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
     let mut queue = EventQueue::new();
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut notice: Option<(String, Instant)> = first_notice.map(|m| (m, Instant::now() + RESTART_NOTICE_TTL - NOTICE_TTL));
+    let mut notice: Option<(String, Instant, Duration)> = first_notice.map(|m| (m, Instant::now(), LONG_NOTICE_TTL));
     let mut last_ping = Instant::now();
     let mut ping_n = 0u64;
     let mut dirty = true;
     // A reconnect starts from a fresh keyboard: nothing typed during the outage is replayed.
     macro_rules! say {
-        ($($a:tt)*) => {{ notice = Some((format!($($a)*), Instant::now())); dirty = true; }};
+        ($($a:tt)*) => {{ notice = Some((format!($($a)*), Instant::now(), NOTICE_TTL)); dirty = true; }};
     }
     loop {
         if dirty {
             dirty = false;
-            let text = notice.as_ref().map(|(m, _)| m.as_str());
+            let text = notice.as_ref().map(|(m, _, _)| m.as_str());
             if let Err(e) = term.draw(|f| blit(f, screen, text)) {
                 return Drive::Exit(out(EXIT_IO, format!("terminal error: {e}")));
             }
@@ -219,7 +231,7 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
             },
             _ = tick.tick() => {
                 let now = Instant::now();
-                if notice.as_ref().is_some_and(|(_, t)| now.duration_since(*t) > NOTICE_TTL) {
+                if notice.as_ref().is_some_and(|(_, t, ttl)| now.duration_since(*t) > *ttl) {
                     notice = None;
                     dirty = true;
                 }

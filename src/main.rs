@@ -232,6 +232,8 @@ async fn real_main() -> color_eyre::Result<()> {
             }
         }
     };
+    // Where `bilterm daemon` keeps hosts (honors BILTERM_RUNTIME_DIR): `ctl`/agent/pane/... prefer a running `main` there.
+    let daemon_runtime = || bilterm::daemon::supervisor::resolve_runtime_dir().ok();
     if args.first().map(String::as_str) == Some("daemon") {
         let cmd = match bilterm::cli::daemon_cmd::parse_daemon_args(&args[1..], daemon_target.as_deref()) {
             Ok(c) => c,
@@ -266,7 +268,7 @@ async fn real_main() -> color_eyre::Result<()> {
             std::process::exit(1);
         }
         let endpoint = target_endpoint()
-            .or_else(|| bilterm::cli::resolve_endpoint(&cli_env, runtime.as_deref()))
+            .or_else(|| bilterm::cli::resolve_endpoint_prefer_main(&cli_env, runtime.as_deref(), daemon_runtime().as_deref()))
             .or_else(|| default_socket_path().ok().map(|p| format!("unix:{}", p.display())))
             .unwrap_or_else(|| DEFAULT_TCP_LISTEN.to_string());
         match bilterm::cli::run_call(&call, &endpoint, token.as_deref()).await {
@@ -311,7 +313,7 @@ async fn real_main() -> color_eyre::Result<()> {
             std::process::exit(1);
         }
         let default_ep = target_endpoint()
-            .or_else(|| bilterm::cli::resolve_endpoint(&ctl_env, ctl_runtime.as_deref()))
+            .or_else(|| bilterm::cli::resolve_endpoint_prefer_main(&ctl_env, ctl_runtime.as_deref(), daemon_runtime().as_deref()))
             .or_else(|| default_socket_path().ok().map(|p| format!("unix:{}", p.display())))
             .unwrap_or_else(|| DEFAULT_TCP_LISTEN.to_string());
 
@@ -430,6 +432,13 @@ async fn real_main() -> color_eyre::Result<()> {
         bilterm::secure_fs::validate_safe_name(daemon_name)
             .map_err(|e| bilterm::error::BiltermError::Config(format!("invalid daemon name '{daemon_name}': {e}")))?;
         let runtime_dir = bilterm::daemon::supervisor::resolve_runtime_dir()?;
+        if has_switch(&args, &["--host-ptys"]) {
+            // A session host's stderr is its log file (`<runtime>/logs/host-<name>.log`, owned by the
+            // supervisor); `RUST_LOG` picks the verbosity.
+            let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("bilterm=info"));
+            let _ = tracing_subscriber::fmt().with_writer(std::io::stderr).with_ansi(false).with_env_filter(filter).try_init();
+            eprintln!("bilterm: host '{daemon_name}' v{} starting (pid {})", env!("BILTERM_VERSION"), std::process::id());
+        }
         // Without `-l`, `default` keeps the legacy socket and every other name gets its own.
         let default_unix =
             bilterm::daemon::process::default_listen_socket_in(&runtime_dir, daemon_name, default_socket_path().ok());

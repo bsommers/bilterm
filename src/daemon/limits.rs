@@ -258,6 +258,16 @@ pub fn scope_command(unit: &str, limits: &MemoryLimits, exe: &str, args: &[Strin
     v
 }
 
+/// `systemd-run` argv for a SOFT-only limit: `MemoryHigh` throttles reclaim above `high`, with no
+/// `MemoryMax` and no OOM policy, so nothing is ever killed by it.
+pub fn soft_scope_command(unit: &str, high: u64, exe: &str, args: &[String]) -> Vec<String> {
+    let mut v: Vec<String> = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--unit"].iter().map(|s| s.to_string()).collect();
+    v.push(unit.to_string());
+    v.extend(["-p".to_string(), format!("MemoryHigh={high}"), "--".to_string(), exe.to_string()]);
+    v.extend(args.iter().cloned());
+    v
+}
+
 /// What the watchdog wants done now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WdAction {
