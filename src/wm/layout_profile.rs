@@ -765,6 +765,18 @@ impl WindowManager {
     pub fn switch_layout_profile(&mut self, name: &str) -> Result<usize> {
         let target = sanitize_profile_name(name);
         let outgoing = sanitize_profile_name(&self.config.active_layout_profile);
+        // A saved target replaces `self.panes`, and dropping a pane kills its program (#93): the
+        // outgoing session is parked live first. Parking leaves the panes empty, so the call it
+        // makes back into this function skips this branch.
+        if outgoing != target
+            && !self.panes.is_empty()
+            && sanitize_profile_name(&self.config.history_session) != target
+            && (self.layout_profiles_mem.contains_key(&target) || self.session_file_exists(&target))
+        {
+            return self
+                .switch_to_session_preserving_panes(&target)
+                .map_err(crate::error::BiltermError::Config);
+        }
         if self.config.layout_autosave && outgoing != target {
             let snap = self.snapshot_session(&outgoing);
             self.layout_profiles_mem.insert(outgoing.clone(), snap);
