@@ -498,6 +498,31 @@ impl WindowManager {
         }
     }
 
+    /// Whether `<session_dir>/<name>.toml` exists.
+    pub(crate) fn session_file_exists(&self, name: &str) -> bool {
+        self.resolve_session_dir()
+            .map(|d| d.join(format!("{name}.toml")).is_file())
+            .unwrap_or(false)
+    }
+
+    /// `:session restore <name>` / `session.restore`: restoring the active session reloads it in
+    /// place; any other saved session is switched to like `:session switch`, so the outgoing
+    /// session's programs keep running in the background instead of being dropped (#93).
+    pub fn restore_session_keeping_programs(&mut self, name: &str) -> crate::error::Result<usize> {
+        let target = crate::wm::layout_profile::sanitize_profile_name(name);
+        let live = !self.panes.is_empty()
+            && !target.is_empty()
+            && target != crate::wm::layout_profile::sanitize_profile_name(&self.config.history_session)
+            && (self.window_manage.background_sessions.contains_key(&target)
+                || self.session_file_exists(&target));
+        if live {
+            return self
+                .switch_to_session_preserving_panes(&target)
+                .map_err(crate::error::BiltermError::Config);
+        }
+        self.restore_session(name)
+    }
+
     /// Switches to session `target`, keeping the outgoing session's panes alive in
     /// [`BackgroundSessionState`] (`SES-01`). A target that is not live is restored from its saved
     /// layout, or created; if that fails the outgoing session becomes active again.

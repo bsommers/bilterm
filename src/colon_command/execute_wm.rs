@@ -344,7 +344,7 @@ pub fn execute_wm_colon_command(wm: &mut WindowManager, cmd: ColonCommand) -> bo
             } else {
                 name
             };
-            match wm.restore_session(&target) {
+            match wm.restore_session_keeping_programs(&target) {
                 Ok(count) => {
                     let note = wm.take_restore_note().map(|n| format!(" — {n}")).unwrap_or_default();
                     wm.active_pane_mut().set_status_message(
