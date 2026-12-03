@@ -314,3 +314,33 @@ pub fn short_root() -> PathBuf {
 pub fn short_tempdir() -> tempfile::TempDir {
     tempfile::Builder::new().prefix("bt").tempdir_in(short_root()).expect("short tempdir")
 }
+
+/// Points every per-user config/state/data location (`XDG_*`, `HOME`, `APPDATA`, `LOCALAPPDATA`,
+/// `USERPROFILE`) at a fresh private temp dir for an in-process test, so `:theme`, `:font` and
+/// friends never write the developer's real `~/.config/bilterm` under a bare `cargo test`.
+///
+/// Call first in EVERY test of the binary: the returned guard serializes them, because the
+/// environment is process-wide (`set_var` must not race another thread's `getenv`). Keep both
+/// values alive for the whole test.
+pub fn sandbox_user_dirs() -> (std::sync::MutexGuard<'static, ()>, tempfile::TempDir) {
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().expect("sandbox home");
+    let home = dir.path();
+    // SAFETY: serialized by ENV_LOCK, and every test of the binary takes it before touching anything.
+    unsafe {
+        for (k, sub) in [
+            ("XDG_CONFIG_HOME", "config"),
+            ("XDG_STATE_HOME", "state"),
+            ("XDG_DATA_HOME", "data"),
+            ("XDG_CACHE_HOME", "cache"),
+            ("APPDATA", "appdata"),
+            ("LOCALAPPDATA", "localappdata"),
+        ] {
+            std::env::set_var(k, home.join(sub));
+        }
+        std::env::set_var("HOME", home);
+        std::env::set_var("USERPROFILE", home);
+    }
+    (guard, dir)
+}

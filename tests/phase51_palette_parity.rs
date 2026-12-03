@@ -3,6 +3,8 @@
 //! checks of the entries it forced (spot execution, key and mouse paths, filtering, help rows)
 //! and the automation view of the exclusions.
 
+mod common;
+
 use bilterm::api::{AutomationControlPlane, JsonValue};
 use bilterm::colon_command::{execute_wm_colon_command, parse_colon_command};
 use bilterm::input::handle_wm_key_event;
@@ -39,6 +41,7 @@ fn commands_resource() -> JsonValue {
 
 #[test]
 fn commands_resource_carries_exclusions() {
+    let _home = common::sandbox_user_dirs();
     let body = commands_resource();
     let cmds = body.get("commands").and_then(JsonValue::as_array).expect("commands array");
     for c in cmds {
@@ -76,6 +79,7 @@ fn new_entries() -> &'static [(&'static str, &'static str, &'static str)] {
 
 #[test]
 fn new_palette_entries_execute() {
+    let _home = common::sandbox_user_dirs();
     // host side effects (files, clipboard, recording) are covered by the parse sweep only
     let skip = [":history save", ":record pane", ":yank", ":copy yank", ":rect yank"];
     let entries = new_entries();
@@ -122,6 +126,7 @@ fn open_palette_by_key(wm: &mut WindowManager) {
 
 #[test]
 fn palette_entry_by_key_and_mouse() {
+    let _home = common::sandbox_user_dirs();
     // key path: Ctrl+P, type, Enter
     let mut by_key = WindowManager::new_headless(40, 120);
     by_key.config_mut().drawer.style = DrawerStyle::Classic;
@@ -160,6 +165,7 @@ fn palette_entry_by_key_and_mouse() {
 
 #[test]
 fn palette_filter_finds_new_entries_by_plain_words() {
+    let _home = common::sandbox_user_dirs();
     for (query, want) in [
         ("navigator style", ":drawer style navigator"),
         ("stop demo", ":agents demo stop"),
@@ -175,6 +181,7 @@ fn palette_filter_finds_new_entries_by_plain_words() {
 
 #[test]
 fn palette_enter_fill_in_entries_unchanged() {
+    let _home = common::sandbox_user_dirs();
     // 51-FOLLOWUPS item 4: pressing Enter on a trailing-space fill-in entry (like `:ssh ` or
     // `:rename `) closes the palette and prefills the active pane's command prompt.
     for text in [":ssh ", ":rename "] {
@@ -201,6 +208,7 @@ fn palette_enter_fill_in_entries_unchanged() {
 
 #[test]
 fn help_has_rows_for_new_verbs() {
+    let _home = common::sandbox_user_dirs();
     let all: String = HELP_LINES.iter().map(|(l, r)| format!("{l} {r}\n")).collect();
     for needle in [
         ":agents demo stop",
@@ -231,6 +239,7 @@ fn help_has_rows_for_new_verbs() {
 
 #[test]
 fn palette_ranks_command_name_matches_above_longer_commands() {
+    let _home = common::sandbox_user_dirs();
     for q in ["broadcast", "bcast"] {
         let mut wm = WindowManager::new_headless(40, 120);
         open_palette_by_key(&mut wm);

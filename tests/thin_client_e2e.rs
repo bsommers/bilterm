@@ -27,6 +27,8 @@ const COLS: u16 = 100;
 struct Rig {
     rt: PathBuf,
     home: PathBuf,
+    /// `SHELL` for the host's panes.
+    shell: PathBuf,
 }
 
 impl Rig {
@@ -36,7 +38,19 @@ impl Rig {
         let (rt, home) = (root.join("rt"), root.join("home"));
         bilterm::secure_fs::create_private_dir_all(&rt).unwrap();
         bilterm::secure_fs::create_private_dir_all(&home).unwrap();
-        Self { rt, home }
+        Self { rt, home, shell: PathBuf::from("/bin/sh") }
+    }
+
+    /// A rig whose shell is Bash invoked as `sh` (what `/bin/sh` is on Arch and Fedora): Readline,
+    /// POSIX mode, no `OSC 133` integration. `None` when the box has no Bash.
+    fn with_bash_as_sh(tag: &str) -> Option<Self> {
+        let bash = ["/bin/bash", "/usr/bin/bash"].into_iter().map(PathBuf::from).find(|p| p.exists())?;
+        let mut rig = Self::new(tag);
+        let bin = rig.home.join("bin");
+        bilterm::secure_fs::create_private_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink(bash, bin.join("sh")).unwrap();
+        rig.shell = bin.join("sh");
+        Some(rig)
     }
 
     fn cmd(&self, args: &[&str]) -> Command {
@@ -143,7 +157,7 @@ impl Thin {
         for k in ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"] {
             cmd.env(k, &rig.home);
         }
-        cmd.env("SHELL", "/bin/sh");
+        cmd.env("SHELL", &rig.shell);
         cmd.env("TERM", "xterm-256color");
         cmd.env("BILTERM_GUI", "0");
         cmd.env_remove("BILTERM_DAEMON");
@@ -723,3 +737,16 @@ fn config_ui_mode_thin_selects_the_thin_client() {
 
 #[allow(dead_code)]
 fn _paths(_: &Path) {}
+
+
+/// Regression (om1, where `/bin/sh` is Bash): without shell integration nothing ever cleared the
+/// "command executing" mark set on submit, so once Readline turned ECHO off at the next prompt the
+/// pane latched `!ECHO LOCK` / Raw PTY and `:quit --end`, `:window split` and Ctrl-Q went to the shell.
+#[test]
+fn bash_as_sh_keeps_colon_commands_after_a_command() {
+    let Some(rig) = Rig::with_bash_as_sh("bash-sh") else { return };
+    let (mut t, host, _shell) = first_run(&rig, 99999);
+    t.send(b":quit --end\r");
+    assert_eq!(t.wait_exit(), 0);
+    wait_for("the host to end", || !alive(host));
+}

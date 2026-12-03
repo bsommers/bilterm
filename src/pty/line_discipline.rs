@@ -63,6 +63,21 @@ impl LineDisciplineState {
         }
     }
 
+    /// Settles the `executing` flag of a shell WITHOUT `OSC 133` integration (`sh`, which on Arch and
+    /// Fedora is Bash, or any shell bilterm does not instrument). Such a shell never reports that a
+    /// submitted command finished, so the synthetic `CommandExecuted` recorded at submission sticks.
+    /// While that shell itself owns the TTY in non-canonical no-echo mode it is its own line editor
+    /// (Readline) back at a prompt, not a password read: `read -s` is canonical and `sudo` / `ssh`
+    /// are foreground children. Without this the pane latched `!ECHO LOCK` (Raw PTY) after the
+    /// first command and colon commands went to the shell.
+    pub fn settle_unreported_command(&mut self) {
+        let shell_owns_tty = self.foreground_pgid.is_some() && self.foreground_pgid == self.shell_pgid;
+        if self.osc133_executing && shell_owns_tty && !self.canonical_mode {
+            self.osc133_executing = false;
+            self.echo_enabled = true;
+        }
+    }
+
     /// Evaluates the 3-signal heuristic (`PTY-03`):
     /// - Signal 1: `is_password_prompt()` (`sudo`/`ssh`/`read -s` password prompt) -> always `RawPtyPassthrough`
     /// - Signal 2: `foreground_pgid != shell_pgid && !canonical_mode` (interactive raw/cbreak sub-REPL like `python`, `node`, `less`) -> `RawPtyPassthrough`
@@ -172,6 +187,41 @@ pub fn inspect_pty_fd(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreported_command_settles_only_for_the_shells_own_line_editor() {
+        // Bash-as-`sh` at its Readline prompt after a submitted command: no OSC 133 ever clears the
+        // synthetic executing flag, the shell owns the TTY, ECHO and ICANON are off.
+        let mut readline = LineDisciplineState {
+            echo_enabled: false,
+            canonical_mode: false,
+            foreground_pgid: Some(4100),
+            shell_pgid: Some(4100),
+            osc133_executing: true,
+        };
+        assert!(readline.is_password_prompt());
+        readline.settle_unreported_command();
+        assert!(!readline.is_password_prompt());
+        assert!(!readline.requires_raw_passthrough());
+
+        // `read -s` in the shell itself is canonical: still a password read.
+        let mut read_s = LineDisciplineState { canonical_mode: true, ..readline };
+        read_s.echo_enabled = false;
+        read_s.osc133_executing = true;
+        read_s.settle_unreported_command();
+        assert!(read_s.is_password_prompt());
+
+        // `sudo` as a foreground child, non-canonical: still a password read.
+        let mut sudo = LineDisciplineState {
+            echo_enabled: false,
+            canonical_mode: false,
+            foreground_pgid: Some(4200),
+            shell_pgid: Some(4100),
+            osc133_executing: true,
+        };
+        sudo.settle_unreported_command();
+        assert!(sudo.is_password_prompt());
+    }
 
     #[test]
     fn three_signal_detection_switches_to_raw_passthrough_on_no_echo_or_subcommand() {

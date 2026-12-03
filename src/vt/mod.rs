@@ -109,6 +109,8 @@ pub struct VtParser {
     window_title: Option<String>,
     reported_cwd: Option<PathBuf>,
     osc133_phase: Option<Osc133Phase>,
+    /// The shell itself emitted an `OSC 133` mark (integration active), so phases are real.
+    shell_reports_osc133: bool,
     command_blocks: Vec<CommandBlockRecord>,
     last_command_started_at: Option<Instant>,
     last_exit_code: Option<i32>,
@@ -194,6 +196,7 @@ impl VtParser {
             window_title: None,
             reported_cwd: None,
             osc133_phase: None,
+            shell_reports_osc133: false,
             command_blocks: Vec::new(),
             last_command_started_at: None,
             last_exit_code: None,
@@ -803,6 +806,8 @@ impl VtParser {
     pub fn reported_cwd(&self) -> Option<&Path> { self.reported_cwd.as_deref() }
     pub fn take_query_responses(&mut self) -> Vec<Vec<u8>> { std::mem::take(&mut self.pending_query_responses) }
     pub fn osc133_phase(&self) -> Option<Osc133Phase> { self.osc133_phase }
+    /// Whether the shell has emitted any `OSC 133` mark; otherwise every phase is synthetic.
+    pub fn shell_reports_osc133(&self) -> bool { self.shell_reports_osc133 }
 
     pub fn record_command_submission(&mut self, command: impl Into<String>) {
         let (cursor_row, _) = self.parser.screen().cursor_position();

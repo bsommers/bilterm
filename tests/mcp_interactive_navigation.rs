@@ -1,5 +1,7 @@
 //! Phase 36 (`MCP-03`): Interactive Mouse & Keyboard Navigation + Live Telemetry in `:mcp` Console Window.
 
+mod common;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -15,6 +17,7 @@ use bilterm::wm::split_tree::SplitDirection;
 
 #[test]
 fn mcp_tree_keyboard_navigation_focuses_panes_and_branches_or_freezes_sessions() {
+    let _home = common::sandbox_user_dirs();
     let viewport = Rect::new(0, 0, 100, 30);
     let mut wm = WindowManager::new_headless(30, 100);
     let pane2 = wm.split_focused(SplitDirection::Vertical).unwrap();
@@ -86,6 +89,7 @@ fn mcp_tree_keyboard_navigation_focuses_panes_and_branches_or_freezes_sessions()
 
 #[test]
 fn theme_list_keyboard_and_mouse_click_live_switches_active_theme() {
+    let _home = common::sandbox_user_dirs();
     let viewport = Rect::new(0, 0, 100, 30);
     let mut wm = WindowManager::new_headless(30, 100);
     wm.resize_all(viewport).unwrap();
