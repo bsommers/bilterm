@@ -740,6 +740,9 @@ impl CompositePane {
         {
             let prev_sub = self.line_discipline.has_foreground_subcommand();
             self.line_discipline = inspect_pty_fd(fd, pty.child_pid(), osc);
+            if !self.vt.shell_reports_osc133() {
+                self.line_discipline.settle_unreported_command();
+            }
             if (prev_sub && !self.line_discipline.has_foreground_subcommand()) || osc_finished {
                 self.prompt.running_command = None;
             }
