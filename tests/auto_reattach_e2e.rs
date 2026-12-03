@@ -110,6 +110,12 @@ fn kept_shell(env: &Env, name: &str) -> Option<u32> {
     panes.first()?.get("child_pid")?.as_i64().map(|n| n as u32)
 }
 
+/// `kept_names` order (lexicographic), so pids of different lengths compare correctly.
+fn sorted(mut v: Vec<String>) -> Vec<String> {
+    v.sort();
+    v
+}
+
 fn only_new_keeper(env: &Env, old: &[String]) -> String {
     let mut name = String::new();
     wait_for("a new keeper", || {
@@ -255,14 +261,14 @@ fn fresh_and_config_opt_out_and_quit_end_terminates() {
     std::fs::write(cfg_dir.join("config.toml"), "auto_reattach = false\n").unwrap();
     let mut ui = start_ui(&env, &[]);
     std::thread::sleep(Duration::from_secs(3));
-    assert_eq!(kept_names(&env), vec![k1.clone(), k2.clone()], "config opt-out must not consume a keeper");
+    assert_eq!(kept_names(&env), sorted(vec![k1.clone(), k2.clone()]), "config opt-out must not consume a keeper");
     let children: Vec<u32> = std::fs::read_to_string(format!("/proc/{p}/task/{p}/children", p = ui.pid()))
         .map(|s| s.split_whitespace().filter_map(|t| t.parse().ok()).collect())
         .unwrap_or_default();
     ui.send(b":quit --end\r");
     ui.wait_exit();
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(kept_names(&env), vec![k1.clone(), k2.clone()], "`:quit --end` must not start a keeper");
+    assert_eq!(kept_names(&env), sorted(vec![k1.clone(), k2.clone()]), "`:quit --end` must not start a keeper");
     for c in &children {
         wait_for("the ended terminal's shell to exit", || !alive(*c));
     }
