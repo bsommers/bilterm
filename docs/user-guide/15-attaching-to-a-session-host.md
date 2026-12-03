@@ -138,6 +138,12 @@ Quitting the UI (`Ctrl+Q`, `:quit`, window close) never ends a terminal: every l
 - Image paste: with an image on your desktop clipboard, `Ctrl+V` in the thin client reads it on your machine (the background host usually has no desktop), uploads it to the host and pastes its private file path into the focused window, exactly like the in-process paste. Limits from your `[clipboard.images]` (default 10 MiB per image, 32 MiB of upload buffers, 256 MiB on disk, nothing kept after the host ends). An image over the limit is refused with a notice and nothing is pasted. With text on the clipboard `Ctrl+V` behaves as before. `:paste image` and the leader chord still read the host's clipboard.
 - Clipboard: programs that write the clipboard with OSC 52 reach your real terminal's clipboard; OSC 52 read requests are never answered (a program cannot read your clipboard), as in the in-process UI.
 
+### Remote thin client over ssh
+
+`bilterm --thin --remote [USER@]HOST` runs the thin UI on your machine against the host `main` on `HOST`: it runs `ssh -T -- HOST bilterm attach-proxy` and speaks the attach protocol over that ssh channel (set `BILTERM_REMOTE_COMMAND` to use a different ssh command). `bilterm --thin --socket PATH` attaches to an attach socket you forwarded yourself (for example with `ssh -L`).
+
+On the remote side, `bilterm attach-proxy [--host NAME] [--no-start]` relays bytes between its stdin/stdout and the host's attach socket. It finds or starts host `NAME` (default `main`) exactly like `--thin`; with `--no-start` it exits with code 1 when that host is not serving attach. Its stdout carries only protocol bytes (messages go to stderr), it needs no terminal, and it exits 0 when either side closes. Ending the proxy (or losing the ssh link) never stops the host or any terminal. `bilterm` must be on the remote `PATH` for non-interactive ssh.
+
 ## Known gaps
 
 - No Windows client or host attach (named pipes deferred).

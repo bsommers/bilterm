@@ -48,6 +48,11 @@ fn main() -> color_eyre::Result<()> {
     if argv.first().map(String::as_str) == Some("supervisor") {
         std::process::exit(bilterm::daemon::supervise::run_cli(&argv[1..]));
     }
+    // `bilterm attach-proxy`: stdio <-> attach-socket relay for remote thin clients (over ssh).
+    // Before the runtime and any logging/TUI setup: its stdout must carry only socket bytes.
+    if argv.first().map(String::as_str) == Some("attach-proxy") {
+        std::process::exit(bilterm::attach::proxy::run_cli(&argv[1..]));
+    }
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(real_main())
 }
 
@@ -95,6 +100,9 @@ async fn real_main() -> color_eyre::Result<()> {
                bilterm blank [SESSION] / bilterm -B\n  \
                bilterm attach [SESSION] / bilterm -a [SESSION]\n  \
                bilterm --thin                    (thin client of the per-user background host 'main'; :quit detaches, :quit --end ends it; config: ui_mode = \"thin\")\n  \
+               bilterm --thin --remote [USER@]HOST   (thin client of HOST's host 'main' over ssh; env BILTERM_REMOTE_COMMAND overrides the ssh command)\n  \
+               bilterm --thin --socket PATH      (thin client of a forwarded attach socket)\n  \
+               bilterm attach-proxy [--host NAME] [--no-start]   (stdio relay to a host's attach socket for remote thin clients; used over ssh)\n  \
                bilterm attach <HOST|SOCKET> [--ro]   (TUI client of a session host started with --headless --host-ptys --attach; detach: Ctrl-] d)\n  \
                bilterm ls / bilterm sessions\n  \
                bilterm daemon list|start [NAME] [--restart never|on-crash]|stop [NAME] [--force]|status [NAME]   (manage named background daemons)\n  \
