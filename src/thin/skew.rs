@@ -87,4 +87,22 @@ mod tests {
         assert!(!new.contains("restart --live"), "a newer host is not upgraded from an older client");
         assert!(skew_notice("3.5.0", "dev").unwrap().contains("different build"));
     }
+
+    #[test]
+    fn identical_build_host_and_client_show_no_notice() {
+        // The host advertises `advertised_version()`; the client compares `VERSION`. Same binary
+        // (or same tree) must never produce a skew notice, dev suffix or not.
+        let host = crate::attach::host::advertised_version();
+        assert_eq!(assess(crate::version_info::VERSION, host), Skew::Same);
+        assert_eq!(skew_notice(crate::version_info::VERSION, host), None);
+        let dev = "3.5.0-4-gdeadbee-dirty";
+        assert_eq!(skew_notice(dev, dev), None, "identical dev builds");
+    }
+
+    #[test]
+    fn a_real_skew_still_shows_the_notice() {
+        assert!(skew_notice("3.5.0-4-gdeadbee", "3.5.0-7-gcafef00").unwrap().contains("different build"));
+        assert!(skew_notice("3.5.0-4-gdeadbee", "3.4.4").unwrap().contains("older"));
+        assert!(skew_notice("3.5.0", "3.6.0-1-gabc").unwrap().contains("newer"));
+    }
 }
