@@ -3,6 +3,7 @@ pub mod bounded;
 pub mod codec;
 pub mod derived;
 pub mod detect;
+pub mod url_detect;
 mod framer;
 pub mod ghostty_backend;
 pub mod graphics;
@@ -655,7 +656,7 @@ impl VtParser {
             grid_rows.push(RowSnapshot {
                 cells: row_cells,
                 dirty: true,
-                wrapped: false,
+                wrapped: screen.row_wrapped(r),
                 line_size: self.line_size_attr(r),
             });
         }

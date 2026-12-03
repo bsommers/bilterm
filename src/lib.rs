@@ -16,6 +16,7 @@ pub mod dos;
 pub mod editor;
 pub mod error;
 pub mod ext_browser;
+pub mod url_open;
 pub mod input;
 pub mod launcher;
 pub mod launcher_terminal;

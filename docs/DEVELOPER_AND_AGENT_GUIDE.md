@@ -77,6 +77,7 @@ src/
 │   ├── agents_list_keys.rs     # AGENTS list key table `AGENTS_LIST_BINDINGS` (Phase 51, UIT-03)
 │   ├── modal.rs                # Modal key handlers (Help, Inspector, Palette, Menubar, Copy, Hints, Fuzzy, History)
 │   ├── mouse.rs                # SGR 1006 mouse drag/resize/click/wheel routing across WM and CompositePane
+│   ├── url_mouse.rs            # URL-01 URL click (select + Action::OpenUrl), right-click menu, menu keys
 │   └── encode.rs               # VT100/Xterm/DECCKM/Kitty CSI-u keystroke & alternate-scroll byte encoders
 ├── pane/
 │   ├── mod.rs                  # Encapsulated CompositePane (private fields, submit_command, effective_routing_mode)

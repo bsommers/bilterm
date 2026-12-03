@@ -243,7 +243,14 @@ impl CopyModeState {
         let max_r = ar.max(cr).min(rows.saturating_sub(1));
 
         let has_selection = self.anchor.is_some() && self.selection_kind != CopySelectionKind::None;
-        let mut lines_out = Vec::new();
+        // A soft-wrapped row continues on the next one: a stream selection joins them without a
+        // newline, so a wrapped URL or long command copies as one line (`URL-01`).
+        let joins_next = |r: u16| {
+            self.selection_kind != CopySelectionKind::Block
+                && r < max_r
+                && grid.grid_rows.get(usize::from(r)).is_some_and(|row| row.wrapped)
+        };
+        let mut out = String::new();
         for r in min_r..=max_r {
             let is_selected = |col: u16| {
                 if has_selection {
@@ -258,9 +265,16 @@ impl CopyModeState {
                     Self::push_selected_cell(&mut line, grid, r, c, &is_selected);
                 }
             }
-            lines_out.push(line.trim_end().to_string());
+            if joins_next(r) {
+                out.push_str(&line);
+            } else {
+                out.push_str(line.trim_end());
+                if r < max_r {
+                    out.push('\n');
+                }
+            }
         }
-        lines_out.join("\n")
+        out
     }
 }
 
