@@ -22,6 +22,8 @@ pub enum Applied {
     Clipboard { kind: String, data_b64: String },
     Bye(ByeReason),
     HostError(ErrorCode, String),
+    /// Host pixel placements over the composed screen (`surfaces` capability).
+    Surfaces { screen_cols: u16, screen_rows: u16, items: Vec<crate::attach::sideband::SurfaceItem> },
 }
 
 #[derive(Default)]
@@ -95,6 +97,7 @@ impl Screen {
             HostMsg::ClipboardSet { data_b64, kind, .. } => Applied::Clipboard { kind, data_b64 },
             HostMsg::Bye { reason } => Applied::Bye(reason),
             HostMsg::Error { code, message } => Applied::HostError(code, message),
+            HostMsg::Surfaces { screen_cols, screen_rows, items } => Applied::Surfaces { screen_cols, screen_rows, items },
             _ => Applied::Nothing,
         })
     }

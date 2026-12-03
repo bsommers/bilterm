@@ -71,6 +71,8 @@ pub struct ComposeOpts {
     pub client_name: String,
     pub info: ClientInfo,
     pub env: Vec<(String, String)>,
+    /// Further capabilities to offer beside `compose` (`surfaces`, `image_upload`).
+    pub extra_caps: Vec<String>,
 }
 
 pub struct Link<S> {
@@ -104,7 +106,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
     async fn handshake(&mut self, role: Role, cols: u16, rows: u16, compose: Option<&ComposeOpts>) -> Result<(), LinkError> {
         // `bilterm attach` is a v1 client; the thin client asks for v2 and the `compose` capability.
         let (proto_max, client_name, caps) = match compose {
-            Some(c) => (ATTACH_PROTO_VERSION, c.client_name.clone(), vec![CAP_COMPOSE.to_string()]),
+            Some(c) => (ATTACH_PROTO_VERSION, c.client_name.clone(), std::iter::once(CAP_COMPOSE.to_string()).chain(c.extra_caps.iter().cloned()).collect()),
             None => (ATTACH_PROTO_V1, "bilterm-attach".to_string(), Vec::new()),
         };
         self.send(&ClientMsg::Hello { proto_min: 1, proto_max, client_kind: ClientKind::Tui, client_name, caps }).await?;
@@ -297,6 +299,7 @@ mod tests {
                 graphics: vec![],
             },
             env: vec![("DISPLAY".into(), ":0".into())],
+            extra_caps: vec![],
         }
     }
 

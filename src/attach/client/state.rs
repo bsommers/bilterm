@@ -164,6 +164,7 @@ impl ClientState {
             | HostMsg::Bell { .. }
             | HostMsg::Scrollback { .. }
             | HostMsg::ClipboardSet { .. }
+            | HostMsg::Surfaces { .. }
             | HostMsg::HelloOk { .. }
             | HostMsg::Refuse { .. } => Applied::Nothing,
         })

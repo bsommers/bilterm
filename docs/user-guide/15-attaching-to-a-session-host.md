@@ -134,13 +134,15 @@ Quitting the UI (`Ctrl+Q`, `:quit`, window close) never ends a terminal: every l
 - `bilterm ctl`, `bilterm agent`, `bilterm pane`, ... with no `--daemon-name` and no `BILTERM_SOCKET` talk to the running `main` host.
 - New terminals started from a thin client get your client's `DISPLAY`, `WAYLAND_DISPLAY`, `SSH_AUTH_SOCK`, `TERM_PROGRAM`, `COLORTERM` and `XDG_*` (existing shells are never changed).
 - Logging out ends the host with the rest of your session. To keep it running after logout, enable lingering yourself: `loginctl enable-linger $USER` (Bilterm does not do this for you).
-- Not yet in thin mode: sixel/kitty/media images, journal restore.
+- Images from programs (Kitty graphics, Sixel) and `:browser`/`:video` canvases always show as half-block cells. To get real pixels on a terminal that speaks the Kitty graphics protocol (kitty, Ghostty, WezTerm), start the client with `BILTERM_BROWSER_GFX=kitty` (or `auto`), the same switch as the in-process UI. Pixels are hidden while a dialog, drawer or floating panel is open and whenever the picture does not fit your terminal; the cells are shown instead. Other terminals, iTerm2 and tmux without passthrough keep the cells.
+- Image paste: with an image on your desktop clipboard, `Ctrl+V` in the thin client reads it on your machine (the background host usually has no desktop), uploads it to the host and pastes its private file path into the focused window, exactly like the in-process paste. Limits from your `[clipboard.images]` (default 10 MiB per image, 32 MiB of upload buffers, 256 MiB on disk, nothing kept after the host ends). An image over the limit is refused with a notice and nothing is pasted. With text on the clipboard `Ctrl+V` behaves as before. `:paste image` and the leader chord still read the host's clipboard.
+- Clipboard: programs that write the clipboard with OSC 52 reach your real terminal's clipboard; OSC 52 read requests are never answered (a program cannot read your clipboard), as in the in-process UI.
 
 ## Known gaps
 
 - No Windows client or host attach (named pipes deferred).
 - A kicked client can reconnect immediately (no ban list); a host that is over its cap refuses new clients.
-- No graphics (Kitty/Sixel) or clipboard proxying through attach yet; no GUI attach client.
+- `bilterm attach` (protocol v1) shows no graphics and proxies no clipboard; thin mode does (pixels opt-in, see above). No GUI attach client.
 - A `bilterm attach` client does not start a host; start it yourself.
 - Not yet verified on macOS (the peer-uid call is the same code path as the JSON-RPC socket).
 - Smoke test: `scripts/attach_smoke.py` drives a real host and client over a PTY.

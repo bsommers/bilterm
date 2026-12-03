@@ -18,7 +18,7 @@ Tests: `tests/host_parity.rs` (integration, one test per row) and `src/wm/host_p
 | SSH profile pane | live `ssh` PTY | model-only gate: ssh never launched | fixed | `ssh_profile_pane_is_a_live_pty_in_a_host` | |
 | Fleet / `fleet.*` | registry | registry | ok | | |
 | Clipboard registry | `sync_clipboard_records` | same path | ok | `clipboard_registry_round_trips_in_a_host` | |
-| OS clipboard tap / image paste | OS clipboard | no desktop in host | gated (client-side per plan 2.6) | | #224 |
+| OS clipboard tap / image paste | OS clipboard | no desktop in host | fixed for thin clients (PR 9): `Ctrl+V` image capture is client-side and uploaded; `:paste image` still reads the host clipboard | `sideband_route_tests`, `thin_client_e2e::ctrl_v_uploads_*` | #224 |
 | Agents / Mission Control HUD, watchdog, traffic | `tick_agent_ui`, `traffic_tick` | same path | ok | `agents_hud_and_traffic_tick_in_a_host` | |
 | Find flash, pane mail, attention, origin badges | per UI tick | not ticked in host | fixed (`ui_housekeeping_tick` from `host_tick`) | `housekeeping_tick_is_safe_on_an_idle_host` | |
 | Cursor blink / light-cycle | UI only | gated off (`!headless`), composed frame static | fixed (`runs_ui_effects`) | `predicates_separate_host_from_model_only_and_ui` | |
@@ -32,4 +32,4 @@ Tests: `tests/host_parity.rs` (integration, one test per row) and `src/wm/host_p
 | Kept-host adoption / transfer | auto-reattach | `serve_transfers` in `host_tick` | ok | `tests/session_transfer.rs`, `tests/auto_reattach*.rs` | PR 7 |
 | `web.open` | opens browser | URL reported, no browser | ok (client opens) | | |
 
-Counts: 13 ok, 10 fixed, 3 gated (MCP, OS clipboard, config reload), plus follow-up issues #222-#227.
+Counts: 13 ok, 10 fixed, 3 gated (MCP, OS clipboard, config reload), plus follow-up issues #222-#227. PR 9 later moved image paste for thin clients to the client (OS clipboard row).

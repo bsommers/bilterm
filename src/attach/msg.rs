@@ -84,6 +84,9 @@ pub enum ClientMsg {
     ClientInfo { info: ClientInfoBody },
     /// v2 (`compose`): allowlisted environment for panes spawned on this client's behalf.
     Env { vars: Vec<(String, String)> },
+    /// v2 (`image_upload`): one chunk of a client-captured clipboard image. The first chunk
+    /// (`seq` 0) declares `total` bytes; the last sets `last`. `rw` clients only.
+    ImageChunk { id: u64, seq: u32, #[serde(default)] total: Option<u64>, #[serde(default)] last: bool, data_b64: String },
 }
 
 /// Host -> client messages.
@@ -104,6 +107,9 @@ pub enum HostMsg {
     Error { code: ErrorCode, message: String },
     Pong { n: u64 },
     Bye { reason: ByeReason },
+    /// v2 (`surfaces`): the pixel placements on the composed screen (the complete current set;
+    /// an item without `data_b64` reuses the pixels the client holds for that id).
+    Surfaces { screen_cols: u16, screen_rows: u16, items: Vec<super::sideband::SurfaceItem> },
 }
 
 /// Why a payload could not be turned into (or from) a message.
@@ -170,6 +176,7 @@ impl ClientMsg {
             Self::Event { .. } => MsgType::Event,
             Self::ClientInfo { .. } => MsgType::ClientInfo,
             Self::Env { .. } => MsgType::Env,
+            Self::ImageChunk { .. } => MsgType::ImageChunk,
         }
     }
 
@@ -215,6 +222,13 @@ impl ClientMsg {
             Self::Event { ev } => ev.validate(),
             Self::ClientInfo { info } => info.validate(),
             Self::Env { vars } => validate_env(vars),
+            Self::ImageChunk { total, data_b64, .. } => {
+                if data_b64.len() > MAX_IMAGE_CHUNK_B64_LEN || total.is_some_and(|t| t > MAX_IMAGE_UPLOAD_CEILING) {
+                    Err(MsgError::Invalid("image chunk"))
+                } else {
+                    Ok(())
+                }
+            }
             Self::Detach {} | Self::Ack { .. } | Self::Ping { .. } => Ok(()),
         }
     }
@@ -257,6 +271,7 @@ impl HostMsg {
             Self::Error { .. } => MsgType::Error,
             Self::Pong { .. } => MsgType::Pong,
             Self::Bye { .. } => MsgType::Bye,
+            Self::Surfaces { .. } => MsgType::Surfaces,
         }
     }
 

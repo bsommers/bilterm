@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use super::limits::{MAX_INPUT_B64_LEN, MAX_INPUT_BYTES};
+use super::limits::MAX_INPUT_BYTES;
 use super::msg::PaneId;
 use crate::action::Action;
 
@@ -43,8 +43,14 @@ fn sextet(b: u8) -> Option<u8> {
 /// Strictly decodes padded base64. The length is checked before any allocation; unlike the
 /// lenient graphics decoder, whitespace and stray characters are errors, not skipped.
 pub fn decode_input_b64(s: &str) -> Result<Vec<u8>, InputError> {
+    decode_b64_capped(s, MAX_INPUT_BYTES)
+}
+
+/// As [`decode_input_b64`] with the decoded size capped at `max_raw` bytes (the text length is
+/// checked first, so an oversize payload never allocates).
+pub fn decode_b64_capped(s: &str, max_raw: usize) -> Result<Vec<u8>, InputError> {
     let b = s.as_bytes();
-    if b.len() > MAX_INPUT_B64_LEN {
+    if b.len() > max_raw.div_ceil(3) * 4 {
         return Err(InputError::TooLarge);
     }
     if b.is_empty() {
@@ -84,7 +90,7 @@ pub fn decode_input_b64(s: &str) -> Result<Vec<u8>, InputError> {
             _ => return Err(InputError::BadBase64),
         }
     }
-    if out.len() > MAX_INPUT_BYTES {
+    if out.len() > max_raw {
         return Err(InputError::TooLarge);
     }
     if out.is_empty() {
@@ -160,7 +166,7 @@ mod tests {
         let enc = |n: usize| crate::vt::codec::base64_encode(&vec![b'x'; n]);
         assert_eq!(decode_input_b64(&enc(MAX_INPUT_BYTES)).unwrap().len(), MAX_INPUT_BYTES);
         assert_eq!(decode_input_b64(&enc(MAX_INPUT_BYTES + 1)), Err(InputError::TooLarge));
-        assert_eq!(decode_input_b64(&"A".repeat(MAX_INPUT_B64_LEN + 4)), Err(InputError::TooLarge));
+        assert_eq!(decode_input_b64(&"A".repeat(crate::attach::limits::MAX_INPUT_B64_LEN + 4)), Err(InputError::TooLarge));
     }
 
     #[test]

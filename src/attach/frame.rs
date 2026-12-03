@@ -61,6 +61,8 @@ pub enum MsgType {
     ClientInfo = 0x0b,
     /// v2: allowlisted client environment variables.
     Env = 0x0c,
+    /// v2: one chunk of a client-captured image destined for image paste (`image_upload` capability).
+    ImageChunk = 0x0d,
     HelloOk = 0x81,
     Refuse = 0x82,
     Layout = 0x83,
@@ -75,14 +77,16 @@ pub enum MsgType {
     Error = 0x8c,
     Pong = 0x8d,
     Bye = 0x8e,
+    /// v2: sideband pixel surfaces over the composed screen (`surfaces` capability).
+    Surfaces = 0x8f,
 }
 
 impl MsgType {
-    pub const ALL: [MsgType; 26] = [
+    pub const ALL: [MsgType; 28] = [
         Self::Hello, Self::Attach, Self::Detach, Self::Input, Self::Act, Self::Resize, Self::Ack,
-        Self::Ping, Self::ClipboardReply, Self::Event, Self::ClientInfo, Self::Env, Self::HelloOk, Self::Refuse, Self::Layout, Self::Snapshot,
+        Self::Ping, Self::ClipboardReply, Self::Event, Self::ClientInfo, Self::Env, Self::ImageChunk, Self::HelloOk, Self::Refuse, Self::Layout, Self::Snapshot,
         Self::Delta, Self::Scrollback, Self::Bell, Self::Title, Self::Exit, Self::ClipboardSet,
-        Self::Resized, Self::Error, Self::Pong, Self::Bye,
+        Self::Resized, Self::Error, Self::Pong, Self::Bye, Self::Surfaces,
     ];
 
     /// `None` for codes this build does not know (the caller answers `unknown_message`).
@@ -94,7 +98,7 @@ impl MsgType {
     /// stamped with.
     pub const fn min_proto(self) -> u16 {
         match self {
-            Self::Event | Self::ClientInfo | Self::Env => 2,
+            Self::Event | Self::ClientInfo | Self::Env | Self::ImageChunk | Self::Surfaces => 2,
             _ => ATTACH_PROTO_V1,
         }
     }

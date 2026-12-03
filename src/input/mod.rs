@@ -25,7 +25,7 @@ pub mod fonts_window_keys;
 mod focus_keys;
 pub mod gui_route;
 pub mod image_paste;
-pub use image_paste::paste_image_into_pane;
+pub use image_paste::{paste_image_into_pane, paste_uploaded_image_into_pane};
 pub mod keyconflict;
 pub mod keyconflict_data;
 pub mod keyenv;
