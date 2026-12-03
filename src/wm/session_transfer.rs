@@ -228,8 +228,10 @@ impl WindowManager {
             if !seen.insert(s.name.clone()) {
                 return Err(format!("duplicate session '{}' in offer", s.name));
             }
-            // A UI adopting several keepers renames colliding sessions instead (`install_transfer`).
-            if !takeover && !self.transfer_receiver && self.session_name_taken(&s.name) {
+            // A UI adopting several keepers renames colliding sessions instead (`install_transfer`),
+            // and so does a host taking a retiring sender's sessions (a `kept-*` keeper pushing into
+            // `main`, `daemon::host_adopt`): they have nowhere else to go.
+            if !takeover && !self.transfer_receiver && !offer.retire && self.session_name_taken(&s.name) {
                 return Err(format!("session '{}' already exists on the receiver", s.name));
             }
             let mut ids = std::collections::BTreeSet::new();

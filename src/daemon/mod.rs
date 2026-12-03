@@ -29,6 +29,8 @@ pub mod transfer;
 pub mod restart_live;
 pub mod quit_handoff;
 pub mod auto_reattach;
+#[cfg(unix)]
+pub mod host_adopt;
 
 pub mod liveness;
 

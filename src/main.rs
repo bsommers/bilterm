@@ -506,10 +506,22 @@ async fn real_main() -> color_eyre::Result<()> {
             let took_over = has_switch(&args, &["--takeover"]);
             #[cfg(not(unix))]
             let took_over = false;
+            let mut recovered = false;
             if let Some(j) = journal.as_mut() {
                 if took_over {
                     j.discard();
                 } else if let Some(note) = j.recover(&mut wm).notice() {
+                    eprintln!("bilterm: {note}");
+                    wm.set_host_notice(note);
+                    recovered = true;
+                }
+            }
+            // Thin-client PR 7: hand shells the constant stable socket and let `main` adopt the
+            // `kept-*` keepers an in-process quit left behind (same PIDs, nothing signalled).
+            #[cfg(unix)]
+            {
+                let unix_sock = matches!(cfg.endpoint, ListenEndpoint::Unix(_)).then_some(sock_path.as_path());
+                if let Some(note) = bilterm::daemon::host_adopt::host_started(&mut wm, &runtime_dir, daemon_name, unix_sock, !recovered, took_over) {
                     eprintln!("bilterm: {note}");
                     wm.set_host_notice(note);
                 }
