@@ -1,0 +1,6 @@
+# Plain `cargo test` must never touch the developer's real HOME / XDG dirs (saved sessions,
+# history, logs). Every test binary (they live in `target/<profile>/deps/`) runs through this
+# runner, which gives it a throwaway HOME + XDG_* tree; `cargo run` binaries pass straight through.
+# Windows has no sandbox runner yet: use scripts/verify.sh there.
+[target.'cfg(unix)']
+runner = "scripts/test-sandbox-runner.sh"
