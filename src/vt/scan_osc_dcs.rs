@@ -174,6 +174,7 @@ impl VtParser {
         if let Some(rest) = osc_rest.strip_prefix("133;")
             && let Some(first_char) = rest.chars().next()
         {
+            self.shell_reports_osc133 = true;
             match first_char {
                 'A' => {
                     self.osc133_phase = Some(Osc133Phase::PromptStart);

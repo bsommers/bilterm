@@ -181,7 +181,7 @@ impl WindowManager {
         Ok(profile)
     }
 
-    fn build_balanced_split_tree(ids: &[PaneId]) -> SplitTree {
+    pub(super) fn build_balanced_split_tree(ids: &[PaneId]) -> SplitTree {
         let first = ids.first().copied().unwrap_or(1);
         let mut tree = SplitTree::new(first);
         Self::subdivide_balanced(&mut tree, ids, 0);
@@ -514,12 +514,26 @@ impl WindowManager {
     /// Restores a `SavedWorkspaceSession` directly in-place inside `self`, including per-pane
     /// shell, working directory (`cwd`), running software/commands, scrollback, history, and chrome.
     pub fn apply_saved_session_snapshot(&mut self, saved: &SavedWorkspaceSession) -> usize {
+        self.apply_saved_session_snapshot_with(saved, &mut BTreeMap::new())
+    }
+
+    /// [`Self::apply_saved_session_snapshot`], but a saved window whose id is in `reuse` takes
+    /// that pane (taken out of `reuse`) instead of spawning a new program for it.
+    pub(super) fn apply_saved_session_snapshot_with(
+        &mut self,
+        saved: &SavedWorkspaceSession,
+        reuse: &mut BTreeMap<PaneId, CompositePane>,
+    ) -> usize {
         let (rows, cols) = self.default_size;
         let default_pty = PtyConfig::default();
         let mut new_panes = BTreeMap::new();
         let mut max_id = 1usize;
         for sp in &saved.panes {
             max_id = max_id.max(sp.id);
+            if let Some(live) = reuse.remove(&sp.id) {
+                new_panes.insert(sp.id, live);
+                continue;
+            }
             let program = sp
                 .shell
                 .as_deref()

@@ -47,6 +47,30 @@ pub const MAX_ENV_VALUE_BYTES: usize = 4096;
 /// Max entries in `ClientInfo.graphics`, and bytes per entry / per other `ClientInfo` string.
 pub const MAX_INFO_GRAPHICS: usize = 16;
 pub const MAX_INFO_STRING_BYTES: usize = 32;
+/// Most surface (sideband image) placements in one `Surfaces` frame; extras are dropped host-side.
+pub const MAX_SURFACES: usize = 16;
+/// Largest raw RGBA payload of one surface (a 512x512 graphic is exactly this; larger media frames are downscaled to fit).
+pub const MAX_SURFACE_RGBA_BYTES: usize = 1024 * 1024;
+/// Largest pixel width/height of one surface.
+pub const MAX_SURFACE_PX: u16 = 2048;
+/// Raw pixel bytes carried by one `Surfaces` frame (base64 adds a third; stays well under `MAX_ATTACH_FRAME_BYTES`).
+pub const MAX_SURFACES_FRAME_RAW_BYTES: usize = 2 * 1024 * 1024;
+/// Shortest interval between pixel re-sends of one surface whose geometry is unchanged (media canvases).
+pub const SURFACE_MIN_INTERVAL: Duration = Duration::from_millis(100);
+/// Sustained surface pixel bytes per second per client, and the burst on top.
+pub const SURFACE_BYTES_PER_SEC: usize = 8 * 1024 * 1024;
+pub const SURFACE_BURST_BYTES: usize = 4 * 1024 * 1024;
+/// Raw image bytes in one `ImageChunk` (base64 text stays well under `MAX_CLIENT_FRAME_BYTES`).
+pub const MAX_IMAGE_CHUNK_BYTES: usize = 32 * 1024;
+/// Length of the base64 text carrying `MAX_IMAGE_CHUNK_BYTES` raw bytes (padded).
+pub const MAX_IMAGE_CHUNK_B64_LEN: usize = MAX_IMAGE_CHUNK_BYTES.div_ceil(3) * 4;
+/// Wire ceiling for a declared upload size (matches the config ceiling of `[clipboard.images] max_image_mib`); the live limit is the configured one.
+pub const MAX_IMAGE_UPLOAD_CEILING: u64 = 64 * 1024 * 1024;
+/// A half-received upload is dropped when its next chunk does not arrive within this time.
+pub const IMAGE_UPLOAD_STALE: Duration = Duration::from_secs(30);
+/// Sustained upload bytes per second per client and the burst on top.
+pub const IMAGE_UPLOAD_BYTES_PER_SEC: usize = 4 * 1024 * 1024;
+pub const IMAGE_UPLOAD_BURST_BYTES: usize = 1024 * 1024;
 /// Time allowed for the handshake to complete.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 

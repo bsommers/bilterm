@@ -27,6 +27,8 @@ const COLS: u16 = 100;
 struct Rig {
     rt: PathBuf,
     home: PathBuf,
+    /// `SHELL` for the host's panes.
+    shell: PathBuf,
 }
 
 impl Rig {
@@ -36,7 +38,19 @@ impl Rig {
         let (rt, home) = (root.join("rt"), root.join("home"));
         bilterm::secure_fs::create_private_dir_all(&rt).unwrap();
         bilterm::secure_fs::create_private_dir_all(&home).unwrap();
-        Self { rt, home }
+        Self { rt, home, shell: PathBuf::from("/bin/sh") }
+    }
+
+    /// A rig whose shell is Bash invoked as `sh` (what `/bin/sh` is on Arch and Fedora): Readline,
+    /// POSIX mode, no `OSC 133` integration. `None` when the box has no Bash.
+    fn with_bash_as_sh(tag: &str) -> Option<Self> {
+        let bash = ["/bin/bash", "/usr/bin/bash"].into_iter().map(PathBuf::from).find(|p| p.exists())?;
+        let mut rig = Self::new(tag);
+        let bin = rig.home.join("bin");
+        bilterm::secure_fs::create_private_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink(bash, bin.join("sh")).unwrap();
+        rig.shell = bin.join("sh");
+        Some(rig)
     }
 
     fn cmd(&self, args: &[&str]) -> Command {
@@ -131,6 +145,11 @@ impl Thin {
     }
 
     fn spawn(rig: &Rig, thin_flag: bool, extra: &[&str]) -> Self {
+        Self::spawn_env(rig, thin_flag, extra, &[], &[])
+    }
+
+    /// As [`Self::spawn`] with extra environment (`set`) and variables removed (`unset`).
+    fn spawn_env(rig: &Rig, thin_flag: bool, extra: &[&str], set: &[(&str, &str)], unset: &[&str]) -> Self {
         let pair = native_pty_system().openpty(PtySize { rows: ROWS, cols: COLS, pixel_width: 0, pixel_height: 0 }).unwrap();
         let mut cmd = CommandBuilder::new(EXE);
         if thin_flag {
@@ -143,10 +162,16 @@ impl Thin {
         for k in ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"] {
             cmd.env(k, &rig.home);
         }
-        cmd.env("SHELL", "/bin/sh");
+        cmd.env("SHELL", &rig.shell);
         cmd.env("TERM", "xterm-256color");
         cmd.env("BILTERM_GUI", "0");
         cmd.env_remove("BILTERM_DAEMON");
+        for (k, v) in set {
+            cmd.env(k, v);
+        }
+        for k in unset {
+            cmd.env_remove(k);
+        }
         let child = pair.slave.spawn_command(cmd).unwrap();
         drop(pair.slave);
         let parser = Arc::new(Mutex::new(vt100_ctt::Parser::new(ROWS, COLS, 0)));
@@ -720,6 +745,172 @@ fn config_ui_mode_thin_selects_the_thin_client() {
     assert_eq!(t.wait_exit(), 0);
 }
 
+// ---- PR 9: sideband (pixels, image paste, OSC 52) ---------------------------------------------
+
+/// A 4x4 opaque red Kitty Graphics image drawn by the pane's shell, 6x3 cells (`printf` octal escapes).
+fn draw_kitty_sample(t: &mut Thin) {
+    let px: Vec<u8> = (0..16).flat_map(|_| [255u8, 0, 0, 255]).collect();
+    let b64 = b64(&px);
+    t.send(format!("clear; printf '\\033_Ga=T,f=32,s=4,v=4,c=6,r=3,i=3,q=2;{b64}\\033\\\\'\r").as_bytes());
+}
+
+fn b64(data: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in data.chunks(3) {
+        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        for (i, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            out.push(if i <= c.len() { A[((n >> shift) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+/// Ctrl-Q then "quit client" in the Exit Guard: the client detaches and exits 0.
+fn detach(t: &mut Thin) {
+    t.send(&[0x11]);
+    t.wait_screen("the exit guard", |s| s.to_lowercase().contains("quit client") || s.to_lowercase().contains("detach"));
+    t.send(b"q");
+    assert_eq!(t.wait_exit(), 0);
+}
+
+/// Kitty APC uploads of the 4x4 sample the client wrote to its own terminal (real ESC bytes;
+/// the echoed command line only ever shows `\033` as text).
+fn kitty_uploads(t: &Thin) -> usize {
+    t.raw_text().matches("\x1b_Ga=T,f=32,s=4,v=4,c=6,r=3,i=").count()
+}
+
+#[test]
+fn kitty_graphic_from_a_pane_is_painted_as_pixels_only_when_the_client_opts_in() {
+    let rig = Rig::new("kitty");
+    // Default client: the graphic arrives as half-block cells only, never as terminal graphics.
+    let mut plain = rig.start_thin(&[]);
+    ready(&plain);
+    wait_for("the host's shell", || !rig.shells().is_empty());
+    draw_kitty_sample(&mut plain);
+    plain.wait_screen("the half-block rendering", |s| s.contains('\u{2580}'));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(kitty_uploads(&plain), 0, "no pixels without the opt-in");
+    detach(&mut plain);
+
+    // Opted-in client (`BILTERM_BROWSER_GFX=kitty`): the same placement is painted with the Kitty
+    // Graphics Protocol over the cells, and removed again when the client exits.
+    let mut pix = Thin::spawn_env(&rig, true, &[], &[("BILTERM_BROWSER_GFX", "kitty")], &[]);
+    ready(&pix);
+    wait_for("the kitty upload", || kitty_uploads(&pix) >= 1);
+    let raw = pix.raw_text();
+    let at = raw.find("\x1b_Ga=T,f=32,s=4,v=4,c=6,r=3,i=").unwrap();
+    let id: u32 = raw[at..].split("i=").nth(1).unwrap().split(',').next().unwrap().parse().unwrap();
+    assert!(id >= 0x4000_0000, "VT graphics use their own id space: {id:#x}");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(kitty_uploads(&pix), 1, "pixels are sent once, not per frame");
+    detach(&mut pix);
+    assert!(pix.raw_text().contains(&format!("\x1b_Ga=d,d=i,i={id},q=2")), "the client cleans its images up on exit");
+}
+
+#[test]
+fn osc52_from_a_pane_reaches_the_client_terminal() {
+    let rig = Rig::new("osc52");
+    let mut t = rig.start_thin(&[]);
+    ready(&t);
+    wait_for("the host's shell", || !rig.shells().is_empty());
+    // "thin-pr9" base64 is dGhpbi1wcjk=.
+    t.send(b"printf '\\033]52;c;dGhpbi1wcjk=\\007'\r");
+    let end = Instant::now() + Duration::from_secs(30);
+    while !t.raw_text().contains("\x1b]52;c;dGhpbi1wcjk=\x07") {
+        assert!(Instant::now() < end, "OSC 52 never reached the client terminal");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // A read request is never forwarded (bilterm never leaks the clipboard to a pane).
+    t.send(b"printf '\\033]52;c;?\\007'\r");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(!t.raw_text().contains("\x1b]52;c;?"));
+}
+
+/// Fake desktop clipboard: an `xclip` on `PATH` that reports `image/png` and prints `$BT_IMG`.
+fn fake_clipboard(rig: &Rig, image: &[u8]) -> (String, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = rig.home.join("fakebin");
+    bilterm::secure_fs::create_private_dir_all(&bin).unwrap();
+    let img = rig.home.join("clip.png");
+    std::fs::write(&img, image).unwrap();
+    let script = "#!/bin/sh\ncase \"$*\" in\n  *TARGETS*) printf 'TARGETS\\nimage/png\\n' ;;\n  *image/png*) cat \"$BT_IMG\" ;;\n  *) exit 1 ;;\nesac\n";
+    let x = bin.join("xclip");
+    std::fs::write(&x, script).unwrap();
+    std::fs::set_permissions(&x, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    (path, img.display().to_string())
+}
+
+fn png(w: u32, h: u32, pad: usize) -> Vec<u8> {
+    let mut v = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    v.extend_from_slice(&w.to_be_bytes());
+    v.extend_from_slice(&h.to_be_bytes());
+    v.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    v.resize(v.len() + pad, 0);
+    v
+}
+
+fn image_client(rig: &Rig, image: &[u8]) -> Thin {
+    let (path, img) = fake_clipboard(rig, image);
+    let xdg_rt = rig.home.join("xrt");
+    bilterm::secure_fs::create_private_dir_all(&xdg_rt).unwrap();
+    let xdg_rt = xdg_rt.display().to_string();
+    // The automated-test markers would (rightly) keep bilterm off the real clipboard: drop them.
+    let set = [("PATH", path.as_str()), ("BT_IMG", img.as_str()), ("DISPLAY", ":99"), ("XDG_RUNTIME_DIR", xdg_rt.as_str())];
+    Thin::spawn_env(rig, true, &[], &set, &["WAYLAND_DISPLAY", "CARGO_TARGET_TMPDIR", "NEXTEST", "RUST_TEST_THREADS"])
+}
+
+#[test]
+fn ctrl_v_uploads_the_client_clipboard_image_and_the_host_pastes_its_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::new("imgpaste");
+    let image = png(64, 32, 100_000); // ~100 KB: several upload chunks
+    let mut t = image_client(&rig, &image);
+    ready(&t);
+    wait_for("the host's shell", || !rig.shells().is_empty());
+    let dest = rig.home.join("copied.png");
+    t.send(b"cp ");
+    std::thread::sleep(Duration::from_millis(300));
+    t.send(&[0x16]); // Ctrl+V: the client uploads its clipboard image, the host pastes the stored path
+    let store = rig.home.join("xrt/bilterm/clipboard-images");
+    let stored = || std::fs::read_dir(&store).ok().and_then(|d| d.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "png")));
+    wait_for("the stored image", || stored().is_some());
+    let path = stored().unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600, "stored privately");
+    assert_eq!(std::fs::metadata(&store).unwrap().permissions().mode() & 0o777, 0o700);
+    assert_eq!(std::fs::read(&path).unwrap(), image, "byte-identical upload");
+    // The path was pasted into the focused pane's input: completing the command copies the image.
+    t.send(format!(" {}\r", dest.display()).as_bytes());
+    wait_for("the shell to run the pasted path", || std::fs::read(&dest).is_ok_and(|b| b == image));
+}
+
+#[test]
+fn an_oversize_clipboard_image_is_refused_on_the_client_and_nothing_is_pasted() {
+    let rig = Rig::new("imgbig");
+    let image = png(64, 32, 11 * 1024 * 1024); // over the 10 MiB default
+    let mut t = image_client(&rig, &image);
+    ready(&t);
+    wait_for("the host's shell", || !rig.shells().is_empty());
+    t.send(&[0x16]);
+    t.wait_screen("the size-limit notice", |s| s.contains("exceeds the size limit"));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!t.screen().contains("clipboard-images/"), "nothing pasted");
+    assert!(!rig.home.join("xrt").read_dir().map(|d| d.flatten().any(|e| e.path().join("clipboard-images").exists())).unwrap_or(false), "nothing stored");
+}
 
 #[allow(dead_code)]
 fn _paths(_: &Path) {}
+
+
+/// Regression (om1, where `/bin/sh` is Bash): without shell integration nothing ever cleared the
+/// "command executing" mark set on submit, so once Readline turned ECHO off at the next prompt the
+/// pane latched `!ECHO LOCK` / Raw PTY and `:quit --end`, `:window split` and Ctrl-Q went to the shell.
+#[test]
+fn bash_as_sh_keeps_colon_commands_after_a_command() {
+    let Some(rig) = Rig::with_bash_as_sh("bash-sh") else { return };
+    let (mut t, host, _shell) = first_run(&rig, 99999);
+    t.send(b":quit --end\r");
+    assert_eq!(t.wait_exit(), 0);
+    wait_for("the host to end", || !alive(host));
+}

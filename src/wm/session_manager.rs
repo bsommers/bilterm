@@ -187,8 +187,8 @@ impl WindowManager {
     }
 
     /// Starts a clean 1-pane session named `name` (or auto-generated if `None`) and makes it active.
-    /// The outgoing session keeps running in the background; only re-creating the active session
-    /// under its own name resets it in place. A name that is already live in the background is refused.
+    /// The outgoing session keeps running in the background; re-creating the active session under
+    /// its own name resets it in place, moving its running windows to `<name>-kept`. A name that is already live in the background is refused.
     /// When `blank` is `true`, clears initial command history and scrollback without saving the outgoing session.
     pub fn create_new_session(&mut self, name_opt: Option<&str>, blank: bool) -> Result<String> {
         let outgoing = sanitize_profile_name(&self.config.history_session);
@@ -230,9 +230,13 @@ impl WindowManager {
         let mut new_panes = BTreeMap::new();
         new_panes.insert(1, initial_pane);
         self.forget_all_pane_ids_before_replace();
-        if new_name != outgoing {
+        // Resetting the active session in place parks its running windows instead (#93).
+        let kept_note = if new_name != outgoing {
             self.park_active_session();
-        }
+            None
+        } else {
+            self.park_live_panes_before_reset()
+        };
         self.panes = new_panes;
         self.split_tree = SplitTree::new(1);
         self.z_stack = ZStack::new(1);
@@ -268,6 +272,9 @@ impl WindowManager {
         self.daemon_state.session_panes.insert(new_name.clone(), 1);
         self.reflow_default_viewport();
         self.rebalance_scrollback(Instant::now());
+        if let Some(note) = kept_note {
+            self.active_pane_mut().set_status_message(Some(note));
+        }
         Ok(new_name)
     }
 

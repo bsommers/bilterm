@@ -391,7 +391,7 @@ impl WindowManager {
 
         for (sess_name, snap) in entry.snapshot_before {
             if sess_name == self.config.history_session {
-                self.apply_saved_session_snapshot(&snap);
+                self.apply_saved_session_snapshot_keeping_live(&snap);
             } else {
                 self.layout_profiles_mem.insert(sess_name.clone(), snap);
             }
@@ -505,8 +505,8 @@ impl WindowManager {
             .unwrap_or(false)
     }
 
-    /// `:session restore <name>` / `session.restore`: restoring the active session reloads it in
-    /// place; any other saved session is switched to like `:session switch`, so the outgoing
+    /// `:session restore <name>` / `session.restore`: restoring the active session reloads its
+    /// layout in place, keeping running windows (rebound by id, the rest parked); any other saved session is switched to like `:session switch`, so the outgoing
     /// session's programs keep running in the background instead of being dropped (#93).
     pub fn restore_session_keeping_programs(&mut self, name: &str) -> crate::error::Result<usize> {
         let target = crate::wm::layout_profile::sanitize_profile_name(name);
@@ -520,7 +520,7 @@ impl WindowManager {
                 .switch_to_session_preserving_panes(&target)
                 .map_err(crate::error::BiltermError::Config);
         }
-        self.restore_session(name)
+        self.restore_session_impl(name, true)
     }
 
     /// Switches to session `target`, keeping the outgoing session's panes alive in

@@ -26,6 +26,25 @@ pub fn quote_path_for_paste(path: &str, windows: bool) -> String {
 pub fn paste_image_into_pane(pane: &mut CompositePane) -> Result<StoredImage, ImageError> {
     let settings = pane.image_paste();
     let result = if settings.enabled { clipboard_image::acquire(&settings.limits) } else { Err(ImageError::Disabled) };
+    deliver_image_result(pane, result)
+}
+
+/// Pastes the path of an image a thin client captured on its own machine and uploaded (bytes
+/// already size-checked on the wire): validates and stores it exactly like a host-clipboard image,
+/// then pastes the path. Only the `path` delivery applies (`passthrough` needs the host clipboard).
+pub fn paste_uploaded_image_into_pane(pane: &mut CompositePane, bytes: &[u8]) -> Result<StoredImage, ImageError> {
+    let settings = pane.image_paste();
+    let result = if !settings.enabled {
+        Err(ImageError::Disabled)
+    } else if settings.delivery != ImageDelivery::Path {
+        Err(ImageError::NotPathDelivery)
+    } else {
+        clipboard_image::store_bytes(bytes, &settings.limits)
+    };
+    deliver_image_result(pane, result)
+}
+
+fn deliver_image_result(pane: &mut CompositePane, result: Result<StoredImage, ImageError>) -> Result<StoredImage, ImageError> {
     match &result {
         Ok(img) => {
             let shown = img.path.display().to_string();

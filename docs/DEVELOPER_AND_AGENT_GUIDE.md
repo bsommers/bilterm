@@ -560,6 +560,7 @@ One implementation behind every surface: `ClipboardWindowOp::PasteImage` (`:past
 - `store.rs`: private dir (`secure_fs`), content-addressed names `img-<pid>-<hash>.<ext>`, LRU to the disk budget, startup orphan sweep (own pid, dead pid, or older than 24 h).
 - `mod.rs`: `acquire(limits)` reserves the read buffer against `max_memory_bytes` before reading, then sniffs, checks dimensions, stores. Test hooks: `set_test_image_source`, `set_test_store_dir`.
 - Tests: unit tests in each file; `tests/clipboard_image_paste.rs` drives smart `Ctrl+V`, colon, leader, RPC and MCP headlessly with a fake source (no real clipboard is touched in automated test processes).
+- Thin client (`bilterm --thin`): `Ctrl+V` captures on the client (`src/thin/imgup.rs`) and uploads `ImageChunk`s; the host assembles them (`attach::sideband::UploadState`, size/budget/order checks) and calls `WindowManager::paste_uploaded_image` -> `input::paste_uploaded_image_into_pane` (`store_bytes`, same quoting and status). Design: `docs/plans/thin-client-ui.md` section 2.3.6.
 - Uniformity exception: no dedicated global chord (smart `Ctrl+V` and the leader chord cover keyboard use); the CLIPBOARD window has no image chip because media entries hold no bytes (the registry keeps references only).
 
 ---

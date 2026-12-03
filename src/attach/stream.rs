@@ -9,6 +9,7 @@ use super::limits::{KICK_DEADLINE, LAG_DEADLINE};
 use super::msg::{ByeReason, HostMsg};
 use super::outq::OutQueue;
 use super::session::ClientSession;
+use super::sideband::SurfaceSync;
 
 /// How a streaming step ended.
 #[derive(Debug, PartialEq, Eq)]
@@ -28,11 +29,19 @@ pub struct ConnStream {
     /// When the writer last made progress, or when the queue last became non-empty.
     stalled_since: Option<Duration>,
     resynced: bool,
+    /// Present when the client negotiated `surfaces` and attached to `@screen`.
+    surfaces: Option<SurfaceSync>,
 }
 
 impl ConnStream {
     pub fn new(session: ClientSession, guard: LeaveGuard) -> Self {
-        Self { session, _guard: guard, announced: None, have_frames: false, stalled_since: None, resynced: false }
+        Self { session, _guard: guard, announced: None, have_frames: false, stalled_since: None, resynced: false, surfaces: None }
+    }
+
+    /// Serves pixel `Surfaces` to this client (negotiated `surfaces` capability).
+    pub fn with_surfaces(mut self) -> Self {
+        self.surfaces = Some(SurfaceSync::new());
+        self
     }
 
     /// Notes a new publish (or the first one after joining).
@@ -73,6 +82,11 @@ impl ConnStream {
             if pump.kick {
                 return StreamEnd::Kick(ByeReason::LaggedResyncFailed);
             }
+            if let Some(m) = self.surfaces.as_mut().and_then(|s| s.next(published.surfaces.as_deref(), std::time::Instant::now()))
+                && !out.push(&m)
+            {
+                return StreamEnd::Overflow;
+            }
             if !out.is_empty() {
                 self.stalled_since = Some(now);
             }
@@ -94,6 +108,9 @@ impl ConnStream {
             self.resynced = true;
             if out.discard_unstarted() > 0 {
                 self.session.discard_unsent();
+                if let Some(s) = self.surfaces.as_mut() {
+                    s.reset();
+                }
             }
         }
         StreamEnd::Continue

@@ -126,6 +126,11 @@ impl ClientRegistry {
         self.clients.values().filter(|c| c.session.as_deref() == Some(super::compose::SCREEN_SESSION)).count()
     }
 
+    /// Number of `@screen` clients that offered capability `cap` in `Hello`.
+    pub fn screen_clients_with_cap(&self, cap: &str) -> usize {
+        self.clients.values().filter(|c| c.session.as_deref() == Some(super::compose::SCREEN_SESSION) && c.caps.iter().any(|x| x == cap)).count()
+    }
+
     /// Ids of the clients attached to the composed `@screen` session.
     pub fn screen_client_ids(&self) -> Vec<u64> {
         self.clients.values().filter(|c| c.session.as_deref() == Some(super::compose::SCREEN_SESSION)).map(|c| c.id).collect()

@@ -37,4 +37,14 @@ impl WindowManager {
             Err(e) => self.record_automation_error(e.to_string()),
         }
     }
+
+    /// Pastes an image a thin client captured and uploaded into the focused pane as its stored
+    /// path (same storage, quoting, status line and clipboard record as `:paste image`).
+    pub fn paste_uploaded_image(&mut self, bytes: &[u8]) {
+        let settings = self.config.clipboard.images.settings();
+        self.active_pane_mut().set_image_paste(settings);
+        if crate::input::paste_uploaded_image_into_pane(self.active_pane_mut(), bytes).is_ok() {
+            self.sync_clipboard_records();
+        }
+    }
 }

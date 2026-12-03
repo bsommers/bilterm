@@ -32,6 +32,8 @@ pub enum ImageError {
     Timeout,
     Busy,
     Disabled,
+    /// A client upload needs `delivery = "path"`.
+    NotPathDelivery,
     NotAnImage(String),
     DimensionsTooLarge { width: u32, height: u32 },
     ToolMissing(String),
@@ -46,6 +48,7 @@ impl std::fmt::Display for ImageError {
             Self::Timeout => write!(f, "Reading the clipboard image timed out"),
             Self::Busy => write!(f, "Another image paste is in progress (memory budget)"),
             Self::Disabled => write!(f, "Image paste is disabled ([clipboard.images] enabled = false)"),
+            Self::NotPathDelivery => write!(f, "Image upload needs [clipboard.images] delivery = \"path\""),
             Self::NotAnImage(why) => write!(f, "Clipboard data is not a supported image: {why}"),
             Self::DimensionsTooLarge { width, height } => write!(f, "Clipboard image {width}x{height} exceeds the dimension limit"),
             Self::ToolMissing(why) => write!(f, "No clipboard image tool available: {why}"),
@@ -161,6 +164,50 @@ impl Drop for Reservation {
     fn drop(&mut self) {
         IN_FLIGHT.fetch_sub(self.0, Ordering::SeqCst);
     }
+}
+
+/// A byte budget for buffers held while an image is assembled (client uploads). Separate from the
+/// local-read budget so a flood of uploads cannot starve a local `Ctrl+V` and vice versa; both are
+/// capped by `max_memory_bytes`.
+#[derive(Debug, Default)]
+pub struct MemBudget(AtomicUsize);
+
+impl MemBudget {
+    /// Bytes currently held.
+    pub fn used(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// Reserves `bytes` unless that would push the total over `cap` (`Busy`).
+    pub fn reserve(self: &Arc<Self>, bytes: usize, cap: usize) -> Result<MemoryHold, ImageError> {
+        let mut cur = self.0.load(Ordering::SeqCst);
+        loop {
+            let next = cur.checked_add(bytes).filter(|n| *n <= cap).ok_or(ImageError::Busy)?;
+            match self.0.compare_exchange(cur, next, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => return Ok(MemoryHold { budget: self.clone(), bytes }),
+                Err(seen) => cur = seen,
+            }
+        }
+    }
+}
+
+/// A held share of a [`MemBudget`]; released on drop.
+#[derive(Debug)]
+pub struct MemoryHold {
+    budget: Arc<MemBudget>,
+    bytes: usize,
+}
+
+impl Drop for MemoryHold {
+    fn drop(&mut self) {
+        self.budget.0.fetch_sub(self.bytes, Ordering::SeqCst);
+    }
+}
+
+/// The process-wide budget for client image uploads.
+pub fn shared_upload_budget() -> Arc<MemBudget> {
+    static BUDGET: std::sync::OnceLock<Arc<MemBudget>> = std::sync::OnceLock::new();
+    BUDGET.get_or_init(Arc::default).clone()
 }
 
 fn current_source() -> Result<Arc<dyn ImageSource>, ImageError> {

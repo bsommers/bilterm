@@ -1,5 +1,7 @@
 //! Coverage for `pane::typography`: resolution names, px-per-cell, font presets and `:font` commands.
 
+mod common;
+
 use bilterm::pane::typography::{
     extract_ttf_url_from_google_css, parse_google_font_family, CanvasResolution, FontFamilyPreset,
     PaneFontOptions,
@@ -11,6 +13,7 @@ fn run(o: &mut PaneFontOptions, cmd: &str) -> Result<String, String> {
 
 #[test]
 fn resolution_names_parse_with_aliases_case_and_whitespace() {
+    let _home = common::sandbox_user_dirs();
     use CanvasResolution::*;
     for (n, want) in [
         ("auto", Auto), ("Native", Auto), (" HiDPI ", Auto), ("1x", Scale1x), ("SD", Scale1x),
@@ -24,6 +27,7 @@ fn resolution_names_parse_with_aliases_case_and_whitespace() {
 
 #[test]
 fn custom_resolution_is_clamped_and_rejects_garbage() {
+    let _home = common::sandbox_user_dirs();
     assert_eq!(
         CanvasResolution::from_name("1024x768"),
         Some(CanvasResolution::Custom { width: 1024, height: 768 })
@@ -39,6 +43,7 @@ fn custom_resolution_is_clamped_and_rejects_garbage() {
 
 #[test]
 fn fixed_resolutions_resolve_px_per_cell() {
+    let _home = common::sandbox_user_dirs();
     assert_eq!(CanvasResolution::Scale1x.resolve_px_per_cell(80, 24), (8, 16));
     assert_eq!(CanvasResolution::Scale2x.resolve_px_per_cell(80, 24), (16, 32));
     assert_eq!(CanvasResolution::Scale4x.resolve_px_per_cell(80, 24), (32, 64));
@@ -53,6 +58,7 @@ fn fixed_resolutions_resolve_px_per_cell() {
 
 #[test]
 fn resolution_floors_apply_and_zero_grid_does_not_panic() {
+    let _home = common::sandbox_user_dirs();
     assert_eq!(CanvasResolution::Hd720p.resolve_px_per_cell(1000, 1000), (4, 8));
     assert_eq!(
         CanvasResolution::Custom { width: 16, height: 16 }.resolve_px_per_cell(1000, 1000),
@@ -66,6 +72,7 @@ fn resolution_floors_apply_and_zero_grid_does_not_panic() {
 
 #[test]
 fn resolution_labels_are_distinct_and_descriptive() {
+    let _home = common::sandbox_user_dirs();
     use CanvasResolution::*;
     let all = [
         Auto, Scale1x, Scale2x, Scale4x, Hd720p, FullHd1080p, UltraHd4k,
@@ -82,6 +89,7 @@ fn resolution_labels_are_distinct_and_descriptive() {
 
 #[test]
 fn every_preset_has_name_badge_and_candidates_and_name_round_trips() {
+    let _home = common::sandbox_user_dirs();
     let presets = [
         FontFamilyPreset::Ibm3270, FontFamilyPreset::BorlandDosVga, FontFamilyPreset::Tektronix4014,
         FontFamilyPreset::JetBrainsMono, FontFamilyPreset::FiraCode, FontFamilyPreset::IosevkaTerm,
@@ -104,6 +112,7 @@ fn every_preset_has_name_badge_and_candidates_and_name_round_trips() {
 
 #[test]
 fn next_preset_cycle_visits_every_builtin_then_wraps() {
+    let _home = common::sandbox_user_dirs();
     let mut p = FontFamilyPreset::CascadiaCode;
     let mut seen = vec![p.clone()];
     for _ in 0..13 {
@@ -124,6 +133,7 @@ fn next_preset_cycle_visits_every_builtin_then_wraps() {
 
 #[test]
 fn effective_size_and_scale_apply_defaults_and_clamps() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     assert!(!o.has_custom_overrides());
     assert_eq!(o.effective_size_pt_with_defaults(12, 100), 12);
@@ -141,6 +151,7 @@ fn effective_size_and_scale_apply_defaults_and_clamps() {
 
 #[test]
 fn every_override_field_counts_as_custom() {
+    let _home = common::sandbox_user_dirs();
     let base = PaneFontOptions::default();
     for o in [
         PaneFontOptions { family: FontFamilyPreset::Hack, ..base.clone() },
@@ -156,6 +167,7 @@ fn every_override_field_counts_as_custom() {
 
 #[test]
 fn status_and_list_and_empty_command() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     let s = run(&mut o, "").unwrap();
     assert!(s.starts_with("PANE FONT: family='IBM 3270' size=12pt (100%)"), "{s}");
@@ -166,6 +178,7 @@ fn status_and_list_and_empty_command() {
 
 #[test]
 fn cycle_reset_and_scale_steps() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     run(&mut o, "cycle").unwrap();
     assert_eq!(o.family, FontFamilyPreset::BorlandDosVga);
@@ -191,6 +204,7 @@ fn cycle_reset_and_scale_steps() {
 
 #[test]
 fn bold_italic_double_take_on_off_and_toggle() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     for (cmd, get) in [
         ("bold", (|o: &PaneFontOptions| o.bold) as fn(&PaneFontOptions) -> bool),
@@ -219,6 +233,7 @@ fn bold_italic_double_take_on_off_and_toggle() {
 
 #[test]
 fn size_and_scale_commands_clamp_and_report_usage() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     run(&mut o, "size 14pt").unwrap();
     assert_eq!(o.size_pt, Some(14));
@@ -239,6 +254,7 @@ fn size_and_scale_commands_clamp_and_report_usage() {
 
 #[test]
 fn custom_family_and_add_usage() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     run(&mut o, "custom \"Comic Mono\"").unwrap();
     assert_eq!(o.family, FontFamilyPreset::Custom("Comic Mono".into()));
@@ -252,6 +268,7 @@ fn custom_family_and_add_usage() {
 
 #[test]
 fn bare_preset_with_optional_size_or_scale_argument() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     run(&mut o, "jetbrains").unwrap();
     assert_eq!(o.family, FontFamilyPreset::JetBrainsMono);
@@ -270,6 +287,7 @@ fn bare_preset_with_optional_size_or_scale_argument() {
 
 #[test]
 fn bare_numeric_forms_and_multiword_family() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     run(&mut o, "16pt").unwrap();
     assert_eq!(o.size_pt, Some(16));
@@ -305,6 +323,7 @@ fn bare_numeric_forms_and_multiword_family() {
 
 #[test]
 fn scan_subcommand_scans_and_reports_count() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     let temp_dir = std::env::temp_dir().join(format!("bilterm-font-scan-test-{}", std::process::id()));
     std::fs::create_dir_all(&temp_dir).unwrap();
@@ -324,6 +343,7 @@ fn scan_subcommand_scans_and_reports_count() {
 
 #[test]
 fn google_font_url_parsing_and_css_extraction() {
+    let _home = common::sandbox_user_dirs();
     assert_eq!(
         parse_google_font_family("https://fonts.google.com/specimen/VT323?preview.script=Latn").unwrap(),
         "VT323"
@@ -361,6 +381,7 @@ fn google_font_url_parsing_and_css_extraction() {
 
 #[test]
 fn google_font_subcommand_offline_preset_resolution() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     let res = run(
         &mut o,
@@ -377,6 +398,7 @@ fn google_font_subcommand_offline_preset_resolution() {
 
 #[test]
 fn font_add_synthetic_zip_or_source() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     let font_src = std::path::Path::new("assets/fonts/VT323-Regular.ttf");
     assert!(font_src.exists(), "bundled VT323-Regular.ttf must exist");
@@ -406,6 +428,7 @@ fn font_add_synthetic_zip_or_source() {
 
 #[test]
 fn unknown_option_reports_usage() {
+    let _home = common::sandbox_user_dirs();
     let mut o = PaneFontOptions::default();
     let e = run(&mut o, "frobnicate").unwrap_err();
     assert!(e.contains("Unknown :font option 'frobnicate'"), "{e}");

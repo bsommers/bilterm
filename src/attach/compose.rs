@@ -296,6 +296,8 @@ pub enum ComposeRequest {
     /// A chunked paste exceeded its limit: drop the chunks buffered so far for `client`, and (when
     /// `more`) the rest of that paste up to its final chunk.
     PasteAbort { client: u64, more: bool },
+    /// A complete, size-checked client image upload: store it and paste its path into the focused pane.
+    Image { client: u64, image: std::sync::Arc<super::sideband::UploadedImage> },
 }
 
 pub type ComposeSink = tokio::sync::mpsc::Sender<ComposeRequest>;

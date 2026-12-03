@@ -26,6 +26,7 @@ use super::msg::{ByeReason, ClientMsg, ErrorCode, HostMsg, MsgError, Role};
 use super::outq::OutQueue;
 use super::registry::ClientSlot;
 use super::session::{AckError, ClientSession};
+use super::sideband::{upload_bucket, UploadState, CAP_IMAGE_UPLOAD, CAP_SURFACES};
 use super::size_owner::SizeError;
 use super::stream::{ConnStream, StreamEnd};
 use crate::colon_command::parse_colon_command;
@@ -193,6 +194,10 @@ where
 struct Negotiated {
     /// Proto >= 2, both sides listed `compose`, and the host can serve it.
     compose: bool,
+    /// `compose` plus both sides listed `surfaces` (the client paints kitty-graphics pixels).
+    surfaces: bool,
+    /// `compose` plus both sides listed `image_upload` (client-side image paste).
+    image_upload: bool,
 }
 
 async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(io: &mut Io<S>, slot: &ClientSlot, host: &HostInfo) -> Result<Negotiated, ConnEnd> {
@@ -228,10 +233,18 @@ async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(io: &mut Io<S>, slot: &Cli
         }
     };
     let compose = proto >= 2 && host.compose.is_some() && host.hub.is_some() && caps.iter().any(|c| c == CAP_COMPOSE);
+    let surfaces = compose && caps.iter().any(|c| c == CAP_SURFACES);
+    let image_upload = compose && caps.iter().any(|c| c == CAP_IMAGE_UPLOAD);
     slot.registry().lock().set_hello(slot.id(), client_kind, client_name, caps);
-    let mut host_caps: Vec<String> = host.caps.iter().filter(|c| *c != CAP_COMPOSE).cloned().collect();
+    let mut host_caps: Vec<String> = host.caps.iter().filter(|c| ![CAP_COMPOSE, CAP_SURFACES, CAP_IMAGE_UPLOAD].contains(&c.as_str())).cloned().collect();
     if compose {
         host_caps.push(CAP_COMPOSE.to_string());
+    }
+    if surfaces {
+        host_caps.push(CAP_SURFACES.to_string());
+    }
+    if image_upload {
+        host_caps.push(CAP_IMAGE_UPLOAD.to_string());
     }
     let ok = HostMsg::HelloOk {
         proto,
@@ -243,7 +256,7 @@ async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(io: &mut Io<S>, slot: &Cli
         sessions: Vec::new(),
         client_id: slot.id(),
     };
-    if io.send(&ok).await { Ok(Negotiated { compose }) } else { Err(ConnEnd::WriteFailed) }
+    if io.send(&ok).await { Ok(Negotiated { compose, surfaces, image_upload }) } else { Err(ConnEnd::WriteFailed) }
 }
 
 fn refuse(reason: String) -> HostMsg {
@@ -302,6 +315,10 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
         control: TokenBucket::new(cfg.control_per_sec as usize, (cfg.control_per_sec.max(1) * CONTROL_BURST / MAX_CONTROL_PER_SEC) as usize),
         compose: neg.compose,
         paste_total: 0,
+        surfaces: neg.surfaces,
+        image_upload: neg.image_upload,
+        upload: UploadState::default(),
+        upload_bucket: upload_bucket(),
     };
     let mut streaming: Option<StreamState> = None;
     let mut frames_rx: Option<watch::Receiver<Arc<super::hub::Published>>> = None;
@@ -449,6 +466,12 @@ pub(super) struct Limits {
     pub(super) compose: bool,
     /// Bytes of the paste currently being chunked in (`Paste.more`); reset when it completes.
     pub(super) paste_total: usize,
+    /// `surfaces` / `image_upload` were negotiated.
+    pub(super) surfaces: bool,
+    pub(super) image_upload: bool,
+    /// The image upload being assembled and its byte-rate bucket.
+    pub(super) upload: UploadState,
+    pub(super) upload_bucket: TokenBucket,
 }
 
 pub(super) enum Step {
@@ -495,10 +518,13 @@ fn handle(
             slot.registry().lock().set_attached(slot.id(), session, role, cols, rows);
             match joined {
                 Some(j) => Step::Attached(Box::new(Streaming {
-                    conn: ConnStream::new(
-                        if screen { ClientSession::new_screen(role) } else { ClientSession::new(role, pane_filter.as_deref()) },
-                        j.guard,
-                    ),
+                    conn: {
+                        let c = ConnStream::new(
+                            if screen { ClientSession::new_screen(role) } else { ClientSession::new(role, pane_filter.as_deref()) },
+                            j.guard,
+                        );
+                        if screen && limits.surfaces { c.with_surfaces() } else { c }
+                    },
                     frames: j.frames,
                     replies: j.replies,
                 })),
@@ -514,7 +540,7 @@ fn handle(
             }
         }
         ClientMsg::ClipboardReply { .. } => Step::Continue,
-        m @ (ClientMsg::Event { .. } | ClientMsg::ClientInfo { .. } | ClientMsg::Env { .. }) => {
+        m @ (ClientMsg::Event { .. } | ClientMsg::ClientInfo { .. } | ClientMsg::Env { .. } | ClientMsg::ImageChunk { .. }) => {
             super::conn_compose::handle(slot, host, limits, m)
         }
         ClientMsg::Ack { pane, seq } => match stream {

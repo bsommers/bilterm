@@ -14,13 +14,18 @@ use tokio::signal::unix::{signal, Signal, SignalKind};
 
 use super::blit::{blit, osc52_sequence, title_sequence};
 use super::ensure::host_may_return;
+use super::imgup::{self, Capture, Uploader};
 use super::screen::{Applied, Screen};
+use super::surfaces::SurfaceView;
 use super::translate::{translate, Dropped, EventQueue};
 use crate::attach::client::link::{connect_unix_with, ComposeOpts, Link, LinkError};
 use crate::attach::client::{EXIT_DETACHED, EXIT_IO, EXIT_KICKED, EXIT_PROTOCOL, EXIT_REFUSED};
 use crate::attach::compose::SCREEN_PANE;
 use crate::attach::limits::{MAX_ATTACH_COLS, MAX_ATTACH_ROWS};
 use crate::attach::msg::{ByeReason, ClientMsg, ErrorCode, Role};
+use crate::attach::compose::ClientEvent;
+use crate::attach::sideband::CAP_IMAGE_UPLOAD;
+use crate::clipboard_image::ImageLimits;
 
 const TICK: Duration = Duration::from_millis(25);
 const PING_EVERY: Duration = Duration::from_secs(10);
@@ -55,6 +60,30 @@ pub struct Target {
     pub name: String,
     pub sock: PathBuf,
     pub opts: ComposeOpts,
+    /// Size caps for a clipboard image this client uploads (`[clipboard.images]`, default 10 MiB).
+    pub image_limits: ImageLimits,
+}
+
+/// Sideband state that outlives one link: painted pixel surfaces and the image-upload counter.
+struct Side {
+    view: SurfaceView,
+    limits: ImageLimits,
+    next_upload: u64,
+}
+
+/// A `Ctrl+V` whose clipboard is being probed off-thread: its key events are held back (and the
+/// events typed meanwhile, in order) until we know whether it was an image.
+struct Probe {
+    rx: tokio::sync::oneshot::Receiver<Capture>,
+    key: Vec<ClientEvent>,
+    held: Vec<ClientEvent>,
+}
+
+async fn probe_done(p: &mut Option<Probe>) -> Capture {
+    match p.as_mut() {
+        Some(pr) => (&mut pr.rx).await.unwrap_or(Capture::NoImage),
+        None => std::future::pending().await,
+    }
 }
 
 enum Drive {
@@ -93,6 +122,13 @@ fn write_terminal(bytes: &[u8]) {
 
 /// Runs the session until it ends; the terminal must already be in raw/alt-screen mode.
 pub async fn run(target: &Target, link: Link<UnixStream>) -> Outcome {
+    let mut side = Side { view: SurfaceView::new(super::term::pixel_surfaces_enabled(), crate::tmux::TmuxEnv::detect().is_some()), limits: target.image_limits, next_upload: 0 };
+    let outcome = run_with(target, link, &mut side).await;
+    let _ = side.view.clear_all(&mut io::stdout());
+    outcome
+}
+
+async fn run_with(target: &Target, link: Link<UnixStream>, side: &mut Side) -> Outcome {
     let mut signals = match Signals::new() {
         Ok(s) => s,
         Err(e) => return out(EXIT_IO, format!("cannot install signal handlers: {e}")),
@@ -106,10 +142,11 @@ pub async fn run(target: &Target, link: Link<UnixStream>) -> Outcome {
     let mut link = link;
     let mut pending: Option<String> = skew_notice(&link.info.host_version);
     loop {
-        match drive(&mut term, &mut events, &mut signals, &mut screen, &mut link, pending.take()).await {
+        match drive(&mut term, &mut events, &mut signals, &mut screen, &mut link, side, pending.take()).await {
             Drive::Exit(o) => return o,
             Drive::Lost { why, deliberate } => {
                 let old_pid = link.info.host_pid;
+                let _ = side.view.render(&mut io::stdout(), false, terminal_size()); // pixels would sit over the notice
                 match reconnect(&mut term, &mut events, &mut signals, &mut screen, target, &why, deliberate).await {
                     Ok(l) => {
                         let restarted = restart_notice(deliberate, old_pid, l.info.host_pid);
@@ -153,7 +190,7 @@ fn bye(reason: ByeReason) -> Result<Outcome, (String, bool)> {
     }
 }
 
-async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals, screen: &mut Screen, link: &mut Link<UnixStream>, first_notice: Option<String>) -> Drive {
+async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals, screen: &mut Screen, link: &mut Link<UnixStream>, side: &mut Side, first_notice: Option<String>) -> Drive {
     let mut queue = EventQueue::new();
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -161,6 +198,10 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
     let mut last_ping = Instant::now();
     let mut ping_n = 0u64;
     let mut dirty = true;
+    let can_upload = link.info.caps.iter().any(|c| c == CAP_IMAGE_UPLOAD);
+    let mut probe: Option<Probe> = None;
+    let mut upload: Option<Uploader> = None;
+    let mut bad_pixels_noted = false;
     // A reconnect starts from a fresh keyboard: nothing typed during the outage is replayed.
     macro_rules! say {
         ($($a:tt)*) => {{ notice = Some((format!($($a)*), Instant::now(), NOTICE_TTL)); dirty = true; }};
@@ -173,6 +214,9 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
                 return Drive::Exit(out(EXIT_IO, format!("terminal error: {e}")));
             }
         }
+        // Pixels (kitty graphics) go over the cells just drawn; cheap when nothing changed. A
+        // terminal write failure here is not worth ending the session for.
+        let _ = side.view.render(&mut io::stdout(), notice.is_none(), terminal_size());
         let lost: String = tokio::select! {
             _ = signals.hup.recv() => return Drive::Exit(out(EXIT_DETACHED, "")),
             _ = signals.term.recv() => return Drive::Exit(out(EXIT_DETACHED, "")),
@@ -181,10 +225,23 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
                     Some(Ok(ev)) => {
                         if matches!(ev, Event::Resize(..)) {
                             let _ = term.autoresize();
+                            let _ = side.view.invalidate(&mut io::stdout()); // a resize clears the terminal's images
                             dirty = true;
                         }
                         match translate(&ev, pixel_size()) {
-                            Ok(list) => list.into_iter().for_each(|e| { queue.push(e); }),
+                            Ok(list) => {
+                                if can_upload && probe.is_none() && upload.is_none() && imgup::is_plain_ctrl_v(&ev) {
+                                    // Ask the local clipboard for an image before the host sees this Ctrl+V.
+                                    let (tx, rx) = tokio::sync::oneshot::channel();
+                                    let limits = side.limits;
+                                    tokio::task::spawn_blocking(move || { let _ = tx.send(imgup::capture(&limits)); });
+                                    probe = Some(Probe { rx, key: list, held: Vec::new() });
+                                } else if let Some(p) = probe.as_mut() {
+                                    p.held.extend(list);
+                                } else {
+                                    list.into_iter().for_each(|e| { queue.push(e); });
+                                }
+                            }
                             Err(Dropped::PasteTooLarge) => say!("paste too large: dropped"),
                             Err(Dropped::Unmappable) => {}
                         }
@@ -193,6 +250,23 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
                     // The terminal is gone (closed window, hangup): nothing to draw on, nothing to keep.
                     Some(Err(_)) | None => return Drive::Exit(out(EXIT_DETACHED, "")),
                 }
+            }
+            cap = probe_done(&mut probe) => {
+                if let Some(p) = probe.take() {
+                    match cap {
+                        Capture::Image(bytes) => {
+                            side.next_upload += 1;
+                            match Uploader::new(side.next_upload, bytes) {
+                                Some(u) => { upload = Some(u); say!("sending clipboard image to the host..."); }
+                                None => say!("clipboard image is empty or too large"),
+                            }
+                        }
+                        Capture::NoImage => p.key.into_iter().for_each(|e| { queue.push(e); }),
+                        Capture::Refused(why) => say!("{why}"),
+                    }
+                    p.held.into_iter().for_each(|e| { queue.push(e); });
+                }
+                if let Err(e) = flush(link, &mut queue).await { e.to_string() } else { continue }
             }
             msg = link.recv() => match msg {
                 Ok(m) => match screen.apply(m) {
@@ -205,6 +279,13 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
                         match link.send(&ClientMsg::Ack { pane: SCREEN_PANE, seq }).await { Ok(()) => continue, Err(e) => e.to_string() }
                     }
                     Ok(Applied::Bell) => { write_terminal(b"\x07"); continue }
+                    Ok(Applied::Surfaces { screen_cols, screen_rows, items }) => {
+                        if side.view.apply(screen_cols, screen_rows, &items).is_err() && !bad_pixels_noted {
+                            bad_pixels_noted = true;
+                            say!("ignored a malformed pixel frame from the host");
+                        }
+                        continue
+                    }
                     Ok(Applied::Clipboard { kind, data_b64 }) => {
                         let tmux = crate::tmux::TmuxEnv::detect().is_some();
                         if let Some(seq) = osc52_sequence(&kind, &data_b64, tmux) {
@@ -217,6 +298,11 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
                         Err((why, deliberate)) => return Drive::Lost { why, deliberate },
                     },
                     Ok(Applied::HostError(code, text)) => {
+                        if upload.take().is_some() {
+                            // The host refused the image (size, budget, role): stop sending the rest.
+                            say!("image paste refused by the host: {text}");
+                            continue
+                        }
                         match code {
                             ErrorCode::RateLimited => { queue.on_refused(Instant::now()); say!("host rate-limited input; backing off"); }
                             ErrorCode::ReadOnly => say!("host says this client is read-only"),
@@ -234,6 +320,16 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
                 if notice.as_ref().is_some_and(|(_, t, ttl)| now.duration_since(*t) > *ttl) {
                     notice = None;
                     dirty = true;
+                }
+                if let Some(m) = upload.as_mut().and_then(Uploader::next_msg) {
+                    let last = matches!(m, ClientMsg::ImageChunk { last: true, .. });
+                    if let Err(e) = link.send(&m).await {
+                        return Drive::Lost { why: e.to_string(), deliberate: false };
+                    }
+                    if last {
+                        upload = None;
+                        say!("clipboard image sent to the host");
+                    }
                 }
                 let sent = flush(link, &mut queue).await;
                 match sent {

@@ -21,7 +21,7 @@ use crate::ui::frame_sample;
 use crate::ui::pixel_canvas::wrap_tmux_dcs_passthrough;
 use crate::wm::WindowManager;
 
-mod encode;
+pub(crate) mod encode;
 pub use encode::{MAX_FRAME_BYTES, frame_fits};
 use encode::{encode_bmp_bgra, image_id, write_iterm2_image, write_kitty_chunked_rgba};
 
@@ -106,6 +106,9 @@ thread_local! {
     static TUI_FRAME_ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Set once per frame in [`begin_frame`]: an overlay or the layout hides pixel placements.
     static FRAME_BLOCKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Host compositor mode: record placements (for sideband `Surfaces`) while still painting the
+    /// half-block cells, so clients without pixel support keep a faithful picture.
+    static COLLECTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     #[cfg(test)]
     static PROTO_OVERRIDE: std::cell::Cell<Option<TuiPixelProto>> = const { std::cell::Cell::new(None) };
 }
@@ -138,6 +141,39 @@ pub fn begin_frame(wm: &WindowManager, viewport: Rect) -> TuiFrameGuard {
     FRAME_BLOCKED.with(|f| f.set(has_blocking_overlay(wm, viewport)));
     FRAME_PLACEMENTS.with(|p| p.borrow_mut().clear());
     TuiFrameGuard
+}
+
+/// RAII guard of a host compose pass that collects media placements (see [`begin_collect`]).
+pub struct CollectGuard;
+
+impl Drop for CollectGuard {
+    fn drop(&mut self) {
+        COLLECTING.with(|f| f.set(false));
+    }
+}
+
+/// Starts collecting visible browser/video canvas placements during a host compose pass. Cells
+/// are painted as half-blocks as usual; the placements are read back with [`take_collected`].
+pub fn begin_collect(wm: &WindowManager, viewport: Rect) -> CollectGuard {
+    COLLECTING.with(|f| f.set(true));
+    FRAME_BLOCKED.with(|f| f.set(has_blocking_overlay(wm, viewport)));
+    FRAME_PLACEMENTS.with(|p| p.borrow_mut().clear());
+    CollectGuard
+}
+
+/// `true` during a collecting host compose pass and while no overlay hides pixel placements.
+pub fn collecting() -> bool {
+    COLLECTING.with(std::cell::Cell::get) && !FRAME_BLOCKED.with(std::cell::Cell::get)
+}
+
+/// `true` when the collecting pass decided overlays hide every pixel placement this frame.
+pub fn collect_blocked() -> bool {
+    FRAME_BLOCKED.with(std::cell::Cell::get)
+}
+
+/// Drains the placements recorded during a collecting pass: `(pane_id, is_video, rect, theme)`.
+pub fn take_collected() -> Vec<(usize, bool, Rect, Option<PageThemeRgb>)> {
+    FRAME_PLACEMENTS.with(|p| std::mem::take(&mut *p.borrow_mut())).into_iter().map(|m| (m.pane_id, m.is_video, m.rect, m.theme)).collect()
 }
 
 /// `true` while inside a live TUI draw pass with opt-in true-pixel rendering enabled and no
