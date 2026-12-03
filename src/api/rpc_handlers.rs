@@ -180,7 +180,7 @@ impl AutomationControlPlane {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map_or_else(|| self.wm.config().history_session.clone(), str::to_string);
-        let count = self.wm.restore_session(&name).map_err(|e| e.to_string())?;
+        let count = self.wm.restore_session_keeping_programs(&name).map_err(|e| e.to_string())?;
         let note = self.wm.take_restore_note().map_or(JsonValue::Null, JsonValue::String);
         Ok(JsonValue::obj([
             ("restored", JsonValue::Bool(true)),
