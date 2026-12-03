@@ -8,6 +8,7 @@
 //!
 //! The remote command is an argv, never a shell line: `BILTERM_REMOTE_COMMAND` is split on
 //! whitespace and the token `{dest}` is replaced by the destination (no `{dest}`: it is not added).
+//! On a reconnect, `--no-start` is appended when the argv runs `attach-proxy` (default or template).
 
 use std::path::PathBuf;
 
@@ -98,7 +99,13 @@ pub fn expand_template(template: &str, dest: &str) -> Result<Vec<String>, String
 pub fn remote_argv(dest: &str, template: Option<&str>, reconnect: bool) -> Result<Vec<String>, String> {
     validate_dest(dest)?;
     match template.filter(|t| !t.trim().is_empty()) {
-        Some(t) => expand_template(t, dest),
+        Some(t) => expand_template(t, dest).map(|mut argv| {
+            // A template that runs `attach-proxy` gets the same reconnect rule as the default.
+            if reconnect && argv.iter().any(|a| a == "attach-proxy") && !argv.iter().any(|a| a == "--no-start") {
+                argv.push("--no-start".to_string());
+            }
+            argv
+        }),
         None => Ok(default_remote_argv(dest, reconnect)),
     }
 }
@@ -155,6 +162,9 @@ mod tests {
         assert!(b.windows(2).any(|w| w == ["-o", "BatchMode=yes"]) && b.iter().position(|x| x == "--") < b.iter().position(|x| x == "h"));
         assert_eq!(b.last().map(String::as_str), Some("--no-start"), "a reconnect never starts the remote host");
         assert_eq!(remote_argv("h", Some("relay {dest}"), true).unwrap(), v(&["relay", "h"]));
+        assert_eq!(remote_argv("h", Some("ssh -p 2 {dest} bilterm attach-proxy"), true).unwrap().last().map(String::as_str), Some("--no-start"));
+        assert_eq!(remote_argv("h", Some("ssh {dest} bilterm attach-proxy"), false).unwrap().last().map(String::as_str), Some("attach-proxy"), "the launch may start the host");
+        assert_eq!(remote_argv("h", Some("bilterm attach-proxy --no-start"), true).unwrap().iter().filter(|a| *a == "--no-start").count(), 1);
         assert!(remote_argv("-x", Some("relay {dest}"), false).is_err(), "validated even with a template");
     }
 }

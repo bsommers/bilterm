@@ -13,6 +13,7 @@ pub mod handshake;
 pub mod host;
 pub mod hub;
 pub mod outq;
+pub mod proxy;
 pub mod stream;
 pub mod input;
 pub mod diff;

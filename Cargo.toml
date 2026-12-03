@@ -55,11 +55,6 @@ tokio = { version = "1.44.0", features = ["test-util"] }
 
 # Line tables keep file:line in backtraces but cut a full test build ~19G -> ~9G (with deps below; worktrees on quota'd /tmp
 # ran out of space). Set `CARGO_PROFILE_DEV_DEBUG=true` for full debug info when you need a debugger.
-# Doubles as the `--remote` stand-in relay (`--bt-relay`), so it owns `main`.
-[[test]]
-name = "thin_remote_e2e"
-harness = false
-
 [profile.dev]
 debug = "line-tables-only"
 
