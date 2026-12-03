@@ -138,6 +138,27 @@ Quitting the UI (`Ctrl+Q`, `:quit`, window close) never ends a terminal: every l
 - Image paste: with an image on your desktop clipboard, `Ctrl+V` in the thin client reads it on your machine (the background host usually has no desktop), uploads it to the host and pastes its private file path into the focused window, exactly like the in-process paste. Limits from your `[clipboard.images]` (default 10 MiB per image, 32 MiB of upload buffers, 256 MiB on disk, nothing kept after the host ends). An image over the limit is refused with a notice and nothing is pasted. With text on the clipboard `Ctrl+V` behaves as before. `:paste image` and the leader chord still read the host's clipboard.
 - Clipboard: programs that write the clipboard with OSC 52 reach your real terminal's clipboard; OSC 52 read requests are never answered (a program cannot read your clipboard), as in the in-process UI.
 
+## Thin client on another machine: `--remote` and `--socket` (unix)
+
+Your terminals can live on one machine (a workstation, a server) while the UI runs on another (your laptop). There are three ways to do it:
+
+| Command (run on your laptop) | What runs where | Use it when |
+|---|---|---|
+| `ssh -t server bilterm --thin` | The thin client itself runs on the server, inside the ssh session; your laptop only runs `ssh`. | Simplest; nothing to install on the laptop. Local clipboard images and the local `DISPLAY` are the server's, not the laptop's. |
+| `bilterm --thin --remote [user@]server` (or just `bilterm --remote server`) | The thin client runs on the laptop; it spawns `ssh -T ... -- server bilterm attach-proxy`, which finds or starts the host `main` on the server and relays the attach protocol over the ssh channel. | You want the laptop's clipboard (image paste uploads the pixels), terminal graphics, `oom_score_adj` and environment, and a client that reconnects by itself when the link drops. |
+| `ssh -N -L "$HOME/.bt-main.sock:/run/user/1000/bilterm/host-main.attach.sock" server` then `bilterm --socket "$HOME/.bt-main.sock"` (the server path is `$XDG_RUNTIME_DIR/bilterm/host-main.attach.sock` there) | ssh forwards the server's attach socket to a local unix socket; the thin client connects to it. | You already keep an ssh tunnel open, or want one long-lived forward shared by several launches. The host must already be running on the server (`--socket` never starts one). |
+
+`--remote` and `--socket` select the thin client by themselves (no `--thin` needed) and cannot be combined.
+
+- **`bilterm` must be installed and on the remote `PATH`** of a non-interactive ssh session (`ssh server bilterm --version` must work). If it lives elsewhere, override the remote command: `BILTERM_REMOTE_COMMAND="ssh -p 2222 {dest} /opt/bilterm/bin/bilterm attach-proxy"`. The value is split on whitespace into an argv (never run through a shell) and the token `{dest}` becomes the `--remote` argument; without `{dest}` the destination is not added.
+- The first connection is made before the UI takes over the terminal, so ssh can ask for a passphrase, a password or a host-key confirmation as usual. Reconnects run in the background with `BatchMode=yes` and `attach-proxy --no-start` (they never prompt and never start a new remote host): use an ssh agent or keys for unattended reconnects.
+- The status line says `attached to host main on server`. If the link drops (laptop sleeps, Wi-Fi changes), the last frame stays on screen with `connection to server lost (...); reconnecting... Ctrl-C to quit`, and the client keeps trying for 60 s, like the local client. When ssh fails, its own last stderr lines (`Could not resolve hostname`, `Permission denied`, ...) are shown in that line and in the final error.
+- `:quit` (Ctrl-Q, "quit client") detaches: the ssh process ends and the remote host keeps every terminal running. `:quit --end` ends the remote host and its terminals.
+- Image paste works over `--remote`: the laptop reads its clipboard and uploads the pixels through the attach link; nothing assumes a shared filesystem. The version-skew notice compares your laptop's build with the remote host's.
+- Destination check: the `--remote` value must be non-empty, must not start with `-` (it could otherwise be read as an ssh option) and must not contain whitespace or control characters. ssh gets it after `--`.
+
+Security: `--remote` adds no listener and no network port. It relies entirely on ssh for authentication and encryption; on the server, the attach socket stays `0600` in your private runtime directory and the host still checks that every peer has your uid, so only you (via ssh as yourself) can attach. `--socket PATH` likewise checks that the process listening on `PATH` runs as your uid; for an `ssh -L` forward that is your own ssh client. Keep forwarded sockets in a private directory.
+
 ## Known gaps
 
 - No Windows client or host attach (named pipes deferred).

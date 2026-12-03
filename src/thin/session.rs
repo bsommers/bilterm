@@ -2,27 +2,25 @@
 //! reconnect when the host goes away. The host owns everything; this process can die at any time.
 
 use std::io::{self, Write};
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{Event, EventStream, KeyCode, KeyModifiers};
 use futures::StreamExt;
 use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
-use tokio::net::UnixStream;
 use tokio::signal::unix::{signal, Signal, SignalKind};
 
 use super::blit::{blit, osc52_sequence, title_sequence};
-use super::ensure::host_may_return;
+use super::connect::{Connector, ThinLink};
 use super::imgup::{self, Capture, Uploader};
 use super::screen::{Applied, Screen};
 use super::surfaces::SurfaceView;
 use super::translate::{translate, Dropped, EventQueue};
-use crate::attach::client::link::{connect_unix_with, ComposeOpts, Link, LinkError};
+use crate::attach::client::link::{ComposeOpts, LinkError};
 use crate::attach::client::{EXIT_DETACHED, EXIT_IO, EXIT_KICKED, EXIT_PROTOCOL, EXIT_REFUSED};
 use crate::attach::compose::SCREEN_PANE;
 use crate::attach::limits::{MAX_ATTACH_COLS, MAX_ATTACH_ROWS};
-use crate::attach::msg::{ByeReason, ClientMsg, ErrorCode, Role};
+use crate::attach::msg::{ByeReason, ClientMsg, ErrorCode};
 use crate::attach::compose::ClientEvent;
 use crate::attach::sideband::CAP_IMAGE_UPLOAD;
 use crate::clipboard_image::ImageLimits;
@@ -56,9 +54,8 @@ fn out(code: i32, message: impl Into<String>) -> Outcome {
 
 /// Where to reconnect to and how to introduce ourselves.
 pub struct Target {
-    pub runtime_dir: PathBuf,
-    pub name: String,
-    pub sock: PathBuf,
+    /// Local host, named socket or remote relay; reconnects go through it too.
+    pub connector: Connector,
     pub opts: ComposeOpts,
     /// Size caps for a clipboard image this client uploads (`[clipboard.images]`, default 10 MiB).
     pub image_limits: ImageLimits,
@@ -121,14 +118,14 @@ fn write_terminal(bytes: &[u8]) {
 }
 
 /// Runs the session until it ends; the terminal must already be in raw/alt-screen mode.
-pub async fn run(target: &Target, link: Link<UnixStream>) -> Outcome {
+pub async fn run(target: &Target, link: ThinLink) -> Outcome {
     let mut side = Side { view: SurfaceView::new(super::term::pixel_surfaces_enabled(), crate::tmux::TmuxEnv::detect().is_some()), limits: target.image_limits, next_upload: 0 };
     let outcome = run_with(target, link, &mut side).await;
     let _ = side.view.clear_all(&mut io::stdout());
     outcome
 }
 
-async fn run_with(target: &Target, link: Link<UnixStream>, side: &mut Side) -> Outcome {
+async fn run_with(target: &Target, link: ThinLink, side: &mut Side) -> Outcome {
     let mut signals = match Signals::new() {
         Ok(s) => s,
         Err(e) => return out(EXIT_IO, format!("cannot install signal handlers: {e}")),
@@ -140,11 +137,13 @@ async fn run_with(target: &Target, link: Link<UnixStream>, side: &mut Side) -> O
     let mut events = EventStream::new();
     let mut screen = Screen::default();
     let mut link = link;
-    let mut pending: Option<String> = skew_notice(&link.info.host_version);
+    let mut pending: Option<String> = join_notices(target.connector.attached_notice(), skew_notice(&link.info.host_version));
     loop {
         match drive(&mut term, &mut events, &mut signals, &mut screen, &mut link, side, pending.take()).await {
             Drive::Exit(o) => return o,
             Drive::Lost { why, deliberate } => {
+                // A remote relay's own words (`ssh: ...`) say more than "host closed the connection".
+                let why = target.connector.explain(&why).await;
                 let old_pid = link.info.host_pid;
                 let _ = side.view.render(&mut io::stdout(), false, terminal_size()); // pixels would sit over the notice
                 match reconnect(&mut term, &mut events, &mut signals, &mut screen, target, &why, deliberate).await {
@@ -153,16 +152,20 @@ async fn run_with(target: &Target, link: Link<UnixStream>, side: &mut Side) -> O
                         if restarted.is_some() {
                             write_terminal(b"\x07"); // a crashed host that came back is worth a bell
                         }
-                        pending = match (restarted, skew_notice(&l.info.host_version)) {
-                            (Some(r), Some(k)) => Some(format!("{r} | {k}")),
-                            (r, k) => r.or(k),
-                        };
+                        pending = join_notices(restarted, skew_notice(&l.info.host_version));
                         link = l;
                     }
                     Err(o) => return o,
                 }
             }
         }
+    }
+}
+
+fn join_notices(a: Option<String>, b: Option<String>) -> Option<String> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(format!("{a} | {b}")),
+        (a, b) => a.or(b),
     }
 }
 
@@ -190,7 +193,7 @@ fn bye(reason: ByeReason) -> Result<Outcome, (String, bool)> {
     }
 }
 
-async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals, screen: &mut Screen, link: &mut Link<UnixStream>, side: &mut Side, first_notice: Option<String>) -> Drive {
+async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals, screen: &mut Screen, link: &mut ThinLink, side: &mut Side, first_notice: Option<String>) -> Drive {
     let mut queue = EventQueue::new();
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -348,7 +351,7 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
 }
 
 /// Sends every queued event the pacer allows.
-async fn flush(link: &mut Link<UnixStream>, queue: &mut EventQueue) -> Result<(), LinkError> {
+async fn flush(link: &mut ThinLink, queue: &mut EventQueue) -> Result<(), LinkError> {
     let now = Instant::now();
     while let Some(ev) = queue.next(now) {
         link.send(&ClientMsg::Event { ev }).await?;
@@ -366,34 +369,38 @@ fn jitter(base: Duration, salt: u32) -> Duration {
 /// Tries to reach the host again until it answers, is clearly gone, or the window closes. The
 /// last frame stays on screen with a "host restarting" line; keystrokes typed meanwhile are
 /// discarded (Ctrl-C gives up).
-async fn reconnect(term: &mut Term, events: &mut EventStream, signals: &mut Signals, screen: &mut Screen, target: &Target, why: &str, deliberate: bool) -> Result<Link<UnixStream>, Outcome> {
+async fn reconnect(term: &mut Term, events: &mut EventStream, signals: &mut Signals, screen: &mut Screen, target: &Target, why: &str, deliberate: bool) -> Result<ThinLink, Outcome> {
     let window = if deliberate { SHUTDOWN_GRACE } else { RECONNECT_WINDOW };
     let start = Instant::now();
     let mut attempt = 0u32;
     let mut size = terminal_size();
+    let c = &target.connector;
+    // The latest failure of a reconnect attempt (remote: what `ssh` said), shown with the reason.
+    let mut detail: Option<String> = None;
     loop {
-        let text = format!("host unavailable ({why}); reconnecting... Ctrl-C to quit");
+        let reason = detail.as_ref().map_or_else(|| why.to_string(), |d| format!("{why}; {d}"));
+        let text = c.reconnect_text(&reason);
         let _ = term.draw(|f| blit(f, screen, Some(&text)));
-        let gone = !host_may_return(&target.runtime_dir, &target.name);
+        let gone = !c.host_may_return();
         if attempt > 0 || gone {
-            match connect_unix_with(&target.sock, Role::Rw, size.0, size.1, Some(&target.opts)).await {
+            match c.connect(size.0, size.1, &target.opts, false).await {
                 Ok(l) => return Ok(l),
-                Err(e @ (LinkError::Refused(_) | LinkError::Host(..) | LinkError::Handshake(_) | LinkError::HostTooOld { .. })) => return Err(out(EXIT_REFUSED, e.to_string())),
-                Err(_) => {}
+                Err(e @ (LinkError::Refused(_) | LinkError::Host(..) | LinkError::Handshake(_) | LinkError::HostTooOld { .. })) if !c.is_remote() => return Err(out(EXIT_REFUSED, e.to_string())),
+                // Over ssh a handshake that times out is a slow or broken link, not a verdict.
+                Err(e @ (LinkError::Refused(_) | LinkError::Host(..) | LinkError::HostTooOld { .. })) => return Err(out(EXIT_REFUSED, e.to_string())),
+                Err(e) => detail = Some(c.explain(&e.to_string()).await),
             }
         }
         if gone {
-            let msg = if deliberate {
-                "host ended".to_string()
-            } else if crate::thin::ensure::host_crash_looped(&target.runtime_dir, &target.name) {
-                format!("the host crashed repeatedly and was NOT restarted (crash-loop breaker); run `bilterm daemon start {}` to try again", target.name)
-            } else {
-                "the host is no longer running".to_string()
-            };
+            let msg = if deliberate { "host ended".to_string() } else { c.gone_message() };
             return Err(out(if deliberate { EXIT_DETACHED } else { EXIT_IO }, msg));
         }
         if start.elapsed() >= window {
-            return Err(out(EXIT_IO, format!("lost connection to the host ({why}) and it did not come back")));
+            // A socket/remote host that shut down on purpose (`:quit --end`) and has no successor ended.
+            if deliberate && !c.checks_host() {
+                return Err(out(EXIT_DETACHED, "host ended"));
+            }
+            return Err(out(EXIT_IO, format!("lost connection to {} ({reason}) and it did not come back", c.label())));
         }
         attempt += 1;
         let delay = jitter((RECONNECT_BASE * 2u32.pow(attempt.min(4))).min(RECONNECT_MAX), attempt);
