@@ -328,16 +328,35 @@ fn vt_worker_handle_tracks_block_page_hold_and_advances_across_thread_seam() {
     use bilterm::vt::worker::VtWorkerHandle;
     use std::time::{Duration, Instant};
 
-    // 30 output lines, then stay alive briefly so the worker sees them all.
+    // Generous deadline: under a loaded full-suite run (scripts/verify.sh) the
+    // child shell can take seconds just to exec. We poll the real condition,
+    // so the happy path still finishes in milliseconds.
+    const SHELL_DEADLINE: Duration = Duration::from_secs(30);
+    fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
+        let deadline = Instant::now() + SHELL_DEADLINE;
+        while !cond() {
+            assert!(
+                Instant::now() < deadline,
+                "timed out after {SHELL_DEADLINE:?} waiting for: {what}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    // 30 output lines, then stay alive so the worker loop keeps servicing
+    // page_back/page_advance commands. The worker exits on PTY EOF, so a
+    // short-lived child (the old `sleep 0.2`) could exit before those
+    // commands were processed under load. Dropping the handle at the end of
+    // the test kills the child, so the long sleep costs nothing.
     let (program, script) = if cfg!(windows) {
         (
             "cmd.exe",
-            "(for /L %i in (1,1,30) do @echo WORKER-LINE-%i) & ping -n 2 127.0.0.1 >nul",
+            "(for /L %i in (1,1,30) do @echo WORKER-LINE-%i) & ping -n 60 127.0.0.1 >nul",
         )
     } else {
         (
             "/bin/sh",
-            "i=1; while [ $i -le 30 ]; do printf 'WORKER-LINE-%02d\\r\\n' $i; i=$((i+1)); done; sleep 0.2",
+            "i=1; while [ $i -le 30 ]; do printf 'WORKER-LINE-%02d\\r\\n' $i; i=$((i+1)); done; sleep 60",
         )
     };
     let flag = if cfg!(windows) { "/c" } else { "-c" };
@@ -356,36 +375,28 @@ fn vt_worker_handle_tracks_block_page_hold_and_advances_across_thread_seam() {
 
     handle.set_scroll_mode(PaneScrollMode::BlockPage);
 
-    let deadline = Instant::now() + Duration::from_secs(4);
-    while Instant::now() < deadline {
-        if handle.is_page_holding() && handle.pending_page_lines() >= 10 {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(15));
-    }
-
-    assert!(
-        handle.is_page_holding(),
-        "VtWorkerHandle should enter page-hold when child shell outputs >10 rows in BlockPage mode"
+    wait_until(
+        "VtWorkerHandle to enter page-hold with >=10 pending lines after child shell outputs 30 rows in BlockPage mode",
+        || handle.is_page_holding() && handle.pending_page_lines() >= 10,
     );
+    assert!(handle.is_page_holding());
     assert!(handle.pending_page_lines() > 0);
 
     // Step back/forward across the worker channel
     handle.page_back();
-    let deadline2 = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < deadline2 && !handle.is_holding_inspected() {
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_until("page_back to mark the hold as inspected", || {
+        handle.is_holding_inspected()
+    });
     assert!(handle.is_holding_inspected());
 
     // Advance until live tail
     for _ in 0..5 {
         handle.page_advance();
     }
-    let deadline3 = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < deadline3 && handle.is_page_holding() {
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_until(
+        "VtWorkerHandle to release page-hold after advancing past all pending pages",
+        || !handle.is_page_holding(),
+    );
     assert!(
         !handle.is_page_holding(),
         "VtWorkerHandle should release page-hold after advancing past all pending pages"
