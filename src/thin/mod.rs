@@ -386,6 +386,10 @@ mod tests {
             assert_eq!(choose_with_default(&v(&["--tui", "-c", "x.toml"]), "thin", d), Thin);
             assert_eq!(choose_with_default(&v(&["--tui", "--in-process"]), "thin", d), InProcess);
             assert_eq!(choose_with_default(&v(&["--tui", "--thin"]), "in-process", d), Thin);
+            // `--upgrade-host` is a thin-client flag like `--thin`; `--in-process` still wins.
+            assert_eq!(choose_with_default(&v(&["--upgrade-host"]), "in-process", d), Thin);
+            assert_eq!(choose_with_default(&v(&["--tui", "--upgrade-host"]), "in-process", d), Thin);
+            assert_eq!(choose_with_default(&v(&["--upgrade-host", "--in-process"]), "thin", d), InProcess);
         }
         // The GUI-fail relaunch arguments: a bare GUI launch becomes a bare `--tui` launch.
         let relaunch = crate::launcher::tui_fallback_args(&v(&["--gui"]));
