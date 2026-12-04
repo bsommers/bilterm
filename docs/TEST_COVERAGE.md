@@ -167,13 +167,18 @@ Hosted GitHub Actions do not run automatically: `.github/workflows/ci.yml` is ma
 (`workflow_dispatch`). Before pushing or merging, run:
 
 ```bash
-scripts/ci-local.sh              # build, full verify, classic goldens, cargo-deny
-scripts/ci-local.sh --quick      # build, clippy + unit, goldens, cargo-deny
+scripts/ci-local.sh              # build, full verify, classic goldens, cargo-deny, N-1 hand-over
+scripts/ci-local.sh --quick      # build, clippy + unit, goldens, cargo-deny (no N-1)
 scripts/ci-local.sh --coverage   # the default gate plus the coverage floor ratchet
 ```
 
 It prints one line per stage and ends with `CI-LOCAL PASS` or `CI-LOCAL FAIL: <stages>`; logs are in
-`target/ci-local/<stage>.log`. It covers the host platform only. For the macOS, Windows and ARM
+`target/ci-local/<stage>.log`. The `n1` stage runs `scripts/handover-n1.sh`: it builds the newest
+release tag older than HEAD (`vX.Y.Z`, no suffix) once under `$CARGO_TARGET_DIR/n1/<tag>` (default
+`target/n1/<tag>`; later runs reuse it) and runs `a_real_previous_release_host_hands_over_to_this_build`
+in `tests/thin_live_upgrade_e2e.rs` against it. It prints `SKIP` (not a failure) on Windows, when there
+is no such tag, or when the tag does not build; `scripts/verify.sh` does not run it because it costs a
+second full compile. ci-local covers the host platform only. For the macOS, Windows and ARM
 cells, start the hosted matrix by hand: `gh workflow run ci.yml --ref <branch>`. The tiers below
 describe what that manual run does (the pull-request and nightly columns no longer trigger).
 
