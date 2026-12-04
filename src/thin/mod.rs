@@ -22,6 +22,7 @@
 //! old in-process UI (retained for two releases); Windows stays in-process (no attach transport yet).
 
 pub mod blit;
+pub mod gui_paint;
 pub mod imgup;
 pub mod screen;
 pub mod skew;
@@ -32,6 +33,8 @@ pub mod transport;
 
 #[cfg(unix)]
 pub mod connect;
+#[cfg(unix)]
+pub mod gui;
 #[cfg(unix)]
 pub mod ensure;
 #[cfg(unix)]

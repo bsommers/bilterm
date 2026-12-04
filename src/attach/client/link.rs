@@ -115,7 +115,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
             Some(c) => (ATTACH_PROTO_VERSION, c.client_name.clone(), std::iter::once(CAP_COMPOSE.to_string()).chain(c.extra_caps.iter().cloned()).collect()),
             None => (ATTACH_PROTO_V1, "bilterm-attach".to_string(), Vec::new()),
         };
-        self.send(&ClientMsg::Hello { proto_min: 1, proto_max, client_kind: ClientKind::Tui, client_name, caps }).await?;
+        // A GUI thin client (PR 11 spike) says so; everything else is a terminal client.
+        let client_kind = if compose.is_some_and(|c| c.info.surface == crate::attach::compose::InfoSurface::Gui) { ClientKind::Gui } else { ClientKind::Tui };
+        self.send(&ClientMsg::Hello { proto_min: 1, proto_max, client_kind, client_name, caps }).await?;
         match self.recv().await? {
             HostMsg::HelloOk { proto, host_version, host_name, host_pid, client_id, caps, .. } => {
                 self.info = HostInfo { proto, host_name, host_pid, host_version, client_id, caps };
