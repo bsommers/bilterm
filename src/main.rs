@@ -654,7 +654,7 @@ async fn real_main() -> color_eyre::Result<()> {
     }
 
     let _ = bilterm::launcher::normalize_desktop_working_dir();
-    // PR 11 spike: GUI thin client (hidden; Linux/X11 only). A window, so no terminal is needed.
+    // GUI thin client (PR 11, opt-in until the soak; window on Linux/X11 for now). No terminal needed.
     #[cfg(unix)]
     if has_switch(&args, &[bilterm::thin::gui::SWITCH]) {
         std::process::exit(bilterm::thin::gui::run(&args).await);

@@ -22,6 +22,8 @@
 //! old in-process UI (retained for two releases); Windows stays in-process (no attach transport yet).
 
 pub mod blit;
+#[cfg(unix)]
+pub mod session_core;
 pub mod gui_paint;
 pub mod imgup;
 pub mod screen;
