@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `scripts/build-windows-vm.sh --dos` was ignored: the argument loop shifted every argument away before `release_dos_init "$@"` ran, so the "DOS" run rebuilt the normal archive. The script now passes the saved argument list; `scripts/tests/release_dos_names_test.sh` checks it. (Workaround for older checkouts: `BILTERM_FEATURES=dos`.)
+
 ## [3.6.0] - 2026-12-03
 
 ### Changed

@@ -32,6 +32,7 @@ VM="$VMDIR/vm.sh"
 # shellcheck source=lib/release-dos.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/release-dos.sh"
 TAG=""; ARCH=arm64; TEST=0; CARGO_TEST=0; UPLOAD=0
+ARGS=("$@")   # the loop below shifts; release_dos_init needs the original list
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --arch) ARCH="$2"; shift ;;
@@ -44,7 +45,7 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-release_dos_init "$@"
+release_dos_init ${ARGS[@]+"${ARGS[@]}"}
 DOSFLAG=(); [[ $RELEASE_DOS -eq 1 ]] && DOSFLAG=(--dos)
 TAG="${TAG:-v$(awk -F'"' '/^version = / {print $2; exit}' "$ROOT/Cargo.toml")}"
 case "$ARCH" in
