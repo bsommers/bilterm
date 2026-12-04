@@ -758,6 +758,45 @@ fn bare_launch_is_the_thin_client_by_default() {
 }
 
 #[test]
+fn tui_launch_is_the_thin_client_by_default() {
+    // `--tui` only rules out the GUI: it counts as a bare launch, so it is the thin client (Unix).
+    let rig = Rig::new("tui");
+    let mut t = Thin::spawn(&rig, false, &["--tui"]);
+    ready(&t);
+    wait_for("the host", || rig.host_pid().is_some());
+    t.send(b":quit --end\r");
+    assert_eq!(t.wait_exit(), 0);
+}
+
+#[test]
+fn tui_launch_honours_ui_mode_in_process() {
+    let rig = Rig::new("tuiin");
+    let cfg = rig.home.join("bilterm");
+    bilterm::secure_fs::create_private_dir_all(&cfg).unwrap();
+    std::fs::write(cfg.join("config.toml"), "ui_mode = \"in-process\"\n").unwrap();
+    let mut t = Thin::spawn(&rig, false, &["--tui"]);
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(rig.host_pid().is_none(), "--tui with ui_mode = \"in-process\" never starts the thin host");
+    t.send(b":quit --end\r");
+    t.wait_exit();
+}
+
+/// A GUI start that fails (no X display) falls back to `bilterm --tui` in the same terminal
+/// (`launcher::fall_back_to_tui`), which is now the thin client like a bare launch.
+#[cfg(target_os = "linux")]
+#[test]
+fn failed_gui_start_falls_back_to_the_thin_client() {
+    let rig = Rig::new("guifail");
+    let mut t = Thin::spawn_env(&rig, false, &["--gui"], &[], &["DISPLAY", "WAYLAND_DISPLAY"]);
+    // `ready` would match the parent's "bilterm: native GUI unavailable" line: wait for the
+    // relaunched client's composed status line instead (it is in raw mode by then).
+    t.wait_screen("the relaunched client's workspace", |s| s.contains("Ready"));
+    wait_for("the host", || rig.host_pid().is_some());
+    t.send(b":quit --end\r");
+    assert_eq!(t.wait_exit(), 0);
+}
+
+#[test]
 fn config_ui_mode_thin_selects_the_thin_client() {
     let rig = Rig::new("cfg");
     let cfg = rig.home.join("bilterm");

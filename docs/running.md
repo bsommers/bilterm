@@ -27,7 +27,7 @@ cargo build --release
 
 ### Starting from the desktop (app launcher, Win+R, Spotlight)
 
-A bare `bilterm` started by the desktop opens the native GUI window; started from a shell (a TTY is attached) it stays the terminal UI. `--tui` or `BILTERM_GUI=0` always selects the terminal UI.
+A bare `bilterm` started by the desktop opens the native GUI window; started from a shell (a TTY is attached) it stays the terminal UI. `--tui` or `BILTERM_GUI=0` always selects the terminal UI. `--tui` on its own (or with only `-c FILE`) counts as a bare launch: the thin client on Linux/macOS, the in-process UI on Windows, following `ui_mode` and `--in-process` like plain `bilterm`.
 
 | OS | What counts as a desktop start | GUI | If the GUI is unavailable (or there is no display) |
 |----|--------------------------------|-----|-----------------------------------------------------|
@@ -35,7 +35,7 @@ A bare `bilterm` started by the desktop opens the native GUI window; started fro
 | Windows | the process is the sole owner of its console (Win+R, Explorer) | Win32 window | Windows Terminal (`wt.exe`), `pwsh.exe`, `powershell.exe`, `cmd.exe`; a start inside a console just runs the TUI there |
 | macOS | `Bilterm.app` always passes `--gui` | Cocoa window | iTerm2 if installed (`/Applications` or `~/Applications`), otherwise Terminal.app |
 
-A Wayland-only session (`WAYLAND_DISPLAY` without `DISPLAY`) has no native GUI (it is X11), so it opens the TUI in a terminal. If the GUI fails to start (no libX11, unreachable display, window creation error), bilterm does not exit silently: it falls back to `bilterm --tui` in the same terminal when started from a shell, or in one of the terminals above otherwise. The relaunched process carries `BILTERM_RELAUNCHED=1` and `--tui`, so it never loops. The selection is the pure function `launcher_terminal::terminal_candidates`.
+A Wayland-only session (`WAYLAND_DISPLAY` without `DISPLAY`) has no native GUI (it is X11), so it opens the TUI in a terminal. If the GUI fails to start (no libX11, unreachable display, window creation error), bilterm does not exit silently: it falls back to `bilterm --tui` in the same terminal when started from a shell, or in one of the terminals above otherwise. The relaunched process carries `BILTERM_RELAUNCHED=1` and `--tui`, so it never loops; from a bare GUI launch it is a bare `--tui` launch, i.e. the thin client on Linux/macOS (or what `ui_mode` / `--in-process` select). The selection is the pure function `launcher_terminal::terminal_candidates`.
 
 ### Complete CLI Options (`v3.2.0`)
 ```bash
@@ -46,7 +46,7 @@ bilterm --fresh                                 # (in-process UI) Skip auto-reat
 bilterm attach [session] / -a / --attach        # Re-attach to live background daemon or restore saved multi-pane layout
 bilterm ls / sessions / --list-sessions         # List live background daemon sockets & saved .toml session layouts
 bilterm -G / --gui                              # Launch standalone native desktop GUI window (X11 / Win32 / Cocoa)
-bilterm --tui                                   # Force the terminal UI (also BILTERM_GUI=0), even from a desktop launcher
+bilterm --tui                                   # Force the terminal UI (also BILTERM_GUI=0), even from a desktop launcher; same UI choice as a bare `bilterm`
 bilterm --gui --gui-font "JetBrains Mono" --gui-font-size 16 # Native GUI with custom font family & point size
 bilterm --gui --gui-font-file /path/to/font.ttf --gui-font-size 15 # Native GUI with explicit TTF/OTF file
 bilterm -T / --theme ibm-3278-green             # Launch with a specific color palette preset

@@ -225,7 +225,8 @@ pub fn ensure_terminal_or_relaunch(passthrough_args: &[String]) -> io::Result<bo
 
 /// The native GUI could not start (`BiltermError::GuiUnavailable`). A launcher click has no visible
 /// stderr, so never exit silently: continue as the terminal UI. From a shell (TTY present) that runs
-/// `bilterm --tui` in the same terminal; otherwise it opens a native terminal (see
+/// `bilterm --tui` in the same terminal (a bare `--tui` picks the UI like a bare `bilterm`: the thin
+/// client on Unix, see `thin::choose_with_default`); otherwise it opens a native terminal (see
 /// [`crate::launcher_terminal`]). Returns `Ok(Some(code))` with the exit code to use once the TUI ended,
 /// or `Ok(None)` when it was handed to a new terminal window or no terminal could be opened.
 /// `BILTERM_GUI=0` and `--tui` keep the child from trying the GUI again, so this cannot loop.

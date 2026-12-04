@@ -65,8 +65,10 @@ pub fn choose(args: &[String], ui_mode: &str) -> UiChoice {
 
 /// `--remote`/`--socket` always mean the thin client (they mean nothing else), then `--in-process`
 /// wins, then `--thin`. Any other argument (session subcommands/flags such as `new`, `-n`,
-/// `--fresh`, `--tui`) keeps the in-process UI. Only a bare launch (no arguments, or just
-/// `-c/--config FILE`) reads `ui_mode`: `"thin"` / `"in-process"` (case and surrounding blanks
+/// `--fresh`, `-s`) keeps the in-process UI. Only a bare launch (no arguments, or just
+/// `-c/--config FILE` and/or `--tui`) reads `ui_mode`. `--tui` only says "not the GUI", so it
+/// counts as bare: `bilterm --tui` and the TUI relaunch after a failed GUI start
+/// (`launcher::fall_back_to_tui`, which runs `bilterm --tui ...`) get the same UI as `bilterm`: `"thin"` / `"in-process"` (case and surrounding blanks
 /// ignored) pin the UI; empty, missing or unknown values fall back to `default` without a warning.
 pub fn choose_with_default(args: &[String], ui_mode: &str, default: UiChoice) -> UiChoice {
     if transport::has_transport_flag(args) {
@@ -78,7 +80,7 @@ pub fn choose_with_default(args: &[String], ui_mode: &str, default: UiChoice) ->
     if has(args, "--thin") {
         return UiChoice::Thin;
     }
-    let bare = args.iter().enumerate().all(|(i, a)| a == "-c" || a == "--config" || (i > 0 && matches!(args[i - 1].as_str(), "-c" | "--config")));
+    let bare = args.iter().enumerate().all(|(i, a)| matches!(a.as_str(), "-c" | "--config" | "--tui") || (i > 0 && matches!(args[i - 1].as_str(), "-c" | "--config")));
     if !bare {
         return UiChoice::InProcess;
     }
@@ -322,11 +324,33 @@ mod tests {
     fn session_flags_keep_the_in_process_ui() {
         for d in [Thin, InProcess] {
             for mode in ["", "thin", "bogus"] {
-                for a in [&["new", "s"][..], &["-n"], &["--fresh"], &["-a"], &["attach"], &["-B"], &["--tui"], &["-s", "x"], &["-c", "x.toml", "-n"]] {
+                for a in [&["new", "s"][..], &["-n"], &["--fresh"], &["-a"], &["attach"], &["-B"], &["-s", "x"], &["-c", "x.toml", "-n"], &["--tui", "new"], &["--tui", "-n"], &["-n", "--tui"], &["--tui", "-s", "x"], &["--tui", "--fresh"]] {
                     assert_eq!(choose_with_default(&v(a), mode, d), InProcess, "{a:?} {mode:?}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn tui_alone_counts_as_a_bare_launch() {
+        // `--tui` (also the TUI relaunch after a failed GUI start) only rules out the GUI.
+        assert_eq!(choose(&v(&["--tui"]), ""), DEFAULT_UI);
+        assert_eq!(choose(&v(&["--tui", "-c", "x.toml"]), ""), DEFAULT_UI);
+        for d in [Thin, InProcess] {
+            assert_eq!(choose_with_default(&v(&["--tui"]), "", d), d);
+            assert_eq!(choose_with_default(&v(&["--tui", "-c", "x.toml"]), "bogus", d), d);
+            assert_eq!(choose_with_default(&v(&["-c", "x.toml", "--tui"]), "", d), d);
+            assert_eq!(choose_with_default(&v(&["--tui"]), "in-process", d), InProcess);
+            assert_eq!(choose_with_default(&v(&["--tui", "-c", "x.toml"]), "thin", d), Thin);
+            assert_eq!(choose_with_default(&v(&["--tui", "--in-process"]), "thin", d), InProcess);
+            assert_eq!(choose_with_default(&v(&["--tui", "--thin"]), "in-process", d), Thin);
+        }
+        // The GUI-fail relaunch arguments: a bare GUI launch becomes a bare `--tui` launch.
+        let relaunch = crate::launcher::tui_fallback_args(&v(&["--gui"]));
+        assert_eq!(relaunch, ["--tui"]);
+        assert_eq!(choose(&relaunch, ""), DEFAULT_UI);
+        assert_eq!(choose(&crate::launcher::tui_fallback_args(&v(&["-G", "-c", "x.toml"])), ""), DEFAULT_UI);
+        assert_eq!(choose(&crate::launcher::tui_fallback_args(&v(&["--gui", "-s", "ops"])), ""), InProcess);
     }
 
     #[test]
