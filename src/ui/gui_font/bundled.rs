@@ -93,9 +93,13 @@ pub fn install_extra_bundled_fonts() {
 /// Installs and registers the bundled font when `cfg` selects a non-Legacy profile. Best effort: failures are ignored
 /// so the GUI falls back to the normal font candidates.
 pub fn install_if_wanted(cfg: &BiltermConfig) {
-    if !wants_bundled_font(cfg) {
-        return;
+    if wants_bundled_font(cfg) {
+        install_into_runtime_dir();
     }
+}
+
+/// Writes and registers the bundled faces under `<runtime>/fonts` (best effort).
+pub fn install_into_runtime_dir() {
     if let Ok(base) = secure_fs::private_runtime_dir() {
         let _ = install_into(&base.join("fonts"));
     }

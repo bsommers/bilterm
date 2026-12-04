@@ -53,8 +53,8 @@ The runtime dir path must stay short: the attach socket path has a 103-byte limi
    per-client. A GUI and a TUI client attached at the same time need either two composes (one per
    surface kind) or neutral output.
 5. **The GUI canvases read their font settings from a `WindowManager`** (`X11GuiCanvas::new`,
-   `sync_font(&wm)`; GDI and CoreText do the same). The spike works around this with a private
-   headless WM. The port must give the canvases a client-side font-prefs type.
+   `sync_font(&wm)`; GDI and CoreText do the same). The spike worked around this with a private
+   headless WM. Done in 11a: the canvases take `GuiFontPrefs` (`src/ui/gui_font/prefs.rs`).
 6. **Windows is blocked by transport, not by rendering.** The thin client is Unix-only (no named
    pipes yet). Windows is where a desktop launch defaults to the GUI, so a GUI thin client on
    Windows depends on the "later" Windows named-pipe transport item.

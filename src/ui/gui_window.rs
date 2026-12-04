@@ -511,7 +511,7 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
         UpdateWindow(hwnd);
     }
 
-    let mut gdi_canvas = Win32GuiCanvas::new(hwnd, &app.wm);
+    let mut gdi_canvas = Win32GuiCanvas::new(hwnd, &crate::ui::gui_font::GuiFontPrefs::from_wm(&app.wm));
     let mut gui_renderer = GuiWorkspaceRenderer::new(
         gdi_canvas.cell_width_px,
         gdi_canvas.cell_height_px,
@@ -596,7 +596,7 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
 
         if app.needs_redraw {
             let dpi = query_window_dpi(hwnd);
-            let (cw, ch, font_changed) = gdi_canvas.sync_font(&app.wm, dpi);
+            let (cw, ch, font_changed) = gdi_canvas.sync_font(&crate::ui::gui_font::GuiFontPrefs::from_wm(&app.wm), dpi);
             gui_renderer.cell_width_px = cw;
             gui_renderer.cell_height_px = ch;
             let c = (client_w / u32::from(cw.max(1))).clamp(20, 500) as u16;

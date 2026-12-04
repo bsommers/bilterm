@@ -5,11 +5,11 @@ use std::ptr::{null, null_mut};
 
 use super::geometric::{draw_geometric_cell_bgra, is_geometric_glyph, resolve_candidate_font_faces};
 use crate::pane::typography::{
-    FontFamilyPreset, default_custom_fonts_dir, register_custom_font_file,
+    default_custom_fonts_dir, register_custom_font_file,
     registered_custom_fonts, scan_and_register_fonts_dir,
 };
 use crate::ui::renderer::GuiFrameSurface;
-use crate::wm::WindowManager;
+use super::prefs::GuiFontPrefs;
 
 pub type Hwnd = *mut core::ffi::c_void;
 pub type Hdc = *mut core::ffi::c_void;
@@ -196,13 +196,13 @@ pub struct Win32GuiCanvas {
 }
 
 impl Win32GuiCanvas {
-    pub fn new(hwnd: Hwnd, wm: &WindowManager) -> Self {
-        super::bundled::install_if_wanted(wm.config());
+    pub fn new(hwnd: Hwnd, prefs: &GuiFontPrefs) -> Self {
+        prefs.install_bundled_if_wanted();
         super::bundled::install_extra_bundled_fonts();
         if let Some(dir) = default_custom_fonts_dir() {
             let _ = scan_and_register_fonts_dir(&dir);
         }
-        for f in &wm.config().font_files {
+        for f in &prefs.font_files {
             let _ = register_custom_font_file(std::path::Path::new(f));
         }
         let win_dc = unsafe { GetDC(hwnd) };
@@ -232,7 +232,7 @@ impl Win32GuiCanvas {
             loaded_paths: Vec::new(),
         };
         let dpi = query_window_dpi(hwnd);
-        let _ = canvas.sync_font(wm, dpi);
+        let _ = canvas.sync_font(prefs, dpi);
         canvas
     }
 
@@ -274,21 +274,14 @@ impl Win32GuiCanvas {
         self.hfont_bold_italic = null_mut();
     }
 
-    /// Synchronizes the active ClearType `HFONT` handles with `wm`'s current font family,
+    /// Synchronizes the active ClearType `HFONT` handles with `prefs`' font family,
     /// point size, scale percentage, and monitor DPI. Returns `(cell_width_px, cell_height_px, changed)`.
-    pub fn sync_font(&mut self, wm: &WindowManager, dpi: u32) -> (u16, u16, bool) {
+    pub fn sync_font(&mut self, prefs: &GuiFontPrefs, dpi: u32) -> (u16, u16, bool) {
         self.sync_private_font_files();
 
-        let pane_fam = &wm.active_pane().font_options().family;
-        let desired_fam = if *pane_fam != FontFamilyPreset::Ibm3270 {
-            pane_fam.display_name().to_string()
-        } else if !wm.config().font_family.trim().is_empty() {
-            wm.config().font_family.trim().to_string()
-        } else {
-            super::bundled::default_family(wm.config(), "Cascadia Mono")
-        };
+        let desired_fam = prefs.desired_family("Cascadia Mono");
 
-        let eff_pt = wm.config().font_size_pt.clamp(6, 72);
+        let eff_pt = prefs.size_pt.clamp(6, 72);
         let px_height = ((u32::from(eff_pt) * dpi + 36) / 72).clamp(11, 96) as i32;
 
         if desired_fam == self.active_family_req
