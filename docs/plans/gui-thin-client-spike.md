@@ -1,6 +1,6 @@
 # GUI thin client: spike report (thin-client plan PR 11, spike half)
 
-Status: spike done, port not started. The port waits on the owner's decisions in section 7.
+Status: spike done; the owner accepted all six recommendations in section 7 ("I accept all six for PR11 spike #252"). Port in progress, starting with 11a.
 Source plan: [`thin-client-ui.md`](thin-client-ui.md) (option table 2.3, row 11, open question 4).
 
 ## 1. Question
@@ -144,7 +144,10 @@ apply unchanged.
 - Latency adds one local socket round trip plus host compose. It is the same path the TUI thin
   client already ships with as the Unix default.
 
-## 7. Decisions for the owner before the port
+## 7. Decisions for the owner before the port (ACCEPTED: all six as recommended)
+
+Accepted: 1 hybrid on A; 2 drop per-pane/per-panel font scale for v1; 3 compose once per surface kind; 4 font zoom client-local; 5 Linux, then macOS, then Windows after the named-pipe transport; 6 GUI default flips only after an opt-in soak, `--in-process` kept two releases.
+
 
 1. **Option A hybrid (recommended) vs option B.** Choosing A closes open question 4 of the plan.
 2. **Per-pane/per-panel font scale in thin GUI**: drop for v1 (recommended), or fund the
