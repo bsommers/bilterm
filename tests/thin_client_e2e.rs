@@ -718,7 +718,7 @@ fn version_skew_matrix_notices_name_the_options_and_never_touch_the_host() {
 }
 
 #[test]
-fn in_process_ui_stays_the_default_without_thin() {
+fn in_process_flag_beats_a_config_that_asks_for_thin() {
     // `--in-process` wins over a config that asks for thin: no host is started.
     let rig = Rig::new("inproc");
     let cfg = rig.home.join("bilterm");
@@ -730,6 +730,31 @@ fn in_process_ui_stays_the_default_without_thin() {
     // Quit the in-process UI (it hands its shells to a keeper only if there is one; end them).
     t.send(b":quit --end\r");
     t.wait_exit();
+}
+
+#[test]
+fn config_ui_mode_in_process_keeps_the_old_ui_for_a_bare_launch() {
+    // PR 10 escape hatch: `ui_mode = "in-process"` and a bare launch: no host is started.
+    let rig = Rig::new("cfgin");
+    let cfg = rig.home.join("bilterm");
+    bilterm::secure_fs::create_private_dir_all(&cfg).unwrap();
+    std::fs::write(cfg.join("config.toml"), "ui_mode = \"in-process\"\n").unwrap();
+    let mut t = Thin::spawn(&rig, false, &[]);
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(rig.host_pid().is_none(), "ui_mode = \"in-process\" never starts the thin host");
+    t.send(b":quit --end\r");
+    t.wait_exit();
+}
+
+#[test]
+fn bare_launch_is_the_thin_client_by_default() {
+    // PR 10: no flag and no config -> the thin client (Unix).
+    let rig = Rig::new("bare");
+    let mut t = Thin::spawn(&rig, false, &[]);
+    ready(&t);
+    wait_for("the host", || rig.host_pid().is_some());
+    t.send(b":quit --end\r");
+    assert_eq!(t.wait_exit(), 0);
 }
 
 #[test]

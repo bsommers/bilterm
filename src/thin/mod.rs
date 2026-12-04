@@ -1,5 +1,5 @@
-//! Thin TUI client (`bilterm --thin`, config `ui_mode = "thin"`; `docs/plans/thin-client-ui.md`
-//! PR 5): this process owns no terminals. It finds or starts the per-user supervised host `main`,
+//! Thin TUI client (the default bare `bilterm` on Unix since PR 10; also `--thin`, config
+//! `ui_mode = "thin"`; `docs/plans/thin-client-ui.md` PR 5): this process owns no terminals. It finds or starts the per-user supervised host `main`,
 //! attaches to its composed `@screen`, paints the frames it receives and forwards input events.
 //! Killing it (crash, SIGKILL, OOM, closed terminal) changes nothing on the host: relaunching
 //! shows the same workspace with the same child PIDs.
@@ -17,7 +17,8 @@
 //! * [`connect`]   opens links over the local socket, a named socket, or a spawned `ssh` relay
 //!
 //! `:quit` / Ctrl-quit detach only (the client exits, the host and every terminal keep running,
-//! nothing is signalled); `:quit --end` ends the host. The in-process UI stays the default.
+//! nothing is signalled); `:quit --end` ends the host. `--in-process` / `ui_mode = "in-process"` keep the
+//! old in-process UI (retained for two releases); Windows stays in-process (no attach transport yet).
 
 pub mod blit;
 pub mod imgup;
@@ -53,10 +54,21 @@ fn config_arg(args: &[String]) -> Option<PathBuf> {
     args.get(i + 1).map(PathBuf::from)
 }
 
-/// Pure choice rule: `--remote`/`--socket` always mean the thin client (they mean nothing else),
-/// then `--in-process` wins, then `--thin`, then `ui_mode = "thin"` (which only
-/// applies to a bare launch: with session subcommands/flags the in-process UI keeps its meaning).
+/// What a bare launch gets when the config does not pin `ui_mode`: the thin client on Unix, the
+/// in-process UI elsewhere (the attach socket is Unix-only; Windows named pipes are a later PR).
+pub const DEFAULT_UI: UiChoice = if cfg!(unix) { UiChoice::Thin } else { UiChoice::InProcess };
+
+/// Pure choice rule with this platform's [`DEFAULT_UI`]; see [`choose_with_default`].
 pub fn choose(args: &[String], ui_mode: &str) -> UiChoice {
+    choose_with_default(args, ui_mode, DEFAULT_UI)
+}
+
+/// `--remote`/`--socket` always mean the thin client (they mean nothing else), then `--in-process`
+/// wins, then `--thin`. Any other argument (session subcommands/flags such as `new`, `-n`,
+/// `--fresh`, `--tui`) keeps the in-process UI. Only a bare launch (no arguments, or just
+/// `-c/--config FILE`) reads `ui_mode`: `"thin"` / `"in-process"` (case and surrounding blanks
+/// ignored) pin the UI; empty, missing or unknown values fall back to `default` without a warning.
+pub fn choose_with_default(args: &[String], ui_mode: &str, default: UiChoice) -> UiChoice {
     if transport::has_transport_flag(args) {
         return UiChoice::Thin;
     }
@@ -67,10 +79,16 @@ pub fn choose(args: &[String], ui_mode: &str) -> UiChoice {
         return UiChoice::Thin;
     }
     let bare = args.iter().enumerate().all(|(i, a)| a == "-c" || a == "--config" || (i > 0 && matches!(args[i - 1].as_str(), "-c" | "--config")));
-    if bare && ui_mode.trim().eq_ignore_ascii_case("thin") {
+    if !bare {
+        return UiChoice::InProcess;
+    }
+    let mode = ui_mode.trim();
+    if mode.eq_ignore_ascii_case("thin") {
         UiChoice::Thin
-    } else {
+    } else if mode.eq_ignore_ascii_case("in-process") {
         UiChoice::InProcess
+    } else {
+        default
     }
 }
 
@@ -261,25 +279,54 @@ mod tests {
         a.iter().map(|s| s.to_string()).collect()
     }
 
+    use UiChoice::{InProcess, Thin};
+
     #[test]
-    fn flags_beat_config_and_in_process_is_the_default() {
-        assert_eq!(choose(&v(&[]), "in-process"), UiChoice::InProcess);
-        assert_eq!(choose(&v(&[]), ""), UiChoice::InProcess);
-        assert_eq!(choose(&v(&["--thin"]), "in-process"), UiChoice::Thin);
-        assert_eq!(choose(&v(&[]), "thin"), UiChoice::Thin);
-        assert_eq!(choose(&v(&[]), " Thin "), UiChoice::Thin);
-        assert_eq!(choose(&v(&["--in-process"]), "thin"), UiChoice::InProcess);
-        assert_eq!(choose(&v(&["--thin", "--in-process"]), "thin"), UiChoice::InProcess);
-        assert_eq!(choose(&v(&[]), "bogus"), UiChoice::InProcess);
+    fn bare_launch_defaults_to_the_platform_ui() {
+        assert_eq!(DEFAULT_UI, if cfg!(unix) { Thin } else { InProcess });
+        assert_eq!(choose(&v(&[]), ""), DEFAULT_UI);
+        assert_eq!(choose(&v(&["-c", "x.toml"]), ""), DEFAULT_UI);
+        for d in [Thin, InProcess] {
+            assert_eq!(choose_with_default(&v(&[]), "", d), d);
+            assert_eq!(choose_with_default(&v(&["--config", "x.toml"]), "  ", d), d);
+        }
     }
 
     #[test]
-    fn config_thin_only_applies_to_a_bare_launch() {
-        assert_eq!(choose(&v(&["-c", "x.toml"]), "thin"), UiChoice::Thin);
-        assert_eq!(choose(&v(&["new", "s"]), "thin"), UiChoice::InProcess);
-        assert_eq!(choose(&v(&["-n"]), "thin"), UiChoice::InProcess);
-        assert_eq!(choose(&v(&["--fresh"]), "thin"), UiChoice::InProcess);
-        assert_eq!(choose(&v(&["--thin", "new"]), ""), UiChoice::Thin, "an explicit flag always wins");
+    fn ui_mode_pins_the_bare_launch_and_unknown_falls_back_to_the_default() {
+        for d in [Thin, InProcess] {
+            assert_eq!(choose_with_default(&v(&[]), "in-process", d), InProcess);
+            assert_eq!(choose_with_default(&v(&[]), " In-Process ", d), InProcess);
+            assert_eq!(choose_with_default(&v(&[]), "thin", d), Thin);
+            assert_eq!(choose_with_default(&v(&[]), " Thin ", d), Thin);
+            assert_eq!(choose_with_default(&v(&["-c", "x.toml"]), "in-process", d), InProcess);
+            assert_eq!(choose_with_default(&v(&["-c", "x.toml"]), "thin", d), Thin);
+            assert_eq!(choose_with_default(&v(&[]), "bogus", d), d);
+            assert_eq!(choose_with_default(&v(&[]), "inprocess", d), d);
+        }
+    }
+
+    #[test]
+    fn flags_beat_config_and_default() {
+        for d in [Thin, InProcess] {
+            assert_eq!(choose_with_default(&v(&["--thin"]), "in-process", d), Thin);
+            assert_eq!(choose_with_default(&v(&["--in-process"]), "thin", d), InProcess);
+            assert_eq!(choose_with_default(&v(&["--in-process"]), "", d), InProcess);
+            assert_eq!(choose_with_default(&v(&["--thin", "--in-process"]), "thin", d), InProcess);
+            assert_eq!(choose_with_default(&v(&["--thin", "new"]), "", d), Thin, "an explicit flag always wins");
+            assert_eq!(choose_with_default(&v(&["-c", "x.toml", "--in-process"]), "", d), InProcess);
+        }
+    }
+
+    #[test]
+    fn session_flags_keep_the_in_process_ui() {
+        for d in [Thin, InProcess] {
+            for mode in ["", "thin", "bogus"] {
+                for a in [&["new", "s"][..], &["-n"], &["--fresh"], &["-a"], &["attach"], &["-B"], &["--tui"], &["-s", "x"], &["-c", "x.toml", "-n"]] {
+                    assert_eq!(choose_with_default(&v(a), mode, d), InProcess, "{a:?} {mode:?}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -292,8 +339,9 @@ mod tests {
     }
 
     #[test]
-    fn ui_mode_defaults_to_in_process_and_parses_from_toml() {
-        assert_eq!(crate::config::BiltermConfig::default().ui_mode, "in-process");
+    fn ui_mode_defaults_to_empty_and_parses_from_toml() {
+        assert_eq!(crate::config::BiltermConfig::default().ui_mode, "", "empty = the platform default");
+        assert_eq!(crate::config::BiltermConfig::from_toml_str("auto_reattach = true\n").unwrap().ui_mode, "");
         let c = crate::config::BiltermConfig::from_toml_str("ui_mode = \"thin\"\n").unwrap();
         assert_eq!(c.ui_mode, "thin");
     }

@@ -39,8 +39,10 @@ A Wayland-only session (`WAYLAND_DISPLAY` without `DISPLAY`) has no native GUI (
 
 ### Complete CLI Options (`v3.2.0`)
 ```bash
-bilterm                                         # Launch interactive TUI multiplexer (auto-resumes detached session)
-bilterm --fresh                                 # Skip auto-reattach to terminals kept running by the last quit (see user guide 15; config auto_reattach)
+bilterm                                         # Launch the TUI (Linux/macOS: thin client of host `main`; Windows: in-process, auto-resumes kept terminals)
+bilterm --in-process                            # The old in-process UI (default on Windows; Linux/macOS default is the thin client of host `main`; config ui_mode)
+bilterm --thin                                  # Thin client of the per-user host `main` (the bare-launch default on Linux/macOS)
+bilterm --fresh                                 # (in-process UI) Skip auto-reattach to terminals kept running by the last quit (see user guide 15; config auto_reattach)
 bilterm attach [session] / -a / --attach        # Re-attach to live background daemon or restore saved multi-pane layout
 bilterm ls / sessions / --list-sessions         # List live background daemon sockets & saved .toml session layouts
 bilterm -G / --gui                              # Launch standalone native desktop GUI window (X11 / Win32 / Cocoa)

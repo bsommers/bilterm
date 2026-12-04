@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Thin client is the default TUI on Linux and macOS (thin-client PR 10): a bare `bilterm` (no arguments, or only `-c FILE`) now starts or finds the per-user supervised host `main` and attaches to it, so terminals survive the UI being killed or its terminal closing; `:quit` detaches, `:quit --end` ends the host. To get the old in-process UI back, set `ui_mode = "in-process"` in `config.toml` or run `bilterm --in-process` (kept for at least two releases). `ui_mode` now defaults to empty (= platform default); `"thin"` / `"in-process"` pin it, unknown values fall back to the default without a warning. Unchanged: Windows stays in-process by default (the thin client needs the Unix attach socket; named pipes come later), session subcommands and flags (`new`, `-n`, `-B`, `-a`, `--fresh`, `--tui`, `-s`) still start the in-process UI, `--remote`/`--socket` are always thin, and `-G`/`--gui` and desktop launches still open the GUI. Terminals kept by an earlier in-process quit are adopted into `main` on its first start.
+
 ### Fixed
 - `scripts/build-windows-vm.sh --dos` was ignored: the argument loop shifted every argument away before `release_dos_init "$@"` ran, so the "DOS" run rebuilt the normal archive. The script now passes the saved argument list; `scripts/tests/release_dos_names_test.sh` checks it. (Workaround for older checkouts: `BILTERM_FEATURES=dos`.)
 

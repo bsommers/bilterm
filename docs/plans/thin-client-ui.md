@@ -231,7 +231,7 @@ Thin client is the real Windows answer: the host owns ConPTY for the child's who
 
 ## 4. Migration plan (each PR small, green, backward compatible)
 
-The in-process UI and the quit hand-off remain the default and fully working until PR 10. Everything before that is additive and opt-in.
+The in-process UI and the quit hand-off remain the default and fully working until PR 10. Everything before that is additive and opt-in. PR 10 has landed: a bare launch on Unix is now the thin client; `--in-process` / `ui_mode = "in-process"` keep the in-process UI (retained two releases), and Windows stays in-process by default.
 
 | # | PR | Content | Tests | Effort |
 |---|---|---|---|---|
@@ -244,7 +244,7 @@ The in-process UI and the quit hand-off remain the default and fully working unt
 | 7 | Keeper adoption into `main` + stable socket (DONE: `src/daemon/host_adopt.rs`, `tests/auto_reattach_host_e2e.rs`; see 2.3.7) | `main` host adopts `kept-*` on first start (transfer exists); stable alias degenerates to constant when hosted | Extend `tests/auto_reattach*.rs` | S (2 d) |
 | 8 | Journal-backed crash recovery (DONE) | Periodic journal flush in host, restore on supervised restart, client "host restarted" notice | Kill host mid-session: layout/cwd/scrollback restored, shells fresh; breaker test | M (3 d) |
 | 9 | Image/clipboard sideband (DONE: `src/attach/sideband.rs`, `src/wm/host_surfaces.rs`, `src/thin/{surfaces,imgup}.rs`; see 2.3.6) | `Surfaces` frames for sixel/kitty/media, client-side image paste upload | Round-trip tests, size-cap tests, e2e with kitty-graphics sample | M (4 d) |
-| 10 | Flip TUI default to thin; `--in-process` escape hatch retained two releases | Config/default change, docs, CHANGELOG | Full `scripts/verify.sh`, e2e matrix Linux + macOS | S (1-2 d) + soak |
+| 10 | Flip TUI default to thin (DONE: `src/thin/mod.rs` `DEFAULT_UI` / `choose_with_default`, config `ui_mode` default empty = platform default; Unix bare launch -> thin, Windows -> in-process; unit matrix in `src/thin/mod.rs`, e2e `tests/thin_client_e2e.rs` `bare_launch_is_the_thin_client_by_default`); `--in-process` escape hatch retained two releases | Config/default change, docs, CHANGELOG | Full `scripts/verify.sh`, e2e matrix Linux + macOS | S (1-2 d) + soak |
 | 11 | GUI client spike then port | Spike: GUI paints from composed cell stream + `Surfaces` (cell-only fidelity) vs richer model (option B); decide; then implement `ClientKind::Gui` thin mode | Spike report; headless frame tests; manual GUI QA on Linux/macOS/Windows | L (spike 3 d, port 8-12 d) |
 | 12 | Live host upgrade UX | Wire skew prompt to `daemon restart --live`; N-1 to N CI test | Handover e2e, rollback fault injection | M (3 d) |
 | later | Per-client view state (own active session/focus), Windows named-pipe transport, extra named hosts | | | out of scope here |

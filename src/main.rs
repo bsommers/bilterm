@@ -99,7 +99,8 @@ async fn real_main() -> color_eyre::Result<()> {
                bilterm new [SESSION] / bilterm -n [SESSION]\n  \
                bilterm blank [SESSION] / bilterm -B\n  \
                bilterm attach [SESSION] / bilterm -a [SESSION]\n  \
-               bilterm --thin                    (thin client of the per-user background host 'main'; :quit detaches, :quit --end ends it; config: ui_mode = \"thin\")\n  \
+               bilterm                           (Unix default: thin client of the per-user background host 'main'; :quit detaches, :quit --end ends it)\n  \
+               bilterm --in-process              (the old in-process UI that owns its terminals; config: ui_mode = \"in-process\"; Windows default)\n  \
                bilterm --remote [USER@]HOST   (thin client of HOST's host 'main' over ssh; implies --thin; env BILTERM_REMOTE_COMMAND overrides the ssh command)\n  \
                bilterm --socket PATH          (thin client of a forwarded attach socket; implies --thin; exclusive with --remote)\n  \
                bilterm attach-proxy [--host NAME] [--no-start]   (stdio relay to a host's attach socket for remote thin clients; used over ssh)\n  \
@@ -116,7 +117,7 @@ async fn real_main() -> color_eyre::Result<()> {
              Options:\n  \
                -n, --new-session [SESSION]      Start a fresh named (or auto-named) 1-pane session\n  \
                -B, --blank, --blank-session     Start a clean blank 1-pane session (no layout/history restore)\n  \
-                   --thin / --in-process        Thin client of the per-user host 'main' (opt-in; config ui_mode = \"thin\") / force the in-process UI (default)\n  \
+                   --thin / --in-process        Thin client of the per-user host 'main' (Unix default) / the in-process UI (Windows default; kept two releases). Config ui_mode = \"thin\"|\"in-process\"\n  \
                    --fresh                      Do not reattach to terminals kept running by the last quit; open a new workspace (config: auto_reattach = false)\n  \
                -a, --attach [SESSION]           Re-attach & restore saved/detached multi-pane window layout\n  \
                -G, --gui                        Launch standalone native desktop GUI window (no terminal required; the default when started from an app launcher or Win+R)\n  \
@@ -670,7 +671,7 @@ async fn real_main() -> color_eyre::Result<()> {
         .with_ansi(false)
         .try_init();
 
-    // Opt-in thin client (`--thin` / `ui_mode = "thin"`): attach to the per-user host instead of owning terminals.
+    // Thin client (Unix default for a bare launch; `--thin` / `ui_mode`; `--in-process` opts out): attach to the per-user host instead of owning terminals.
     if !gui_mode && bilterm::thin::selected(&args) {
         let code = bilterm::thin::run(&args).await;
         drop(guard);

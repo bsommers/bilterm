@@ -113,7 +113,7 @@ pub struct BiltermConfig {
     pub session_restore_processes: bool,
     /// On startup, pull the live terminals of a background `kept-*` host (left by quitting) back into the UI instead of opening a fresh workspace (`true` by default; `bilterm --fresh` skips it once).
     pub auto_reattach: bool,
-    /// Which UI a bare `bilterm` starts: `"in-process"` (default: the UI owns the terminals) or `"thin"` (a thin client of the per-user supervised host `main`; also `--thin`; `--in-process` overrides; docs/user-guide thin-mode section).
+    /// Which UI a bare `bilterm` starts: `"thin"` (a thin client of the per-user supervised host `main`) or `"in-process"` (the UI owns the terminals; retained two releases). Empty (default) or unknown = the platform default: thin on Unix, in-process on Windows. `--thin` / `--in-process` override; docs/user-guide chapter 15.
     pub ui_mode: String,
     /// Automatically saves pane/window layout changes to the active layout profile (`true` by default).
     pub layout_autosave: bool,
@@ -261,7 +261,7 @@ impl Default for BiltermConfig {
             session_order: Vec::new(),
             session_restore_processes: false,
             auto_reattach: true,
-            ui_mode: "in-process".to_string(),
+            ui_mode: String::new(),
             layout_autosave: true,
             default_layout_mode: "tiled".to_string(),
             default_layout_profile: DEFAULT_HISTORY_SESSION.to_string(),

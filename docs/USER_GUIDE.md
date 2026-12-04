@@ -65,7 +65,7 @@ Every daemon operation is fully accessible across:
 - **JSON-RPC 2.0**: `daemon.list`, `daemon.status`, `daemon.start`, `daemon.new`, `daemon.stop`, `daemon.switch`
 - **MCP Tool**: `bilterm_daemon` with `action="list" | "status" | "start" | "new" | "stop" | "switch"`
 
-## Host crash recovery (thin client, `bilterm --thin`)
+## Host crash recovery (thin client, the default `bilterm` on Linux/macOS)
 
 With the thin client, your terminals live in a supervised background host. If that host process dies (crash, `kill -9`, out-of-memory), the supervisor restarts it automatically and the host rebuilds your workspace from a journal it flushes every few seconds: window layout, working directories, titles, command history and the last screen of each window come back. The shells themselves are NOT the old ones. Anything that was running in them ended with the crash, and each window gets a fresh shell in the saved directory. The thin client stays open, reconnects and shows `host restarted - shells are fresh, scrollback restored` for about 20 seconds.
 
@@ -76,7 +76,7 @@ With the thin client, your terminals live in a supervised background host. If th
 
 ## Sessions kept by the in-process UI come into `main` (thin client)
 
-If you quit the classic in-process `bilterm` (or `bilterm --in-process`), its terminals keep running in a `kept-<pid>` background host. The next time the per-user host `main` starts (for example the first `bilterm --thin`), it adopts every such keeper: your sessions appear in `main` with the very same shells and background programs (same PIDs, nothing is signalled, no output is lost). A session whose name is already taken gets `-2`, `-3`, ... as with auto-reattach. If `main` is already running, launching `bilterm --thin` again asks each keeper to move into it. A keeper that cannot be adopted is left running untouched (`bilterm attach kept-<pid>` still works). Set `auto_reattach = false` in `config.toml` to stop `main` from adopting at start.
+If you quit the classic in-process `bilterm` (or `bilterm --in-process`), its terminals keep running in a `kept-<pid>` background host. The next time the per-user host `main` starts (for example the first plain `bilterm` on Linux/macOS, or `bilterm --thin`), it adopts every such keeper: your sessions appear in `main` with the very same shells and background programs (same PIDs, nothing is signalled, no output is lost). A session whose name is already taken gets `-2`, `-3`, ... as with auto-reattach. If `main` is already running, launching the thin client again asks each keeper to move into it. A keeper that cannot be adopted is left running untouched (`bilterm attach kept-<pid>` still works). Set `auto_reattach = false` in `config.toml` to stop `main` from adopting at start.
 
 Shells started by the old UI keep the `BILTERM_SOCKET` they were given; `main` answers on that path too, so `bilterm ctl` and agents inside those shells keep working. Shells started inside `main` receive the constant `<runtime dir>/stable/host-main.sock`, which survives host restarts. Starting an in-process `bilterm` while `main` is running gives you an independent classic workspace; it does not touch `main`'s terminals.
 
