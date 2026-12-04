@@ -38,4 +38,6 @@ out="$("$S/build-release-mac-win.sh" v9.9.9 --dos --dry-run)"
 grep -q 'bilterm-v9.9.9-dos-aarch64-apple-darwin.tar.gz' <<<"$out" && ! grep -qE 'alias:   bilterm-' <<<"$out"; eq "mac dry-run dos" "$?" 0
 bash -n "$S/build-windows-vm.sh"; eq "vm script syntax" "$?" 0
 grep -q -- '--dos' "$S/build-windows-vm.sh"; eq "vm script has --dos" "$?" 0
+# The VM script's arg loop shifts, so it must hand release_dos_init the saved list, not "$@" (v3.6.0: --dos was ignored).
+! grep -q 'release_dos_init "\$@"' "$S/build-windows-vm.sh" && grep -q 'release_dos_init .*ARGS' "$S/build-windows-vm.sh"; eq "vm script keeps --dos past shift" "$?" 0
 exit $fail
