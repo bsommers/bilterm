@@ -8,6 +8,7 @@ mod common;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
+#[cfg(unix)]
 use std::time::Duration;
 
 use bilterm::action::{Action, DaemonSupervisorOp};

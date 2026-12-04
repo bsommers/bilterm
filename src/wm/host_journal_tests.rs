@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -26,9 +27,12 @@ fn flush_then_recover_restores_layout_cwd_title_and_scrollback() {
     let (mut s, root) = store("rt");
     let wm = workspace();
     assert!(s.flush_now(&wm));
-    let md = std::fs::metadata(s.path()).unwrap();
-    assert_eq!(md.permissions().mode() & 0o777, 0o600);
-    assert_eq!(std::fs::metadata(s.path().parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+    #[cfg(unix)] // POSIX modes; secure_fs's Windows ACL path has its own tests
+    {
+        let md = std::fs::metadata(s.path()).unwrap();
+        assert_eq!(md.permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(s.path().parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+    }
 
     // A new host process: same journal file, fresh workspace.
     let mut s2 = HostJournalStore::open(&root, "main").unwrap();
