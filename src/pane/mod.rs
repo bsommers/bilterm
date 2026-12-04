@@ -56,6 +56,17 @@ use crate::pty::{PtyConfig, PtyEvent, PtySession};
 use crate::clipboard::{MAX_PENDING_CLIPBOARD_RECORDS, push_capped};
 use crate::vt::VtParser;
 
+/// Process-wide count of command submissions (every [`CompositePane::submit_command`] call that
+/// passes the read-only guard). Monotonic, so a watcher can tell "something was submitted since I
+/// last looked" without a per-pane scan; the host journal flushes on a change so a just-submitted
+/// prompt draft is never left in the crash journal (ccecho).
+static SUBMIT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Current value of the process-wide submit counter (see `SUBMIT_SEQ`).
+pub fn submit_sequence() -> u64 {
+    SUBMIT_SEQ.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Unique identifier for a `CompositePane`.
 pub type PaneId = usize;
 
@@ -302,6 +313,7 @@ impl CompositePane {
                 self.id
             )));
         }
+        SUBMIT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let cmd_str = cmd.to_string();
         // Decided before the PTY write: the prompt state belongs to the previous program.
         let decision = self.capture_decision(&cmd_str);
