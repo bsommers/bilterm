@@ -90,7 +90,7 @@ Use named persistent command-history session (overrides \fBhistory_session\fR).
 Load configuration from custom TOML file path.
 .TP
 \fB\-\-thin\fR, \fB\-\-in\-process\fR
-Choose the terminal UI. On Linux and macOS a bare \fBbilterm\fR (no arguments, or only \fB\-c\fR \fIFILE\fR) is a thin client of the per-user background host \fBmain\fR (\fB:quit\fR detaches, \fB:quit \-\-end\fR ends the host); on Windows it is the in-process UI. \fB\-\-in\-process\fR (or \fBui_mode = "in\-process"\fR in config.toml) keeps the old in-process UI; \fB\-\-thin\fR (or \fBui_mode = "thin"\fR) asks for the thin client. Session flags and subcommands (\fBnew\fR, \fB\-n\fR, \fB\-a\fR, \fB\-B\fR, \fB\-\-fresh\fR, \fB\-\-tui\fR) keep the in-process UI.
+Choose the terminal UI. On Linux and macOS a bare \fBbilterm\fR (no arguments, or only \fB\-c\fR \fIFILE\fR) is a thin client of the per-user background host \fBmain\fR (\fB:quit\fR detaches, \fB:quit \-\-end\fR ends the host); on Windows it is the in-process UI. \fB\-\-in\-process\fR (or \fBui_mode = "in\-process"\fR in config.toml) keeps the old in-process UI; \fB\-\-thin\fR (or \fBui_mode = "thin"\fR) asks for the thin client. \fB\-\-tui\fR counts as a bare launch (so does the terminal UI started after a failed GUI start). Session flags and subcommands (\fBnew\fR, \fB\-n\fR, \fB\-a\fR, \fB\-B\fR, \fB\-\-fresh\fR, \fB\-s\fR), also together with \fB\-\-tui\fR, keep the in-process UI.
 .TP
 \fB\-\-tron\fR
 Start in the TRON look: black canvas, neon cyan light\-cycle borders, orange accent, pale cyan text. Same as \fB:tron on\fR or \fB[appearance] profile = "tron"\fR in the config file.

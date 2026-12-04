@@ -123,17 +123,17 @@ Quitting the UI (`Ctrl+Q`, `:quit`, window close) never ends a terminal: every l
 
 ## Thin mode (the default on Linux and macOS)
 
-A plain `bilterm` (no arguments, or only `-c FILE`) runs the terminal UI as a thin client of one background host per user, named `main`. `bilterm --thin` does the same explicitly. The first launch starts the host (supervised, restarted on crash, detached from your terminal); later launches, including simultaneous ones, share it and show the same workspace. Terminals kept by an earlier in-process quit are adopted into `main` on its first start (see "Sessions kept by the in-process UI" in the user guide).
+A plain `bilterm` (no arguments, or only `-c FILE` and/or `--tui`) runs the terminal UI as a thin client of one background host per user, named `main`. `bilterm --thin` does the same explicitly. The first launch starts the host (supervised, restarted on crash, detached from your terminal); later launches, including simultaneous ones, share it and show the same workspace. Terminals kept by an earlier in-process quit are adopted into `main` on its first start (see "Sessions kept by the in-process UI" in the user guide).
 
 Which UI a launch gets:
 
 | Launch | UI |
 |---|---|
-| `bilterm`, `bilterm -c FILE` | `ui_mode` from `config.toml`: `"thin"` = thin client, `"in-process"` = in-process UI; empty, missing or any other value = the platform default (thin on Linux/macOS, in-process on Windows), with no warning |
+| `bilterm`, `bilterm -c FILE`, `bilterm --tui` (also the terminal UI started after a failed GUI start) | `ui_mode` from `config.toml`: `"thin"` = thin client, `"in-process"` = in-process UI; empty, missing or any other value = the platform default (thin on Linux/macOS, in-process on Windows), with no warning |
 | `bilterm --thin` | thin client (Windows: a clear "Unix-only" error, exit 1) |
 | `bilterm --in-process` | in-process UI, whatever `ui_mode` says |
 | `bilterm --remote HOST`, `bilterm --socket PATH` | thin client (always) |
-| any other start (`new`, `-n`, `-B`, `-a`, `--fresh`, `--tui`, `-s NAME`, ...) | in-process UI, as before |
+| any other start (`new`, `-n`, `-B`, `-a`, `--fresh`, `-s NAME`, ..., also combined with `--tui`) | in-process UI, as before |
 | `-G` / `--gui`, a desktop launcher | the GUI, unchanged |
 
 To keep the old behavior, put `ui_mode = "in-process"` in `config.toml` or start `bilterm --in-process`. The in-process UI stays available for at least two releases after the switch. Windows stays in-process by default until the attach link has a named-pipe transport.

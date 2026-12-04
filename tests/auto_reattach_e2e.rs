@@ -85,7 +85,9 @@ struct Ui {
 fn start_ui(env: &Env, extra: &[&str]) -> Ui {
     let pair = native_pty_system().openpty(PtySize { rows: 30, cols: 100, pixel_width: 0, pixel_height: 0 }).unwrap();
     let mut cmd = CommandBuilder::new(EXE);
+    // The in-process UI's quit hand-off is under test; a bare `--tui` would be the thin client.
     cmd.arg("--tui");
+    cmd.arg("--in-process");
     for a in extra {
         cmd.arg(a);
     }

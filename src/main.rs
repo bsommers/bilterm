@@ -121,7 +121,7 @@ async fn real_main() -> color_eyre::Result<()> {
                    --fresh                      Do not reattach to terminals kept running by the last quit; open a new workspace (config: auto_reattach = false)\n  \
                -a, --attach [SESSION]           Re-attach & restore saved/detached multi-pane window layout\n  \
                -G, --gui                        Launch standalone native desktop GUI window (no terminal required; the default when started from an app launcher or Win+R)\n  \
-                   --tui                        Force the terminal UI (also BILTERM_GUI=0) even when started from a desktop launcher\n  \
+                   --tui                        Force the terminal UI (also BILTERM_GUI=0) even when started from a desktop launcher; alone it is a bare launch (thin client on Unix, per ui_mode / --in-process)\n  \
                    --snazzy                     Enable Snazzy rich process-icon glyphs mode\n  \
                    --glass, --gui-glass         Enable translucent frosted Glass + Snazzy visual style\n  \
                    --drawer-push                Set Slide-Out Drawer layout mode to Push-Out (reflows workspace)\n  \
@@ -671,7 +671,7 @@ async fn real_main() -> color_eyre::Result<()> {
         .with_ansi(false)
         .try_init();
 
-    // Thin client (Unix default for a bare launch; `--thin` / `ui_mode`; `--in-process` opts out): attach to the per-user host instead of owning terminals.
+    // Thin client (Unix default for a bare launch, `--tui` included, so also the GUI-fail relaunch; `--thin` / `ui_mode`; `--in-process` opts out): attach to the per-user host instead of owning terminals.
     if !gui_mode && bilterm::thin::selected(&args) {
         let code = bilterm::thin::run(&args).await;
         drop(guard);
