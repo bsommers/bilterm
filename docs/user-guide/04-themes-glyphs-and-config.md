@@ -227,6 +227,7 @@ layout_autosave = true
 # In "tabbed" the Navigator pill bar of non-Legacy appearance profiles is hidden; the tab bar replaces it.
 default_layout_mode = "tiled"
 session_restore_processes = false # opt-in: auto-relaunch per-pane running commands on session restore
+ui_mode = ""                     # bare `bilterm`: "thin" (thin client of host `main`), "in-process" (old UI); "" or unknown = platform default (thin on Linux/macOS, in-process on Windows); --thin/--in-process override
 auto_reattach = true             # start: pull terminals kept running by the last quit back in (false = always a fresh workspace; `bilterm --fresh` skips once)
 session_on_empty = "end"         # last window exits: "end" the session (default) or "keep" it open and empty
 history_enabled = true
