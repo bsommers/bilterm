@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-03
+
 ### Changed
 - Tabbed layout follow-ups: the Window menu gains `Tabbed` (`:layout tabbed`) and "Toggle Stack/Tile" is renamed `Cycle Layout` (`:layout cycle`, mnemonic `L`). `Alt+1..9` selects tab N (`Action::TabSelect`) while the tabbed layout is active, also over raw passthrough like before; in Tiled and Stacked it still focuses window id N. The Navigator pill bar (non-Legacy appearance profiles) is hidden while the tabbed layout is active, so only the tab bar lists windows, and returns when you leave it (`WindowManager::shell_layout` / `shows_pill_bar`, `ShellLayout::compute_with`). Tests in `src/wm/tabbed_tests.rs`.
 

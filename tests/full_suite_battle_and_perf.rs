@@ -663,7 +663,8 @@ fn cli_binary_flags_and_subcommands_work_end_to_end() {
     // 1. --version
     let ver = Command::new(bin).arg("--version").output().expect("--version");
     assert!(ver.status.success());
-    let expected_ver = format!("bilterm {}", env!("CARGO_PKG_VERSION"));
+    // BILTERM_VERSION (build.rs: git describe), not CARGO_PKG_VERSION: they differ between a version bump and its tag.
+    let expected_ver = format!("bilterm {}", env!("BILTERM_VERSION"));
     assert!(String::from_utf8_lossy(&ver.stdout).contains(&expected_ver));
 
     // 2. --help
