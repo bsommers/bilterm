@@ -1,6 +1,6 @@
 # GUI thin client: spike report (thin-client plan PR 11, spike half)
 
-Status: spike done; the owner accepted all six recommendations in section 7 ("I accept all six for PR11 spike #252"). Port in progress, starting with 11a.
+Status: spike done; the owner accepted all six recommendations in section 7 ("I accept all six for PR11 spike #252"). Port in progress: 11a (`GuiFontPrefs`) and 11b (GUI session on a shared session core) done; 11b defers the live host-upgrade prompt in the GUI (it shows the plain skew notice) and the macOS window (11f).
 Source plan: [`thin-client-ui.md`](thin-client-ui.md) (option table 2.3, row 11, open question 4).
 
 ## 1. Question
@@ -169,8 +169,8 @@ Each step is one PR. Estimates assume option A hybrid and the recommended answer
 
 | PR | Scope | Tests | Size |
 |---|---|---|---|
-| 11a | `GuiFontPrefs` (from client config): `X11GuiCanvas`, `Win32GuiCanvas` and the CoreText canvas take prefs instead of `&WindowManager`. In-process callers build prefs from `wm.config()` plus the active pane font. Removes the spike's headless-WM hack. | Existing GUI tests, font sync unit tests | M (3 d) |
-| 11b | `src/thin/gui/` session: reconnect/backoff, notices overlay, bell, title, clipboard to native, `imgup` image paste, `OpenUrl` with gesture window, ping. Shares `thin::session` logic by splitting it into a terminal-agnostic core. | Unit tests with a fake window sink; reuse `session` tests | M-L (4-5 d) |
+| 11a (DONE, #255) | `GuiFontPrefs` (from client config): `X11GuiCanvas`, `Win32GuiCanvas` and the CoreText canvas take prefs instead of `&WindowManager`. In-process callers build prefs from `wm.config()` plus the active pane font. Removes the spike's headless-WM hack. | Existing GUI tests, font sync unit tests | M (3 d) |
+| 11b (DONE) | `src/thin/gui/` session: reconnect/backoff, notices overlay, bell, title, clipboard to native, `imgup` image paste, `OpenUrl` with gesture window, ping. Shares `thin::session` logic by splitting it into a terminal-agnostic core. | Unit tests with a fake window sink; reuse `session` tests | M-L (4-5 d) |
 | 11c | Host per-surface compose: compose once per distinct `ClientInfo.surface` and route frames by surface. Skip PUA sanitize and show the GUI badge for GUI clients. | `attach::sideband_route_tests`-style matrix: TUI+GUI attached, each gets its variant; compose count bounded | S-M (2-3 d) |
 | 11d | Pixel sidebands: canvas scenes, Tektronix and agents textures as `Surfaces` at the client's cell px; overlay rects for per-cell occlusion; smooth-scroll offsets. | Round trip + caps tests, golden vectors for new types, headless paint tests (extend `gui_paint_tests`) | M-L (5-6 d) |
 | 11e | Linux/X11 window productionized (from `thin_x11.rs`): event-driven wait on the X connection fd (no 4 ms poll), client-local font zoom, DPI-ready. `--thin-gui` becomes visible, opt-in. | Xvfb e2e: start, type, `kill -9` client, relaunch, same screen; surfaces painted | M (3 d) |

@@ -161,6 +161,8 @@ pub struct X11Api {
     x_flush: unsafe extern "C" fn(*mut c_void) -> c_int,
     x_set_wm_normal_hints: unsafe extern "C" fn(*mut c_void, c_ulong, *mut XSizeHints),
     x_resize_window: unsafe extern "C" fn(*mut c_void, c_ulong, c_uint, c_uint) -> c_int,
+    /// Optional: the GUI thin client rings the host bell with it.
+    x_bell: Option<unsafe extern "C" fn(*mut c_void, c_int) -> c_int>,
     xft_font_open_name: Option<unsafe extern "C" fn(*mut c_void, c_int, *const c_char) -> *mut XftFont>,
     xft_font_close: Option<unsafe extern "C" fn(*mut c_void, *mut XftFont)>,
     xft_text_extents_utf8: Option<unsafe extern "C" fn(*mut c_void, *mut XftFont, *const c_uchar, c_int, *mut XGlyphInfo)>,
@@ -220,6 +222,7 @@ impl X11Api {
                 x_flush: load_sym(lib_x11, b"XFlush\0")?,
                 x_set_wm_normal_hints: load_sym(lib_x11, b"XSetWMNormalHints\0")?,
                 x_resize_window: load_sym(lib_x11, b"XResizeWindow\0")?,
+                x_bell: load_sym(lib_x11, b"XBell\0"),
                 xft_font_open_name: load_sym(lib_xft, b"XftFontOpenName\0"),
                 xft_font_close: load_sym(lib_xft, b"XftFontClose\0"),
                 xft_text_extents_utf8: load_sym(lib_xft, b"XftTextExtentsUtf8\0"),

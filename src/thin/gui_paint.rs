@@ -176,6 +176,50 @@ pub fn prepare_frame(screen: &mut Screen, surfaces: &GuiSurfaces, cw: u16, ch: u
     true
 }
 
+/// Most bottom rows a notice may cover (as in the terminal client).
+const MAX_NOTICE_LINES: usize = 4;
+
+/// Draws `text` as reversed lines on the bottom rows of an already prepared frame (host
+/// restarting, transient messages), like the terminal client's notice line. Glyphs under it are
+/// dropped and pixel surfaces are hidden while it shows (the terminal client's rule).
+pub fn overlay_notice(surface: &mut GuiFrameSurface, text: &str, defaults: GuiDefaults) {
+    let (cols, rows) = (surface.viewport_cells.width, surface.viewport_cells.height);
+    if cols == 0 || rows == 0 {
+        return;
+    }
+    let lines = super::blit::wrap_notice(text, usize::from(cols).saturating_sub(2), MAX_NOTICE_LINES.min(usize::from(rows)));
+    let top = rows - u16::try_from(lines.len()).unwrap_or(1).min(rows);
+    let (cw, ch) = (surface.cell_width_px, surface.cell_height_px);
+    let (w_f, h_f) = (f32::from(cw), f32::from(ch));
+    surface.glyphs.retain(|g| g.row < top);
+    surface.images.clear();
+    for (i, line) in lines.iter().enumerate() {
+        let row = top + u16::try_from(i).unwrap_or(0);
+        let y_px = f32::from(row) * h_f;
+        surface.quads.push(GuiQuadPrimitive { x_px: 0.0, y_px, width_px: f32::from(cols) * w_f, height_px: h_f, rgba: defaults.fg });
+        for (x, c) in format!(" {line}").chars().enumerate().take(usize::from(cols)) {
+            if c == ' ' {
+                continue;
+            }
+            let col = x as u16;
+            surface.glyphs.push(GuiGlyphRun {
+                row,
+                col,
+                x_px: f32::from(col) * w_f,
+                y_px,
+                cell_width_px: cw,
+                cell_height_px: ch,
+                font_size_pt: surface.font_size_pt,
+                text: c.to_string(),
+                fg_rgba: defaults.bg,
+                bold: false,
+                italic: false,
+                underlined: false,
+            });
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "gui_paint_tests.rs"]
 mod tests;
