@@ -22,6 +22,9 @@ use crate::ui::gui_window::pixel_to_cell_coords;
 use crate::ui::renderer::{GuiFrameSurface, GuiWorkspaceRenderer};
 use crate::wm::WindowManager;
 
+/// GUI thin-client spike window (`--thin-gui`, PR 11).
+pub mod thin_x11;
+
 const KEY_PRESS_MASK: c_long = 1 << 0; const BUTTON_PRESS_MASK: c_long = 1 << 2;
 const BUTTON_RELEASE_MASK: c_long = 1 << 3; const POINTER_MOTION_MASK: c_long = 1 << 6;
 const EXPOSURE_MASK: c_long = 1 << 15; const STRUCTURE_NOTIFY_MASK: c_long = 1 << 17;

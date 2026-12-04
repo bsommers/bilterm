@@ -654,6 +654,11 @@ async fn real_main() -> color_eyre::Result<()> {
     }
 
     let _ = bilterm::launcher::normalize_desktop_working_dir();
+    // PR 11 spike: GUI thin client (hidden; Linux/X11 only). A window, so no terminal is needed.
+    #[cfg(unix)]
+    if has_switch(&args, &[bilterm::thin::gui::SWITCH]) {
+        std::process::exit(bilterm::thin::gui::run(&args).await);
+    }
     // A bare `bilterm` started by the desktop (app launcher, Win+R) opens the GUI; `--tui` / BILTERM_GUI=0 opt out.
     let gui_mode = has_switch(&args, &["-G", "--gui"])
         || std::env::var("BILTERM_GUI").as_deref() == Ok("1")
