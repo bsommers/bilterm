@@ -221,6 +221,12 @@ pub fn transfer_sessions_with(
     }
 }
 
+/// Debug builds only: `BILTERM_FAULT_TAKEOVER_COMMIT=1` makes a `--takeover` receiver fail right
+/// after the sender's commit (rollback tests: the old host must keep every pane).
+fn commit_fault_injected() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("BILTERM_FAULT_TAKEOVER_COMMIT").is_some_and(|v| v == "1")
+}
+
 fn stream_shutdown(s: &UnixStream) -> io::Result<()> {
     s.shutdown(std::net::Shutdown::Both)
 }
@@ -241,6 +247,11 @@ pub fn serve_connection(wm: &mut WindowManager, mut stream: UnixStream, kind: So
     match wire::read_msg(&mut stream) {
         Ok(Msg::Commit) => {}
         _ => return Ok(None), // abort, EOF or timeout: fds close, sender reclaims
+    }
+    if takeover && commit_fault_injected() {
+        let why = "fault injected: takeover refused to adopt after commit".to_string();
+        let _ = wire::write_msg(&mut stream, &Msg::Failed { why: why.clone() });
+        return Err(why);
     }
     match wm.install_transfer(&offer, fds, takeover) {
         Ok(names) => {

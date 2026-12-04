@@ -1,6 +1,7 @@
 //! Version skew between this thin client and the long-lived host it attached to, and the notice
 //! the client shows for it. Pure text and comparison: the client never
-//! restarts, stops or signals the host on its own; it tells the user what the options are.
+//! restarts, stops or signals the host on its own; it tells the user what the options are (the
+//! explicit live-upgrade prompt built on these facts is `super::upgrade`).
 //!
 //! A host too old for the thin client at all (protocol 1, or no `compose` capability) is refused
 //! at the handshake (`LinkError::HostTooOld`); everything here concerns a host that DOES work

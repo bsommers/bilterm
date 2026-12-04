@@ -164,6 +164,14 @@ impl Connector {
         Some(Self { kind })
     }
 
+    /// Runtime dir and name of a local host (the only kind this client may upgrade live).
+    pub fn local_host(&self) -> Option<(&std::path::Path, &str)> {
+        match &self.kind {
+            Kind::Local { runtime_dir, name, .. } => Some((runtime_dir.as_path(), name.as_str())),
+            _ => None,
+        }
+    }
+
     pub fn is_remote(&self) -> bool {
         matches!(self.kind, Kind::Remote { .. })
     }

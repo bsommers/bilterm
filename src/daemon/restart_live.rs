@@ -9,6 +9,15 @@
 //!   registers and serves. Clients reconnect to the same socket path.
 //!
 //! Any failure before the commit leaves the old host serving and the new process is killed.
+//!
+//! A supervised host (started by `ensure_host` / `daemon start`, a live `bilterm supervisor`
+//! owns it) is replaced by a supervised one: the new host is started by a fresh
+//! `bilterm supervisor ... --takeover` with the old supervisor's restart policy and limits, so crash
+//! restarts and the host log carry on after the upgrade. That supervisor stays silent until the
+//! commit (see `supervise::TakeoverGate`); on rollback both it and its host are killed.
+//!
+//! The new process always runs THIS binary (`running_exe`): a newer client upgrading an older host
+//! (thin client live upgrade, `src/thin/upgrade.rs`) is just this function called by the client.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -32,6 +41,78 @@ pub struct RestartReport {
     pub new_is_serving: bool,
 }
 
+/// Debug builds only: the attach version a host advertises (tests fake an older host with it).
+/// Never passed on to a host started by a live restart, which must report its real version.
+pub const FAKE_HOST_VERSION_ENV: &str = "BILTERM_FAKE_HOST_VERSION";
+
+/// The process that will become the new host: a bare `--takeover` daemon, or a `--takeover`
+/// supervisor and the host it started (pid read from its stdout).
+struct Takeover {
+    child: Child,
+    host_pid: u32,
+    supervised: bool,
+}
+
+impl Takeover {
+    /// Rollback: the new process (and its supervisor first, so it cannot restart it) goes away.
+    fn kill(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if self.supervised && crate::daemon::supervisor::check_pid_alive(self.host_pid) {
+            // SAFETY: plain kill(2) of the host pid our own supervisor child reported.
+            unsafe { libc::kill(self.host_pid as libc::pid_t, libc::SIGKILL) };
+        }
+    }
+}
+
+/// The old host's live supervisor record, when it is supervising exactly `old_pid`.
+fn live_supervisor(runtime_dir: &Path, name: &str, old_pid: u32) -> Option<crate::daemon::supervise::SupervisorRecord> {
+    let rec = crate::daemon::supervise::read_supervisor_record(runtime_dir, name)?;
+    (rec.daemon_pid == Some(old_pid) && crate::daemon::supervisor::check_pid_alive(rec.supervisor_pid)).then_some(rec)
+}
+
+/// Starts `bilterm supervisor --takeover` with `rec`'s policy and limits; returns once it reported
+/// the pid of the takeover host it spawned.
+fn spawn_supervised_takeover(runtime_dir: &Path, name: &str, rec: &crate::daemon::supervise::SupervisorRecord, attach: bool) -> Result<Takeover, String> {
+    let exe = crate::daemon::process::running_exe().map_err(|e| e.to_string())?;
+    let mut cmd = Command::new(exe);
+    cmd.args(["supervisor", "--name", name, "--restart", rec.mode.as_str(), "--host-ptys", "--takeover"]);
+    if attach {
+        cmd.arg("--attach");
+    }
+    if let Some(max) = rec.limit_max_bytes {
+        cmd.args(["--memory-max", &max.to_string()]);
+    }
+    if let Some(high) = rec.limit_high_bytes {
+        cmd.args(["--memory-high", &high.to_string()]);
+    } else if let Some(soft) = crate::thin::ensure::soft_limit_from(std::env::var(crate::thin::ensure::SOFT_ENV).ok().as_deref()).filter(|_| rec.limit_max_bytes.is_none()) {
+        cmd.args(["--memory-soft", &soft.to_string()]);
+    }
+    let log = crate::secure_fs::create_private_file(&runtime_dir.join(format!("host-{name}.takeover.log"))).map_err(|e| e.to_string())?;
+    cmd.arg("--runtime-dir").arg(runtime_dir).env("BILTERM_RUNTIME_DIR", runtime_dir).env_remove(FAKE_HOST_VERSION_ENV);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::from(log));
+    // The supervisor (and through it the host) outlives the process that asked for the upgrade.
+    super::process::detach_session(&mut cmd);
+    let mut child = cmd.spawn().map_err(|e| format!("cannot start the new supervisor: {e}"))?;
+    let out = child.stdout.take().ok_or("supervisor stdout")?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new().name("takeover-pid".into()).spawn(move || {
+        let mut r = BufReader::new(out);
+        let mut line = String::new();
+        let _ = tx.send(r.read_line(&mut line).ok().and_then(|_| line.trim().strip_prefix("host-pid ")?.parse::<u32>().ok()));
+        // Keep draining so a late write never hits a closed pipe.
+        let _ = std::io::copy(&mut r, &mut std::io::sink());
+    });
+    match rx.recv_timeout(Duration::from_secs(15)) {
+        Ok(Some(host_pid)) => Ok(Takeover { child, host_pid, supervised: true }),
+        _ => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err("the new supervisor did not start a takeover host".into())
+        }
+    }
+}
+
 pub(super) fn spawn_takeover(runtime_dir: &Path, name: &str) -> Result<Child, String> {
     spawn_takeover_opts(runtime_dir, name, false)
 }
@@ -47,7 +128,7 @@ pub(super) fn spawn_takeover_opts(runtime_dir: &Path, name: &str, force_attach: 
     let mut cmd = Command::new(exe);
     // The new daemon's stderr goes to a private log so a failed takeover can be diagnosed.
     let log = crate::secure_fs::create_private_file(&runtime_dir.join(format!("host-{name}.takeover.log"))).map_err(|e| e.to_string())?;
-    cmd.args(&args).env("BILTERM_RUNTIME_DIR", runtime_dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::from(log));
+    cmd.args(&args).env("BILTERM_RUNTIME_DIR", runtime_dir).env_remove(FAKE_HOST_VERSION_ENV).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::from(log));
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
@@ -63,6 +144,21 @@ pub(super) fn wait_takeover_socket(child: &mut Child, path: &Path) -> Result<(),
         }
         if UnixStream::connect(path).is_ok() {
             // The probe connection is closed at once; the receiver treats it as a bad offer.
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    Err("the new daemon did not open its takeover socket in time".into())
+}
+
+/// As [`wait_takeover_socket`] for a host we did not spawn ourselves (its supervisor did).
+fn wait_takeover_socket_pid(pid: u32, path: &Path) -> Result<(), String> {
+    let end = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < end {
+        if !crate::daemon::supervisor::check_pid_alive(pid) {
+            return Err("the new daemon exited early".into());
+        }
+        if UnixStream::connect(path).is_ok() {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(25));
@@ -94,18 +190,28 @@ pub fn restart_live(wm: Option<&mut WindowManager>, runtime_dir: &Path, name: &s
     let (old_pid, true) = (row.pid.filter(|_| row.status == "running").ok_or_else(|| format!("daemon '{name}' is not running"))?, row.host_ptys == Some(true)) else {
         return Err(format!("daemon '{name}' is not a session host (--host-ptys); there are no PTYs to carry over"));
     };
-    let mut child = spawn_takeover(runtime_dir, name)?;
-    let new_pid = child.id();
+    let in_process = wm.as_ref().is_some_and(|w| w.host_name() == Some(name));
+    let supervisor = if in_process { None } else { live_supervisor(runtime_dir, name, old_pid) };
+    let mut take = match &supervisor {
+        Some(rec) => {
+            let attach = crate::attach::listener::attach_socket_path_in(runtime_dir, name).is_ok_and(|p| p.exists());
+            spawn_supervised_takeover(runtime_dir, name, rec, attach)?
+        }
+        None => {
+            let child = spawn_takeover(runtime_dir, name)?;
+            Takeover { host_pid: child.id(), child, supervised: false }
+        }
+    };
+    let new_pid = take.host_pid;
     let take_sock = transfer::socket_path_in(runtime_dir, name, SocketKind::Takeover)?;
-    let abort = |child: &mut Child, why: String| -> Result<RestartReport, String> {
-        let _ = child.kill();
-        let _ = child.wait();
+    let abort = |take: Takeover, why: String| -> Result<RestartReport, String> {
+        take.kill();
         Err(why)
     };
-    if let Err(e) = wait_takeover_socket(&mut child, &take_sock) {
-        return abort(&mut child, e);
+    let ready = if take.supervised { wait_takeover_socket_pid(new_pid, &take_sock) } else { wait_takeover_socket(&mut take.child, &take_sock) };
+    if let Err(e) = ready {
+        return abort(take, e);
     }
-    let in_process = wm.as_ref().is_some_and(|w| w.host_name() == Some(name));
     let (sessions, panes, pids) = if let (true, Some(wm)) = (in_process, wm) {
         let names = wm.live_session_names();
         match transfer::transfer_sessions(wm, &names, &take_sock, true, TransferOpts::default()) {
@@ -113,7 +219,7 @@ pub fn restart_live(wm: Option<&mut WindowManager>, runtime_dir: &Path, name: &s
                 wm.request_retire();
                 (r.sessions, r.panes, r.pids)
             }
-            Err(e) => return abort(&mut child, e),
+            Err(e) => return abort(take, e),
         }
     } else {
         let old_sock = super::process::running_daemon_socket_in(runtime_dir, name).ok_or_else(|| format!("daemon '{name}' has no control socket"))?;
@@ -127,11 +233,11 @@ pub fn restart_live(wm: Option<&mut WindowManager>, runtime_dir: &Path, name: &s
                     list("pids").iter().filter_map(|x| x.as_i64().map(|n| n as u32)).collect(),
                 )
             }
-            Err(e) => return abort(&mut child, e),
+            Err(e) => return abort(take, e),
         }
     };
     // Reap the new daemon if it ends while we live; it is detached otherwise.
-    let mut reaper_child = child;
+    let mut reaper_child = take.child;
     let _ = std::thread::Builder::new().name("takeover-reaper".into()).spawn(move || {
         let _ = reaper_child.wait();
     });

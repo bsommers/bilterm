@@ -118,6 +118,8 @@ async fn real_main() -> color_eyre::Result<()> {
                -n, --new-session [SESSION]      Start a fresh named (or auto-named) 1-pane session\n  \
                -B, --blank, --blank-session     Start a clean blank 1-pane session (no layout/history restore)\n  \
                    --thin / --in-process        Thin client of the per-user host 'main' (Unix default) / the in-process UI (Windows default; kept two releases). Config ui_mode = \"thin\"|\"in-process\"\n  \
+                   --upgrade-host               Thin client: if the local host 'main' is older (or another build), upgrade it live to this binary without asking (daemon restart --live: every shell keeps its PID; rolled back on failure). Without it the skew notice asks: y upgrades, n/Esc keeps it
+  \
                    --fresh                      Do not reattach to terminals kept running by the last quit; open a new workspace (config: auto_reattach = false)\n  \
                -a, --attach [SESSION]           Re-attach & restore saved/detached multi-pane window layout\n  \
                -G, --gui                        Launch standalone native desktop GUI window (no terminal required; the default when started from an app launcher or Win+R)\n  \

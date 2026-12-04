@@ -38,6 +38,8 @@ pub const HOST_RESTARTED_NOTICE: &str = "host restarted - shells are fresh, scro
 const RECONNECT_WINDOW: Duration = Duration::from_secs(60);
 /// How long after a deliberate `Bye{host_shutdown}` to wait for a successor (live restart).
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+/// How long to wait for the new host after a live upgrade this client asked for.
+const UPGRADE_WINDOW: Duration = Duration::from_secs(60);
 const RECONNECT_BASE: Duration = Duration::from_millis(100);
 const RECONNECT_MAX: Duration = Duration::from_secs(1);
 /// How long a broken link may take to hand over what the host already sent (its `Bye`).
@@ -63,6 +65,8 @@ pub struct Target {
     pub opts: ComposeOpts,
     /// Size caps for a clipboard image this client uploads (`[clipboard.images]`, default 10 MiB).
     pub image_limits: ImageLimits,
+    /// `--upgrade-host`: upgrade an older local host live without asking.
+    pub auto_upgrade: bool,
 }
 
 /// Sideband state that outlives one link: painted pixel surfaces and the image-upload counter.
@@ -70,6 +74,46 @@ struct Side {
     view: SurfaceView,
     limits: ImageLimits,
     next_upload: u64,
+    up: Up,
+}
+
+/// Live host upgrade state (`super::upgrade`), across reconnects.
+#[derive(Default)]
+struct Up {
+    /// Runtime dir and name of the local host; `None` for `--socket` / `--remote` (never offered).
+    host: Option<(std::path::PathBuf, String)>,
+    /// Accept without asking (`--upgrade-host`).
+    auto: bool,
+    /// The prompt is on screen (and where it is).
+    asking: Option<super::upgrade::Prompt>,
+    /// The `y` held back while waiting for `Enter`; forwarded when the prompt is declined.
+    held: Option<Event>,
+    /// The user said no (or let the prompt time out): not asked again by this client.
+    declined: bool,
+    /// The hand-over in flight.
+    task: Option<super::upgrade::Pending>,
+}
+
+impl Up {
+    /// The notice for a freshly attached host of `host_version`: the prompt (or the start of an
+    /// unattended upgrade), the plain skew notice, or the result of an upgrade we asked for.
+    fn on_attach(&mut self, host_version: &str) -> Option<String> {
+        let me = crate::version_info::VERSION;
+        let Some((dir, name)) = self.host.clone() else { return skew_notice(host_version) };
+        if self.task.is_some() && !super::upgrade::upgradeable(me, host_version) {
+            return Some(super::upgrade::reattached_notice(&name));
+        }
+        if self.task.is_some() || self.declined || !super::upgrade::upgradeable(me, host_version) {
+            return skew_notice(host_version);
+        }
+        if self.auto {
+            self.auto = false;
+            self.task = Some(super::upgrade::start(dir, name.clone()));
+            return Some(super::upgrade::started_notice(&name));
+        }
+        self.asking = Some(super::upgrade::Prompt::Asking);
+        Some(super::upgrade::prompt_notice(me, host_version, &name))
+    }
 }
 
 /// A `Ctrl+V` whose clipboard is being probed off-thread: its key events are held back (and the
@@ -133,7 +177,8 @@ fn write_terminal(bytes: &[u8]) {
 
 /// Runs the session until it ends; the terminal must already be in raw/alt-screen mode.
 pub async fn run(target: &Target, link: ThinLink) -> Outcome {
-    let mut side = Side { view: SurfaceView::new(super::term::pixel_surfaces_enabled(), crate::tmux::TmuxEnv::detect().is_some()), limits: target.image_limits, next_upload: 0 };
+    let up = Up { host: target.connector.local_host().map(|(d, n)| (d.to_path_buf(), n.to_string())), auto: target.auto_upgrade, ..Up::default() };
+    let mut side = Side { view: SurfaceView::new(super::term::pixel_surfaces_enabled(), crate::tmux::TmuxEnv::detect().is_some()), limits: target.image_limits, next_upload: 0, up };
     let outcome = run_with(target, link, &mut side).await;
     let _ = side.view.clear_all(&mut io::stdout());
     outcome
@@ -151,7 +196,8 @@ async fn run_with(target: &Target, link: ThinLink, side: &mut Side) -> Outcome {
     let mut events = EventStream::new();
     let mut screen = Screen::default();
     let mut link = link;
-    let mut pending: Option<String> = join_notices(target.connector.attached_notice(), skew_notice(&link.info.host_version));
+    let first = side.up.on_attach(&link.info.host_version);
+    let mut pending: Option<String> = join_notices(target.connector.attached_notice(), first);
     loop {
         match drive(&mut term, &mut events, &mut signals, &mut screen, &mut link, side, pending.take()).await {
             Drive::Exit(o) => return o,
@@ -160,13 +206,16 @@ async fn run_with(target: &Target, link: ThinLink, side: &mut Side) -> Outcome {
                 let why = target.connector.explain(&why).await;
                 let old_pid = link.info.host_pid;
                 let _ = side.view.render(&mut io::stdout(), false, terminal_size()); // pixels would sit over the notice
-                match reconnect(&mut term, &mut events, &mut signals, &mut screen, target, &why, deliberate).await {
+                let window = if side.up.task.is_some() { UPGRADE_WINDOW } else if deliberate { SHUTDOWN_GRACE } else { RECONNECT_WINDOW };
+                side.up.asking = None;
+                side.up.held = None;
+                match reconnect(&mut term, &mut events, &mut signals, &mut screen, target, &why, deliberate, window).await {
                     Ok(l) => {
                         let restarted = restart_notice(deliberate, old_pid, l.info.host_pid);
                         if restarted.is_some() {
                             write_terminal(b"\x07"); // a crashed host that came back is worth a bell
                         }
-                        pending = join_notices(restarted, skew_notice(&l.info.host_version));
+                        pending = join_notices(restarted, side.up.on_attach(&l.info.host_version));
                         link = l;
                     }
                     Err(o) => return o,
@@ -242,6 +291,44 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
             ev = events.next() => {
                 match ev {
                     Some(Ok(ev)) => {
+                        if let Some(state) = side.up.asking {
+                            use super::upgrade::Step;
+                            let name = side.up.host.as_ref().map_or("main", |(_, n)| n.as_str()).to_string();
+                            match super::upgrade::step(state, &ev) {
+                                Step::Arm => {
+                                    side.up.asking = Some(super::upgrade::Prompt::Armed);
+                                    side.up.held = Some(ev);
+                                    notice = Some((super::upgrade::armed_notice(&name), Instant::now(), LONG_NOTICE_TTL));
+                                    dirty = true;
+                                    continue;
+                                }
+                                Step::Accept => {
+                                    side.up.asking = None;
+                                    side.up.held = None;
+                                    if let Some((dir, _)) = side.up.host.clone() {
+                                        side.up.task = Some(super::upgrade::start(dir, name.clone()));
+                                        notice = Some((super::upgrade::started_notice(&name), Instant::now(), LONG_NOTICE_TTL));
+                                        dirty = true;
+                                    }
+                                    continue;
+                                }
+                                Step::Decline { forward } => {
+                                    side.up.asking = None;
+                                    side.up.declined = true;
+                                    say!("{}", super::upgrade::declined_notice(&name));
+                                    // The held `y` and this key were meant for the shell.
+                                    let held = side.up.held.take();
+                                    if !forward {
+                                        continue;
+                                    }
+                                    if let Some(Ok(list)) = held.map(|h| translate(&h, pixel_size())) {
+                                        list.into_iter().for_each(|e| { queue.push(e); });
+                                    }
+                                }
+                                Step::Wait => continue,
+                                Step::PassThrough => {}
+                            }
+                        }
                         if is_user_gesture(&ev) {
                             last_gesture = Some(Instant::now());
                         }
@@ -272,6 +359,20 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
                     // The terminal is gone (closed window, hangup): nothing to draw on, nothing to keep.
                     Some(Err(_)) | None => return Drive::Exit(out(EXIT_DETACHED, "")),
                 }
+            }
+            res = super::upgrade::done(&mut side.up.task) => {
+                side.up.task = None;
+                let name = side.up.host.as_ref().map_or("main", |(_, n)| n.as_str()).to_string();
+                let text = match res {
+                    Ok(r) => super::upgrade::done_notice(&r),
+                    Err(e) => {
+                        write_terminal(b"\x07");
+                        super::upgrade::failed_notice(&name, &e)
+                    }
+                };
+                notice = Some((text, Instant::now(), LONG_NOTICE_TTL));
+                dirty = true;
+                continue
             }
             cap = probe_done(&mut probe) => {
                 if let Some(p) = probe.take() {
@@ -354,6 +455,13 @@ async fn drive(term: &mut Term, events: &mut EventStream, signals: &mut Signals,
                 if notice.as_ref().is_some_and(|(_, t, ttl)| now.duration_since(*t) > *ttl) {
                     notice = None;
                     dirty = true;
+                    if side.up.asking.take().is_some() {
+                        // An unanswered prompt is a no: nothing happens to the host.
+                        side.up.declined = true;
+                        if let Some(Ok(list)) = side.up.held.take().map(|h| translate(&h, pixel_size())) {
+                            list.into_iter().for_each(|e| { queue.push(e); });
+                        }
+                    }
                 }
                 if let Some(m) = upload.as_mut().and_then(Uploader::next_msg) {
                     let last = matches!(m, ClientMsg::ImageChunk { last: true, .. });
@@ -423,8 +531,8 @@ fn jitter(base: Duration, salt: u32) -> Duration {
 /// Tries to reach the host again until it answers, is clearly gone, or the window closes. The
 /// last frame stays on screen with a "host restarting" line; keystrokes typed meanwhile are
 /// discarded (Ctrl-C gives up).
-async fn reconnect(term: &mut Term, events: &mut EventStream, signals: &mut Signals, screen: &mut Screen, target: &Target, why: &str, deliberate: bool) -> Result<ThinLink, Outcome> {
-    let window = if deliberate { SHUTDOWN_GRACE } else { RECONNECT_WINDOW };
+#[allow(clippy::too_many_arguments)]
+async fn reconnect(term: &mut Term, events: &mut EventStream, signals: &mut Signals, screen: &mut Screen, target: &Target, why: &str, deliberate: bool, window: Duration) -> Result<ThinLink, Outcome> {
     let start = Instant::now();
     let mut attempt = 0u32;
     let mut size = terminal_size();

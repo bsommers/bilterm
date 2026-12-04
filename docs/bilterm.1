@@ -92,6 +92,9 @@ Load configuration from custom TOML file path.
 \fB\-\-thin\fR, \fB\-\-in\-process\fR
 Choose the terminal UI. On Linux and macOS a bare \fBbilterm\fR (no arguments, or only \fB\-c\fR \fIFILE\fR) is a thin client of the per-user background host \fBmain\fR (\fB:quit\fR detaches, \fB:quit \-\-end\fR ends the host); on Windows it is the in-process UI. \fB\-\-in\-process\fR (or \fBui_mode = "in\-process"\fR in config.toml) keeps the old in-process UI; \fB\-\-thin\fR (or \fBui_mode = "thin"\fR) asks for the thin client. \fB\-\-tui\fR counts as a bare launch (so does the terminal UI started after a failed GUI start). Session flags and subcommands (\fBnew\fR, \fB\-n\fR, \fB\-a\fR, \fB\-B\fR, \fB\-\-fresh\fR, \fB\-s\fR), also together with \fB\-\-tui\fR, keep the in-process UI.
 .TP
+\fB\-\-upgrade\-host\fR
+Thin client (implies \fB\-\-thin\fR): when the local host \fBmain\fR is an older or different build than this binary (including one too old to serve the thin client at all), upgrade it live before attaching, without asking: same as \fBbilterm daemon restart \-\-live main\fR run with this binary. Every session is handed over to a new host process (supervised like the old one), shells keep their PIDs, and a failed hand-over is rolled back so the old host keeps running with every pane. Without the flag the version-skew notice asks: press \fBy\fR then \fBEnter\fR to upgrade; \fBEsc\fR, any other key (which goes to the shell as usual) or letting the notice time out keeps the host. A newer host is never touched, and \fB\-\-remote\fR/\fB\-\-socket\fR hosts are never offered (refused with this flag). Hosts older than 3.4 cannot hand over live.
+.TP
 \fB\-\-tron\fR
 Start in the TRON look: black canvas, neon cyan light\-cycle borders, orange accent, pale cyan text. Same as \fB:tron on\fR or \fB[appearance] profile = "tron"\fR in the config file.
 .TP
