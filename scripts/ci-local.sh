@@ -2,8 +2,9 @@
 # Local CI: the merge gate for this repository. Hosted GitHub Actions no longer run automatically
 # (.github/workflows/ci.yml is manual-only), so run this before pushing or merging.
 #
-#   scripts/ci-local.sh              build, full verify (clippy + unit + every tests/*.rs), goldens, cargo-deny
-#   scripts/ci-local.sh --quick      build, clippy + unit, goldens, cargo-deny
+#   scripts/ci-local.sh              build, full verify (clippy + unit + every tests/*.rs), goldens, cargo-deny,
+#                                    N-1 -> N live hand-over (scripts/handover-n1.sh; build cached, SKIP on Windows)
+#   scripts/ci-local.sh --quick      build, clippy + unit, goldens, cargo-deny (no N-1)
 #   scripts/ci-local.sh --coverage   the default gate, then scripts/coverage.sh (floor ratchet)
 #
 # Output: one line per stage, then `CI-LOCAL PASS` or `CI-LOCAL FAIL: <stages>`. Logs: target/ci-local/<stage>.log
@@ -17,7 +18,7 @@ for a in "$@"; do
   case "$a" in
     --quick) quick=1 ;;
     --coverage) coverage=1 ;;
-    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -29,10 +30,13 @@ trap 'rm -rf "$RT"' EXIT
 export XDG_RUNTIME_DIR="$RT"
 
 failed=()
-stage() { # name, command...
-  local name=$1 start=$SECONDS; shift
-  if "$@" >"$OUT/$name.log" 2>&1; then
+stage() { # name, command...   (exit 3 = SKIP: reported, not a failure)
+  local name=$1 start=$SECONDS rc=0; shift
+  "$@" >"$OUT/$name.log" 2>&1 || rc=$?
+  if [ "$rc" = 0 ]; then
     printf '%-9s PASS %4ss  %s\n' "$name" "$((SECONDS - start))" "$(tail -n 1 "$OUT/$name.log")"
+  elif [ "$rc" = 3 ]; then
+    printf '%-9s SKIP %4ss  %s\n' "$name" "$((SECONDS - start))" "$(grep -m1 'SKIP' "$OUT/$name.log" || tail -n 1 "$OUT/$name.log")"
   else
     printf '%-9s FAIL %4ss  %s\n' "$name" "$((SECONDS - start))" "$(tail -n 1 "$OUT/$name.log")"
     failed+=("$name")
@@ -47,6 +51,7 @@ if command -v cargo-deny >/dev/null 2>&1; then
 else
   echo "deny      FAIL    0s  cargo-deny not installed (cargo install cargo-deny --locked)"; failed+=(deny)
 fi
+[ "$quick" = 1 ] || stage n1 scripts/handover-n1.sh
 [ "$coverage" = 1 ] && stage coverage scripts/coverage.sh
 
 if [ ${#failed[@]} -eq 0 ]; then echo "CI-LOCAL PASS"; else echo "CI-LOCAL FAIL: ${failed[*]} -> $OUT/<stage>.log"; exit 1; fi
