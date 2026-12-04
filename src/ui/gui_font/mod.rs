@@ -9,6 +9,8 @@
 //!    double-line borders (`╔═╗║╚═╝`), split dividers, and shadows connect with zero 1px gaps at any font size.
 
 pub mod bundled;
+pub mod prefs;
+pub use prefs::GuiFontPrefs;
 pub mod geometric;
 pub use geometric::*;
 pub mod window_limits;

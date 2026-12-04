@@ -427,7 +427,7 @@ pub fn run_macos_gui_window(mut app: App) -> Result<()> {
     }
 
     let mut scale_factor = unsafe { msg_send_f64_0(window, sel(c"backingScaleFactor")) }.clamp(1.0, 4.0);
-    let mut ct_canvas = MacosGuiCanvas::new(&app.wm, scale_factor);
+    let mut ct_canvas = MacosGuiCanvas::new(&crate::ui::gui_font::GuiFontPrefs::from_wm(&app.wm), scale_factor);
     let mut gui_renderer = GuiWorkspaceRenderer::new(ct_canvas.cell_width_px, ct_canvas.cell_height_px);
     let mut surface = GuiFrameSurface::new(ct_canvas.cell_width_px, ct_canvas.cell_height_px);
 
@@ -701,7 +701,7 @@ pub fn run_macos_gui_window(mut app: App) -> Result<()> {
             pixel_w = new_px_w;
             pixel_h = new_px_h;
             scale_factor = cur_scale;
-            let (cw, ch, _) = ct_canvas.sync_font(&app.wm, scale_factor);
+            let (cw, ch, _) = ct_canvas.sync_font(&crate::ui::gui_font::GuiFontPrefs::from_wm(&app.wm), scale_factor);
             gui_renderer.cell_width_px = cw;
             gui_renderer.cell_height_px = ch;
             let c = (pixel_w / u32::from(cw.max(1))).clamp(20, 500) as u16;
@@ -723,7 +723,7 @@ pub fn run_macos_gui_window(mut app: App) -> Result<()> {
         }
 
         if app.needs_redraw {
-            let (cw, ch, font_changed) = ct_canvas.sync_font(&app.wm, scale_factor);
+            let (cw, ch, font_changed) = ct_canvas.sync_font(&crate::ui::gui_font::GuiFontPrefs::from_wm(&app.wm), scale_factor);
             gui_renderer.cell_width_px = cw;
             gui_renderer.cell_height_px = ch;
             let c = (pixel_w / u32::from(cw.max(1))).clamp(20, 500) as u16;

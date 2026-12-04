@@ -1,8 +1,7 @@
 //! X11 window for the GUI thin-client spike (`bilterm --thin-gui`, PR 11): the in-process GUI's
 //! window and Xft canvas, fed by the host's composed cell stream instead of a local
-//! `WindowManager`. Input becomes wire `Event`s (cell-granular, like the TUI thin client). A
-//! private headless `WindowManager` exists only because [`X11GuiCanvas`] reads its font settings
-//! from one; the port replaces that with a client-side font config.
+//! `WindowManager`. Input becomes wire `Event`s (cell-granular, like the TUI thin client). Fonts
+//! come from the client's own config ([`GuiFontPrefs::from_config`]; client-owned in thin mode).
 
 use std::ffi::CString;
 use std::time::{Duration, Instant};
@@ -64,8 +63,7 @@ pub fn run_thin_x11(bridge: Bridge, cfg: crate::config::BiltermConfig) -> Result
     if dpy.is_null() {
         return Err(gui("cannot open the X display (DISPLAY unset or unreachable)"));
     }
-    let mut font_wm = WindowManager::new_headless(24, 80);
-    font_wm.apply_config(cfg.clone());
+    let font_prefs = GuiFontPrefs::from_config(&cfg);
     let defaults = GuiDefaults::from_config(&cfg);
     let root = unsafe { (api.x_default_root_window)(dpy) };
     let (mut win_w, mut win_h) = DEFAULT_WINDOW_PX;
@@ -78,7 +76,7 @@ pub fn run_thin_x11(bridge: Bridge, cfg: crate::config::BiltermConfig) -> Result
         (api.x_select_input)(dpy, win, KEY_PRESS_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK);
         (api.x_map_window)(dpy, win);
     }
-    let mut canvas = X11GuiCanvas::new(&api, dpy, win, &font_wm);
+    let mut canvas = X11GuiCanvas::new(&api, dpy, win, &font_prefs);
     let (mut cw, mut ch) = (canvas.cell_width_px, canvas.cell_height_px);
     publish_size_hints(&api, dpy, win, cw, ch, win_w, win_h);
     let mut grid = grid_for(win_w, win_h, cw, ch);
@@ -184,7 +182,7 @@ pub fn run_thin_x11(bridge: Bridge, cfg: crate::config::BiltermConfig) -> Result
         if dirty && screen.has_frame() {
             let t = Instant::now();
             // The font follows the client's own config (a host-side `:font` change is not seen).
-            let (ncw, nch, _) = canvas.sync_font(&font_wm);
+            let (ncw, nch, _) = canvas.sync_font(&font_prefs);
             if (ncw, nch) != (cw, ch) {
                 (cw, ch) = (ncw, nch);
                 publish_size_hints(&api, dpy, win, cw, ch, win_w, win_h);

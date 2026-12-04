@@ -20,11 +20,11 @@ use super::geometric::{
     resolve_candidate_font_faces,
 };
 use crate::pane::typography::{
-    FontFamilyPreset, default_custom_fonts_dir, register_custom_font_file,
+    default_custom_fonts_dir, register_custom_font_file,
     registered_custom_fonts, scan_and_register_fonts_dir,
 };
 use crate::ui::renderer::GuiFrameSurface;
-use crate::wm::WindowManager;
+use super::prefs::GuiFontPrefs;
 
 pub type CFTypeRef = *const c_void;
 pub type CFStringRef = *const c_void;
@@ -299,13 +299,13 @@ pub struct MacosGuiCanvas {
 }
 
 impl MacosGuiCanvas {
-    pub fn new(wm: &WindowManager, scale_factor: f64) -> Self {
-        super::bundled::install_if_wanted(wm.config());
+    pub fn new(prefs: &GuiFontPrefs, scale_factor: f64) -> Self {
+        prefs.install_bundled_if_wanted();
         super::bundled::install_extra_bundled_fonts();
         if let Some(dir) = default_custom_fonts_dir() {
             let _ = scan_and_register_fonts_dir(&dir);
         }
-        for f in &wm.config().font_files {
+        for f in &prefs.font_files {
             let _ = register_custom_font_file(Path::new(f));
         }
         let mut canvas = Self {
@@ -324,7 +324,7 @@ impl MacosGuiCanvas {
             ct_bold_italic: null(),
             loaded_paths: Vec::new(),
         };
-        let _ = canvas.sync_font(wm, scale_factor);
+        let _ = canvas.sync_font(prefs, scale_factor);
         canvas
     }
 
@@ -375,21 +375,14 @@ impl MacosGuiCanvas {
         self.ct_bold_italic = null();
     }
 
-    /// Synchronizes CoreText `CTFontRef` instances with `wm`'s active font family, point size,
+    /// Synchronizes CoreText `CTFontRef` instances with `prefs`' font family, point size,
     /// zoom percentage, and Retina `scale_factor`. Returns `(cell_width_px, cell_height_px, changed)`.
-    pub fn sync_font(&mut self, wm: &WindowManager, scale_factor: f64) -> (u16, u16, bool) {
+    pub fn sync_font(&mut self, prefs: &GuiFontPrefs, scale_factor: f64) -> (u16, u16, bool) {
         self.sync_private_font_files();
 
-        let pane_fam = &wm.active_pane().font_options().family;
-        let desired_fam = if *pane_fam != FontFamilyPreset::Ibm3270 {
-            pane_fam.display_name().to_string()
-        } else if !wm.config().font_family.trim().is_empty() {
-            wm.config().font_family.trim().to_string()
-        } else {
-            super::bundled::default_family(wm.config(), "Menlo")
-        };
+        let desired_fam = prefs.desired_family("Menlo");
 
-        let eff_pt = wm.active_pane().font_options().effective_size_pt(wm.config());
+        let eff_pt = prefs.pane_size_pt;
         let scale = scale_factor.clamp(1.0, 4.0);
         let px_size = (f64::from(eff_pt) * scale).round().clamp(10.0, 128.0);
         let px_height_key = px_size as i32;
@@ -768,11 +761,12 @@ mod tests {
 
     use super::*;
     use crate::ui::renderer::GuiWorkspaceRenderer;
+    use crate::wm::WindowManager;
 
     #[test]
     fn coretext_canvas_measures_font_and_renders_cgimage() {
         let wm = WindowManager::new_headless(24, 80);
-        let mut canvas = MacosGuiCanvas::new(&wm, 2.0);
+        let mut canvas = MacosGuiCanvas::new(&GuiFontPrefs::from_wm(&wm), 2.0);
         assert!(canvas.cell_width_px >= 6);
         assert!(canvas.cell_height_px >= 12);
         assert!(!canvas.resolved_face_name.is_empty());

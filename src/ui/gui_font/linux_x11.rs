@@ -8,6 +8,7 @@ use std::time::Duration;
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
+use super::prefs::GuiFontPrefs;
 use super::window_limits::{DEFAULT_WINDOW_PX, clamp_window_px, is_below_min, min_window_px, recovery_size};
 use super::geometric::{draw_geometric_cell_bgra, is_geometric_glyph, resolve_candidate_font_faces};
 use crate::action::Action;
@@ -15,12 +16,11 @@ use crate::app::App;
 use crate::error::Result;
 use crate::input::gui_route::{GuiWheelRoute, modifiers_from_x11_state, route_gui_wheel};
 use crate::pane::typography::{
-    FontFamilyPreset, default_custom_fonts_dir, register_custom_font_file,
+    default_custom_fonts_dir, register_custom_font_file,
     registered_custom_fonts, scan_and_register_fonts_dir,
 };
 use crate::ui::gui_window::pixel_to_cell_coords;
 use crate::ui::renderer::{GuiFrameSurface, GuiWorkspaceRenderer};
-use crate::wm::WindowManager;
 
 /// GUI thin-client spike window (`--thin-gui`, PR 11).
 pub mod thin_x11;
@@ -264,7 +264,7 @@ pub struct X11GuiCanvas<'a> {
 }
 
 impl<'a> X11GuiCanvas<'a> {
-    pub fn new(api: &'a X11Api, dpy: *mut c_void, win: c_ulong, wm: &WindowManager) -> Self {
+    pub fn new(api: &'a X11Api, dpy: *mut c_void, win: c_ulong, prefs: &GuiFontPrefs) -> Self {
         let screen = unsafe { (api.x_default_screen)(dpy) };
         let visual = unsafe { (api.x_default_visual)(dpy, screen) };
         let colormap = unsafe { (api.x_default_colormap)(dpy, screen) };
@@ -275,23 +275,23 @@ impl<'a> X11GuiCanvas<'a> {
             pixmap: 0, xft_draw: null_mut(), pixels: Vec::new(), width_px: 0, height_px: 0,
             font_regular: null_mut(), font_bold: null_mut(), font_italic: null_mut(), font_bold_italic: null_mut(), font_fallback: null_mut(),
             font_ascent: 14,
-            cell_width_px: wm.config().cell_width_px.max(8),
-            cell_height_px: wm.config().cell_height_px.max(16),
+            cell_width_px: prefs.cell_width_px.max(8),
+            cell_height_px: prefs.cell_height_px.max(16),
             resolved_face_name: "Monospace".to_string(),
             active_family_req: String::new(),
             active_px_height: 0,
             loaded_font_paths: Vec::new(),
             scaled_fonts: std::collections::BTreeMap::new(),
         };
-        super::bundled::install_if_wanted(wm.config());
+        prefs.install_bundled_if_wanted();
         super::bundled::install_extra_bundled_fonts();
         if let Some(dir) = default_custom_fonts_dir() {
             let _ = scan_and_register_fonts_dir(&dir);
         }
-        for path_str in &wm.config().font_files {
+        for path_str in &prefs.font_files {
             let _ = register_custom_font_file(std::path::Path::new(path_str));
         }
-        canvas.sync_font(wm);
+        canvas.sync_font(prefs);
         canvas
     }
 
@@ -336,18 +336,11 @@ impl<'a> X11GuiCanvas<'a> {
         (rc == 0 && !s_ptr.is_null()).then(|| unsafe { CStr::from_ptr(s_ptr) }.to_string_lossy().into_owned())
     }
 
-    pub fn sync_font(&mut self, wm: &WindowManager) -> (u16, u16, bool) {
+    pub fn sync_font(&mut self, prefs: &GuiFontPrefs) -> (u16, u16, bool) {
         self.sync_private_font_files();
-        let pane_fam = &wm.active_pane().font_options().family;
-        let desired_fam = if *pane_fam != FontFamilyPreset::Ibm3270 {
-            pane_fam.display_name().to_string()
-        } else if !wm.config().font_family.trim().is_empty() {
-            wm.config().font_family.trim().to_string()
-        } else {
-            super::bundled::default_family(wm.config(), "JetBrains Mono")
-        };
+        let desired_fam = prefs.desired_family("JetBrains Mono");
 
-        let eff_pt = wm.config().font_size_pt.clamp(6, 72);
+        let eff_pt = prefs.size_pt.clamp(6, 72);
         let px_height = ((u32::from(eff_pt) * 96 + 36) / 72).clamp(11, 96) as i32;
 
         if desired_fam == self.active_family_req
@@ -752,7 +745,7 @@ pub fn run_x11_gui_window(mut app: App) -> Result<()> {
         (api.x_map_window)(dpy, win);
     }
 
-    let mut x11_canvas = X11GuiCanvas::new(&api, dpy, win, &app.wm);
+    let mut x11_canvas = X11GuiCanvas::new(&api, dpy, win, &GuiFontPrefs::from_wm(&app.wm));
     let mut hinted_cell = (x11_canvas.cell_width_px, x11_canvas.cell_height_px);
     publish_size_hints(&api, dpy, win, hinted_cell.0, hinted_cell.1, win_w, win_h);
     let mut gui_renderer = GuiWorkspaceRenderer::new(x11_canvas.cell_width_px, x11_canvas.cell_height_px);
@@ -887,7 +880,7 @@ pub fn run_x11_gui_window(mut app: App) -> Result<()> {
             break;
         }
         if app.needs_redraw {
-            let (cw, ch, font_changed) = x11_canvas.sync_font(&app.wm);
+            let (cw, ch, font_changed) = x11_canvas.sync_font(&GuiFontPrefs::from_wm(&app.wm));
             (gui_renderer.cell_width_px, gui_renderer.cell_height_px) = (cw, ch);
             if hinted_cell != (cw, ch) {
                 hinted_cell = (cw, ch);
