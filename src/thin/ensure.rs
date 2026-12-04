@@ -106,6 +106,13 @@ pub fn ensure_host_named(runtime_dir: &Path, name: &str) -> io::Result<PathBuf> 
     Ok(sock)
 }
 
+/// Runs `f` holding host `name`'s ensure lock (the live upgrade: no launcher may start a
+/// competing host while the old one hands over and exits).
+pub fn with_ensure_lock<T>(runtime_dir: &Path, name: &str, f: impl FnOnce() -> T) -> io::Result<T> {
+    let _lock = EnsureLock::acquire(runtime_dir, name)?;
+    Ok(f())
+}
+
 /// [`ensure_host_named`] for the per-user host `main`.
 pub fn ensure_host(runtime_dir: &Path) -> io::Result<PathBuf> {
     ensure_host_named(runtime_dir, HOST_NAME)

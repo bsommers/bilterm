@@ -297,7 +297,29 @@ pub struct ProcessRunner {
     soft_bytes: Option<u64>,
     /// The host log (host-ptys hosts only): the host's stdout/stderr and supervisor notices.
     log: Option<std::sync::Arc<std::sync::Mutex<crate::daemon::hostlog::RotatingLog>>>,
+    /// Live upgrade (`--takeover`): see [`TakeoverGate`].
+    takeover: TakeoverGate,
 }
+
+/// A supervisor started by `daemon restart --live` (`bilterm supervisor ... --takeover`): its
+/// first host is a `--takeover` host that receives the running host's sessions. Until that host
+/// holds the daemon lock (the hand-over committed and the old host left) this supervisor stays
+/// invisible: it publishes no record (the old host's supervisor still owns it) and never restarts
+/// a host that ended before the commit (a failed hand-over must not start a competing empty host).
+/// Later restarts are ordinary (no `--takeover`; journal recovery applies).
+#[derive(Debug, Default)]
+struct TakeoverGate {
+    /// The next spawn is the `--takeover` host.
+    pending: bool,
+    /// A takeover host was spawned and has not committed yet.
+    uncommitted: bool,
+    /// The record we would have published while uncommitted.
+    deferred: Option<SupervisorRecord>,
+}
+
+/// After the commit, how long to keep re-asserting our record: the old host's supervisor (maybe
+/// an older binary without the guard in `publish`) writes its own final record as it exits.
+const TAKEOVER_RECORD_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl ProcessRunner {
     pub fn new(runtime_dir: &Path, name: &str, exe: PathBuf) -> Self {
@@ -319,7 +341,45 @@ impl ProcessRunner {
             attach: false,
             soft_bytes: None,
             log: None,
+            takeover: TakeoverGate::default(),
         }
+    }
+
+    /// The first spawn is a `--takeover` host (live upgrade; see [`TakeoverGate`]).
+    pub fn with_takeover(mut self, on: bool) -> Self {
+        self.takeover.pending = on;
+        self
+    }
+
+    /// Takeover host: waits until it holds the lock (committed) or exits first (`Some` status).
+    /// On commit publishes the deferred record and keeps it ours for [`TAKEOVER_RECORD_SETTLE`].
+    fn wait_takeover_commit(&mut self, child: &mut std::process::Child) -> io::Result<Option<std::process::ExitStatus>> {
+        let pid = child.id();
+        loop {
+            if let Some(st) = child.try_wait()? {
+                self.note("takeover host ended before the hand-over committed; not restarting it");
+                return Ok(Some(st));
+            }
+            if self.pid_is_lock_verified(pid) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        self.takeover.uncommitted = false;
+        self.note(&format!("live upgrade committed: host pid {pid} now serves"));
+        let Some(rec) = self.takeover.deferred.take() else { return Ok(None) };
+        let _ = write_supervisor_record(&self.runtime_dir, &rec);
+        let end = std::time::Instant::now() + TAKEOVER_RECORD_SETTLE;
+        while std::time::Instant::now() < end {
+            if let Some(st) = child.try_wait()? {
+                return Ok(Some(st));
+            }
+            if read_supervisor_record(&self.runtime_dir, &self.name).is_none_or(|r| r.supervisor_pid != rec.supervisor_pid) {
+                let _ = write_supervisor_record(&self.runtime_dir, &rec);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        Ok(None)
     }
 
     /// Soft-only memory limit (`--memory-soft`): throttle/warn, never kill.
@@ -485,6 +545,10 @@ impl HostRunner for ProcessRunner {
                 host_args.push("--attach".to_string());
             }
         }
+        let takeover = std::mem::take(&mut self.takeover.pending) && self.host_ptys;
+        if takeover {
+            host_args.push("--takeover".to_string());
+        }
         let limited = self.limits.max_bytes.is_some();
         let soft_scope = !limited && self.soft_bytes.is_some() && self.backend == LimitBackend::SystemdScope;
         let mut cmd = if limited && self.backend == LimitBackend::SystemdScope {
@@ -531,6 +595,13 @@ impl HostRunner for ProcessRunner {
         }
         let mut child = cmd.spawn()?;
         let pid = child.id();
+        if takeover {
+            // `daemon restart --live` reads the host pid from our stdout (one line), to kill it on rollback.
+            use std::io::Write as _;
+            self.takeover.uncommitted = true;
+            let mut out = io::stdout();
+            let _ = writeln!(out, "host-pid {pid}").and_then(|()| out.flush());
+        }
         if let Some(log) = &self.log {
             self.note(&format!("host started (pid {pid}, v{}{})", env!("CARGO_PKG_VERSION"), self.soft_bytes.filter(|_| soft_scope).map_or(String::new(), |h| format!(", soft memory limit {} MiB", h >> 20))));
             if let Some(o) = child.stdout.take() {
@@ -568,9 +639,11 @@ impl HostRunner for ProcessRunner {
         let Some(mut child) = self.child.take() else {
             return Err(io::Error::other("no child"));
         };
-        let (status, wd_signal, peak) = match (self.limits.max_bytes, self.soft_bytes) {
-            (Some(max), _) => self.wait_limited(&mut child, max)?,
-            (None, Some(high)) if self.backend != LimitBackend::SystemdScope && self.log.is_some() => self.wait_soft(&mut child, high)?,
+        let early = if self.takeover.uncommitted { self.wait_takeover_commit(&mut child)? } else { None };
+        let (status, wd_signal, peak) = match (early, self.limits.max_bytes, self.soft_bytes) {
+            (Some(st), _, _) => (st, None, 0),
+            (None, Some(max), _) => self.wait_limited(&mut child, max)?,
+            (None, None, Some(high)) if self.backend != LimitBackend::SystemdScope && self.log.is_some() => self.wait_soft(&mut child, high)?,
             _ => (child.wait()?, None, 0),
         };
         #[cfg(windows)]
@@ -617,16 +690,32 @@ impl HostRunner for ProcessRunner {
     }
 
     fn stop_requested(&mut self) -> bool {
-        stop_requested(&self.runtime_dir, &self.name)
+        // A takeover host that ended before the commit is a failed hand-over, never restarted.
+        self.takeover.uncommitted || stop_requested(&self.runtime_dir, &self.name)
     }
 
     fn publish(&mut self, rec: &SupervisorRecord) {
+        if self.takeover.uncommitted {
+            self.takeover.deferred = Some(rec.clone());
+            return;
+        }
+        // After a live upgrade the old host's supervisor exits too: its final record must not
+        // replace the record of the live supervisor that now owns the name.
+        if rec.state != SupState::Running
+            && let Some(cur) = read_supervisor_record(&self.runtime_dir, &self.name)
+            && cur.supervisor_pid != rec.supervisor_pid
+            && cur.state == SupState::Running
+            && crate::daemon::supervisor::check_pid_alive(cur.supervisor_pid)
+        {
+            return;
+        }
         let _ = write_supervisor_record(&self.runtime_dir, rec);
     }
 }
 
 /// `bilterm supervisor --name N [--runtime-dir D] [--restart never|on-crash] [--memory-max BYTES]
-/// [--memory-high BYTES] [--host-ptys [--attach]]`; returns the exit code.
+/// [--memory-high BYTES] [--host-ptys [--attach]] [--takeover]`; returns the exit code.
+/// `--takeover`: live upgrade (see [`TakeoverGate`]); prints `host-pid N` once on stdout.
 pub fn run_cli(args: &[String]) -> i32 {
     let mut name = "default".to_string();
     let mut dir: Option<PathBuf> = None;
@@ -635,6 +724,7 @@ pub fn run_cli(args: &[String]) -> i32 {
     let mut host_ptys = false;
     let mut attach = false;
     let mut soft: Option<u64> = None;
+    let mut takeover = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let v = |it: &mut std::slice::Iter<String>| it.next().cloned();
@@ -648,6 +738,7 @@ pub fn run_cli(args: &[String]) -> i32 {
             },
             "--host-ptys" => host_ptys = true,
             "--attach" => attach = true,
+            "--takeover" => takeover = true,
             "--memory-max" => mem_max = v(&mut it),
             "--memory-high" => mem_high = v(&mut it),
             "--memory-soft" => match v(&mut it).as_deref().map(limits::parse_bytes) {
@@ -673,7 +764,7 @@ pub fn run_cli(args: &[String]) -> i32 {
         Ok(l) => l,
         Err(e) => return fail(&e),
     };
-    let mut runner = ProcessRunner::new(&runtime_dir, &name, exe).with_host_ptys(host_ptys).with_attach(host_ptys && attach).with_soft_limit(soft.filter(|_| host_ptys));
+    let mut runner = ProcessRunner::new(&runtime_dir, &name, exe).with_host_ptys(host_ptys).with_attach(host_ptys && attach).with_soft_limit(soft.filter(|_| host_ptys)).with_takeover(takeover && host_ptys);
     if mem.is_unlimited() && soft.is_some() && host_ptys {
         // Soft-only: pick the backend once (the probe can take a moment), enforce nothing hard.
         let sel = limits::select_backend_for_host();

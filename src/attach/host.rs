@@ -81,6 +81,15 @@ pub fn start_attach(runtime_dir: &Path, name: &str, plane: &mut AutomationContro
 /// build" against itself.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn advertised_version() -> &'static str {
+    // Debug builds only: tests stand in an older host with `BILTERM_FAKE_HOST_VERSION` (the live
+    // upgrade e2e). Release builds always advertise their real version.
+    #[cfg(all(debug_assertions, unix))]
+    {
+        static FAKE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        if let Some(v) = FAKE.get_or_init(|| std::env::var(crate::daemon::restart_live::FAKE_HOST_VERSION_ENV).ok().filter(|v| !v.trim().is_empty())) {
+            return v.as_str();
+        }
+    }
     crate::version_info::VERSION
 }
 

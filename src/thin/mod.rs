@@ -15,6 +15,7 @@
 //! * [`term`]      `ClientInfo`, allowlisted env, `oom_score_adj`
 //! * [`transport`] `--remote [USER@]HOST` / `--socket PATH` parsing and the remote command template
 //! * [`connect`]   opens links over the local socket, a named socket, or a spawned `ssh` relay
+//! * [`upgrade`]   live upgrade of an older local host to this binary (`y` in the skew prompt, `--upgrade-host`)
 //!
 //! `:quit` / Ctrl-quit detach only (the client exits, the host and every terminal keep running,
 //! nothing is signalled); `:quit --end` ends the host. `--in-process` / `ui_mode = "in-process"` keep the
@@ -35,6 +36,11 @@ pub mod connect;
 pub mod ensure;
 #[cfg(unix)]
 pub mod session;
+#[cfg(unix)]
+pub mod upgrade;
+
+/// `--upgrade-host` (see `upgrade::UPGRADE_FLAG`; a plain const so non-unix builds parse it too).
+pub const UPGRADE_HOST_FLAG: &str = "--upgrade-host";
 
 use std::path::PathBuf;
 
@@ -77,7 +83,7 @@ pub fn choose_with_default(args: &[String], ui_mode: &str, default: UiChoice) ->
     if has(args, "--in-process") {
         return UiChoice::InProcess;
     }
-    if has(args, "--thin") {
+    if has(args, "--thin") || has(args, UPGRADE_HOST_FLAG) {
         return UiChoice::Thin;
     }
     let bare = args.iter().enumerate().all(|(i, a)| matches!(a.as_str(), "-c" | "--config" | "--tui") || (i > 0 && matches!(args[i - 1].as_str(), "-c" | "--config")));
@@ -108,7 +114,7 @@ pub fn selected(args: &[String]) -> bool {
     if has(args, "--in-process") {
         return false;
     }
-    let mode = if has(args, "--thin") { String::new() } else { load_config(args).map(|c| c.ui_mode).unwrap_or_default() };
+    let mode = if has(args, "--thin") || has(args, UPGRADE_HOST_FLAG) { String::new() } else { load_config(args).map(|c| c.ui_mode).unwrap_or_default() };
     choose(args, &mode) == UiChoice::Thin
 }
 
@@ -134,6 +140,11 @@ pub async fn run(args: &[String]) -> i32 {
             return EXIT_USAGE;
         }
     };
+    let auto_upgrade = has(args, UPGRADE_HOST_FLAG);
+    if auto_upgrade && transport != transport::Transport::Local {
+        eprintln!("bilterm: {UPGRADE_HOST_FLAG} upgrades the local host only; on the other machine run `bilterm daemon restart --live main`");
+        return EXIT_USAGE;
+    }
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         eprintln!("bilterm: --thin needs an interactive terminal");
         return EXIT_IO;
@@ -160,14 +171,18 @@ pub async fn run(args: &[String]) -> i32 {
             (c, link, guard)
         }
         None => {
-            let Some((c, link, guard)) = connect_local(cols, rows, &opts, enter_tui).await else { return EXIT_IO };
+            let Some((c, mut link, guard)) = connect_local(cols, rows, &opts, enter_tui).await else { return EXIT_IO };
+            if auto_upgrade && matches!(link, Err(crate::attach::client::link::LinkError::HostTooOld { .. })) {
+                // Too old for the thin client at all: hand it over to this binary first, then attach.
+                link = upgrade_too_old(&c, cols, rows, &opts).await;
+            }
             (c, link, Some(guard))
         }
     };
     let outcome = match link {
         Ok(link) => {
             let image_limits = load_config(args).map_or_else(Default::default, |c| c.clipboard.images.settings().limits);
-            let target = session::Target { connector, opts, image_limits };
+            let target = session::Target { connector, opts, image_limits, auto_upgrade };
             session::run(&target, link).await
         }
         Err(e) => first_failure(&connector, e).await,
@@ -185,6 +200,13 @@ async fn first_failure(connector: &connect::Connector, e: crate::attach::client:
     use crate::attach::client::link::LinkError;
     use crate::attach::client::{EXIT_IO, EXIT_REFUSED};
     match e {
+        e @ LinkError::HostTooOld { .. } if connector.local_host().is_some() => session::Outcome {
+            code: EXIT_REFUSED,
+            message: format!(
+                "{e} (or relaunch with `bilterm {UPGRADE_HOST_FLAG}`, which does it and attaches); a host older than 3.4 cannot hand over live and was left running: `bilterm daemon stop {}` ends it and every terminal",
+                ensure::HOST_NAME
+            ),
+        },
         e @ (LinkError::HostTooOld { .. } | LinkError::Refused(_) | LinkError::Host(..) | LinkError::Handshake(_)) => {
             session::Outcome { code: EXIT_REFUSED, message: connector.explain(&e.to_string()).await }
         }
@@ -236,6 +258,26 @@ async fn connect_local<G>(
         }
     }
     Some((connector, link, guard))
+}
+
+/// `--upgrade-host` against a host too old for the thin client: live restart with this binary
+/// (rolled back on failure, the old host keeps running), then attach to the new host. A failed
+/// hand-over keeps the `HostTooOld` refusal with the reason appended.
+#[cfg(unix)]
+async fn upgrade_too_old(
+    c: &connect::Connector,
+    cols: u16,
+    rows: u16,
+    opts: &crate::attach::client::link::ComposeOpts,
+) -> Result<connect::ThinLink, crate::attach::client::link::LinkError> {
+    use crate::attach::client::link::LinkError;
+    let Some((dir, name)) = c.local_host().map(|(d, n)| (d.to_path_buf(), n.to_string())) else {
+        return c.connect(cols, rows, opts, true).await;
+    };
+    match upgrade::start(dir, name.clone()).await.unwrap_or_else(|_| Err("upgrade task failed".into())) {
+        Ok(_) => connect_with_retry(c, cols, rows, opts).await,
+        Err(e) => Err(LinkError::Refused(format!("host '{name}' is too old for the thin client and the live upgrade failed (it keeps running): {e}"))),
+    }
 }
 
 /// `--socket`: retried briefly like the local socket; `--remote`: one spawn (a failing `ssh` says why).
@@ -344,6 +386,10 @@ mod tests {
             assert_eq!(choose_with_default(&v(&["--tui", "-c", "x.toml"]), "thin", d), Thin);
             assert_eq!(choose_with_default(&v(&["--tui", "--in-process"]), "thin", d), InProcess);
             assert_eq!(choose_with_default(&v(&["--tui", "--thin"]), "in-process", d), Thin);
+            // `--upgrade-host` is a thin-client flag like `--thin`; `--in-process` still wins.
+            assert_eq!(choose_with_default(&v(&["--upgrade-host"]), "in-process", d), Thin);
+            assert_eq!(choose_with_default(&v(&["--tui", "--upgrade-host"]), "in-process", d), Thin);
+            assert_eq!(choose_with_default(&v(&["--upgrade-host", "--in-process"]), "thin", d), InProcess);
         }
         // The GUI-fail relaunch arguments: a bare GUI launch becomes a bare `--tui` launch.
         let relaunch = crate::launcher::tui_fallback_args(&v(&["--gui"]));

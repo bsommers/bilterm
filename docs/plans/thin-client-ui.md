@@ -160,7 +160,7 @@ Deferred: keepers that appear while `main` runs are only pulled on the next `--t
 - Selection: `--thin`, or `ui_mode = "thin"` on a bare launch; `--in-process` wins. Unix only.
 - Host additions: supervisor `--attach`; hosts spawn in their own session (`setsid`); compose queue 2048; `Bye{client_quit}` detaches the asking client after a quit (`:quit`, Ctrl-Q, Exit Guard choices); `:quit --end` sets `WindowManager::take_end_requested` and the host loop ends the host; bell and OSC 52 are forwarded as `Bell`/`ClipboardSet` to `@screen` clients.
 - Old host (proto < 2 or no `compose`): `LinkError::HostTooOld`, exit 3. Host running without attach: exit 1 with a hint. No UI is ever started in-process as a fallback.
-- Left for later PRs: skew prompt wired to `restart --live` (12). (Image sideband: PR 9, see 2.3.6.) (Host log file: PR 6, see 2.3.5; journal: PR 8, see 2.3.4.)
+- Left for later PRs: skew prompt wired to `restart --live` (12, done: see 2.3.8). (Image sideband: PR 9, see 2.3.6.) (Host log file: PR 6, see 2.3.5; journal: PR 8, see 2.3.4.)
 
 #### 2.3.4 As built in PR 8 (journal-backed crash recovery)
 
@@ -207,6 +207,21 @@ Added:
 
 OSC 52 writes: host sends `ClipboardSet`; the client writes to its terminal/OS clipboard (existing message). Reads: `ClipboardReply` already exists for the reverse. Image paste: the client reads the system clipboard image (it has `DISPLAY`/Wayland/macOS pasteboard; the background host usually does not), enforces the owner-chosen limits (10/32/256 MiB), and uploads bytes in bounded chunks; the host stores privately (`clipboard_image`) and pastes the path, preserving "path paste, shell-out, no persist". Only when host and client share a desktop environment may the host shell out itself; default is client-side capture.
 
+#### 2.3.8 As built in PR 12 (live host upgrade UX)
+
+Already present, reused: `daemon restart --live` (`restart_live`: `--takeover` host, `session.transfer {all, takeover, retire}`, stage/commit/rollback with `ReleasedPty::reclaim`), the skew notice (`src/thin/skew.rs`), the deliberate-shutdown reconnect (`Bye{host_shutdown}`), the ensure lock.
+
+Added:
+- **Prompt** (`src/thin/upgrade.rs`, wired in `src/thin/session.rs` `Up`): a local host that is older or a different build (`upgradeable`; never a newer host, never `--remote`/`--socket`) gets the skew notice with a question. `y` arms it (held back, notice says `press Enter`), `Enter` accepts; `Esc` declines silently; any other key or paste declines and goes to the host as usual (with the held `y`), so typing blind (`yarn ...`) never upgrades; an unanswered prompt (25 s) is a no. One question per client lifetime. Mouse/resize/focus pass through.
+- **`--upgrade-host`** (implies `--thin`): accept without asking; with a host too old for the thin client (`HostTooOld`) it upgrades first, then attaches. Refused (exit 2) with `--remote`/`--socket`. Not `--yes`: a bare `--yes` on the TUI launch would read as a general confirm; the flag names what it does.
+- **Hand-over**: `upgrade::run_blocking` = `restart_live(None, runtime, "main")` with the client's binary, under the ensure lock (no launcher can start a competing host between the old host leaving and the new one taking the daemon lock), on a blocking task. The client keeps painting; the old host's `Bye{host_shutdown}` starts a reconnect with a 60 s window; the result notice (`upgraded live to vX: pid A -> B, N terminal(s) kept their shells` or `host upgrade failed and was rolled back ...` plus bell) comes when the task ends.
+- **Supervised takeover**: when the old host has a live supervisor, `restart_live` starts `bilterm supervisor --takeover` (same restart mode and limits; soft limit from `BILTERM_HOST_MEMORY_SOFT`) instead of a bare daemon; it prints `host-pid N` once so a rollback can kill the supervisor first and then the host. `TakeoverGate`: until the takeover host holds the daemon lock the new supervisor publishes no record and treats any exit as final (a failed hand-over never starts a competing empty host); after the commit it publishes and re-asserts its record for 3 s, and `publish` never lets a supervisor's final record overwrite a different live supervisor's running record (the old supervisor, possibly an older binary, exits right then).
+- **Test seams (debug builds only)**: `BILTERM_FAKE_HOST_VERSION` makes a host advertise another version (never passed to a takeover host); `BILTERM_FAULT_TAKEOVER_COMMIT=1` makes a `--takeover` receiver answer `Failed` after `Commit`.
+
+Tests: `tests/thin_live_upgrade_e2e.rs` (real binary on a pty): accept (`y`, `Enter`; same shell PIDs, client reconnected, new host advertises this build, fresh supervisor owns it and restarts it after `kill -9`), commit fault (old host, pane PIDs and supervisor record unchanged, no takeover process left, client keeps typing), decline (`y` then another key), `--upgrade-host`, remote refusal; unit tests for the prompt state machine and notices. N-1 -> N: the in-suite "older host" is this binary with a faked version, because building a real previous release costs a second full compile per run; `scripts/handover-n1.sh [TAG]` builds the tag (default: newest reachable `v*`) and runs `a_real_previous_release_host_hands_over_to_this_build` (old binary's own `--thin` starts `main`, this build attaches with `--upgrade-host`); skipped when `BILTERM_N1_EXE` is unset.
+
+Deferred: the GUI dialog (PR 11's GUI client); Windows (no live transfer); macOS is untested here; hosts older than 3.4 have no `session.transfer` and only get the notice.
+
 ### 2.7 Security
 
 Unix: socket `0600` in a `0700` dir (`secure_fs`), kernel peer-UID check already implemented for Linux and macOS (`src/attach/listener.rs`); no token needed. Event/Env/chunk messages are size-capped and rate-limited (existing token bucket). `ro` clients cannot send events. Same-uid is the trust boundary, as for the JSON-RPC socket. Loopback TCP (remote attach, optional) requires the bearer token file (0600) as the HTTP path does now. Env propagation is allowlisted by name. Logs never contain event payloads (passwords typed into panes).
@@ -246,7 +261,7 @@ The in-process UI and the quit hand-off remain the default and fully working unt
 | 9 | Image/clipboard sideband (DONE: `src/attach/sideband.rs`, `src/wm/host_surfaces.rs`, `src/thin/{surfaces,imgup}.rs`; see 2.3.6) | `Surfaces` frames for sixel/kitty/media, client-side image paste upload | Round-trip tests, size-cap tests, e2e with kitty-graphics sample | M (4 d) |
 | 10 | Flip TUI default to thin (DONE: `src/thin/mod.rs` `DEFAULT_UI` / `choose_with_default`, config `ui_mode` default empty = platform default; Unix bare launch -> thin, Windows -> in-process; unit matrix in `src/thin/mod.rs`, e2e `tests/thin_client_e2e.rs` `bare_launch_is_the_thin_client_by_default`); `--in-process` escape hatch retained two releases | Config/default change, docs, CHANGELOG | Full `scripts/verify.sh`, e2e matrix Linux + macOS | S (1-2 d) + soak |
 | 11 | GUI client spike then port | Spike: GUI paints from composed cell stream + `Surfaces` (cell-only fidelity) vs richer model (option B); decide; then implement `ClientKind::Gui` thin mode | Spike report; headless frame tests; manual GUI QA on Linux/macOS/Windows | L (spike 3 d, port 8-12 d) |
-| 12 | Live host upgrade UX | Wire skew prompt to `daemon restart --live`; N-1 to N CI test | Handover e2e, rollback fault injection | M (3 d) |
+| 12 | Live host upgrade UX (DONE: `src/thin/upgrade.rs`, `src/thin/session.rs` `Up`, `src/daemon/restart_live.rs` supervised takeover, `src/daemon/supervise.rs` `TakeoverGate`, `tests/thin_live_upgrade_e2e.rs`, `scripts/handover-n1.sh`; see 2.3.8) | Wire skew prompt to `daemon restart --live`; N-1 to N CI test | Handover e2e, rollback fault injection | M (3 d) |
 | later | Per-client view state (own active session/focus), Windows named-pipe transport, extra named hosts | | | out of scope here |
 
 Ordering and parallelism:
