@@ -69,7 +69,6 @@ fn modern_focused_title_policy_still_shows_ids_on_unfocused_panes() {
     wm.config_mut().appearance.title = Some(TitlePolicy::Focused);
     wm.agent_mail_mut().register_name(1, "shell-1").unwrap();
     let buf = render(&wm, area);
-    println!("{}", buffer_to_snapshot_string(&buf));
     let top = top_row(&buf);
     let (left, right) = top.split_at(top.char_indices().nth(40).unwrap().0);
     assert!(left.contains(" #1 shell-1 ") && !left.contains("alpha"), "{left}");
