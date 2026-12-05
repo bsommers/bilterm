@@ -97,4 +97,16 @@ fn rc_is_only_tried_on_windows_hosts() {
         Path::new("out.res"),
     );
     assert_eq!(args, ["/nologo", "/fo", "out.res", "in.rc"]);
+    let llvm = compile_args(
+        Flavor::Rc,
+        "/usr/bin/llvm-rc-21",
+        "aarch64",
+        Path::new("/o/in.rc"),
+        Path::new("/o/out.res"),
+    );
+    assert_eq!(
+        llvm,
+        ["-no-preprocess", "-fo", "/o/out.res", "--", "/o/in.rc"],
+        "absolute Unix paths are not flags"
+    );
 }

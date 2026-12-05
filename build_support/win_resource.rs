@@ -52,14 +52,18 @@ pub fn output_name(flavor: Flavor) -> &'static str {
     }
 }
 
+fn tool_name(tool: &str) -> String {
+    Path::new(tool)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 /// The `--target` an unprefixed windres needs for `arch` (`CARGO_CFG_TARGET_ARCH`): a MinGW
 /// triple for `llvm-windres`, a BFD name for GNU `windres` (`None` for a triple-prefixed
 /// GNU windres, which already targets its arch).
 pub fn windres_target(tool: &str, arch: &str) -> Option<String> {
-    let name = Path::new(tool)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = tool_name(tool);
     let gnu_arch = if arch == "x86" { "i686" } else { arch };
     if name.contains("llvm-windres") {
         return Some(format!("{gnu_arch}-w64-mingw32"));
@@ -130,6 +134,11 @@ pub fn compile_args(flavor: Flavor, tool: &str, arch: &str, rc: &Path, out: &Pat
             ];
             a.extend(windres_target(tool, arch).map(|t| format!("--target={t}")));
             a
+        }
+        // llvm-rc on a Unix host would read an absolute `/path` as a `/flag`: use `-` options
+        // and `--`; it also needs no preprocessor for this script.
+        Flavor::Rc if tool_name(tool).contains("llvm-rc") => {
+            vec!["-no-preprocess".into(), "-fo".into(), out, "--".into(), rc]
         }
         Flavor::Rc => vec!["/nologo".into(), "/fo".into(), out, rc],
     }
