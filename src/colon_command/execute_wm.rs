@@ -73,6 +73,16 @@ pub fn execute_wm_colon_command(wm: &mut WindowManager, cmd: ColonCommand) -> bo
             }
             false
         }
+        ColonCommand::FocusPaneNamed(name) => {
+            wm.sync_pane_names();
+            let Some(id) = wm.resolve_pane_ref(&name) else {
+                let msg = format!("no pane named '{name}' (see :agent list)");
+                wm.record_automation_error(msg.clone());
+                wm.active_pane_mut().set_status_message(Some(msg));
+                return false;
+            };
+            execute_wm_colon_command(wm, ColonCommand::FocusPane(id))
+        }
         ColonCommand::PaneFocusDirection { dx, dy } => {
             let _ = wm.focus_direction(dx, dy);
             wm.release_keyboard();

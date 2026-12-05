@@ -110,16 +110,16 @@ fn labels_use_mailbox_name_and_fall_back_to_id() {
     let label = |id| scene.nodes.iter().find(|n| n.key == NodeKey::pane(id)).unwrap().label.clone();
     assert_eq!(label(1), "alice");
     assert_eq!(label(2), "bob");
-    assert_eq!(label(3), "#3", "an unnamed pane keeps its id");
+    assert_eq!(label(3), "shell-3", "a pane without an explicit name shows its default name");
     let lines = wm.snoop_lines();
     assert_eq!((lines[0].from_label.as_str(), lines[0].to_label.as_str()), ("alice", "bob"));
-    assert_eq!((lines[1].from_label.as_str(), lines[1].to_label.as_str()), ("bob", "#3"));
+    assert_eq!((lines[1].from_label.as_str(), lines[1].to_label.as_str()), ("bob", "shell-3"));
 
     assert_eq!(wm.resolve_snoop_node("alice"), Some(NodeKey::pane(1)));
     assert_eq!(wm.resolve_snoop_node("#1"), Some(NodeKey::pane(1)), "the id still resolves");
     wm.open_agents_window(None);
     let text = window_text(&wm, area);
-    assert!(text.contains("alice") && text.contains("bob") && text.contains("#3"), "{text}");
+    assert!(text.contains("alice") && text.contains("bob") && text.contains("shell-3"), "{text}");
     assert!(text.contains("alice→bob message: hi bob"), "{text}");
 }
 
@@ -215,7 +215,7 @@ fn e2e_every_producer_is_attributed_to_its_origin_and_pane() {
     let label = |k: &str| scene.nodes.iter().find(|n| n.key.as_str() == k).map(|n| n.label.clone());
     assert_eq!(label("pane:1").as_deref(), Some("alice"));
     assert_eq!(label("pane:2").as_deref(), Some("bob"));
-    assert_eq!(label("pane:3").as_deref(), Some("#3"));
+    assert_eq!(label("pane:3").as_deref(), Some("shell-3"));
     assert_eq!(label("api").as_deref(), Some("api"));
     let edge = |a: &str, b: &str| {
         scene.edges.iter().find(|e| (e.from.as_str(), e.to.as_str()) == (a, b) || (e.from.as_str(), e.to.as_str()) == (b, a))

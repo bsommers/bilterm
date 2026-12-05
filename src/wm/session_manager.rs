@@ -181,7 +181,7 @@ impl WindowManager {
         let dropped: Vec<crate::wm::PaneId> = self.panes.keys().copied().collect();
         for id in dropped {
             self.fleet.remove_pane_references(id);
-            self.agent_mail.remove_pane(id);
+            self.agent_mail.forget_pane(id);
             self.prompt_queue.remove_pane(id);
         }
     }

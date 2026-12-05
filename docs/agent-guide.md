@@ -55,10 +55,11 @@ structured interfaces instead of screen scraping or blind `sleep` loops. This te
 - Prompt one: `bilterm agent prompt SELECTOR TEXT`. Wait: `bilterm agent wait SELECTOR --until idle`
   (states `idle|working|blocked|done|errored|attention`). Read its answer:
   `bilterm agent last-turn SELECTOR`. Answer its permission prompt: `bilterm agent approve SELECTOR`.
-- Mailbox messaging (off until `:agent enable on`): `:agent name NAME` registers a pane,
-  `:agent send NAME TEXT` (`--nudge` shows a one-line notice, `--file` writes a private file),
-  `:agent inbox`, `:agent ack`, `:agent list`, `:agent broadcast TEXT`. RPC `agent.send`,
-  `agent.inbox`, `agent.wait`; MCP `bilterm_agent_mail`. Bodies are capped at 8 KiB and rate-limited.
+- Each pane has a unique name (`shell-1`, `claude-2`), also a selector
+  (`@claude-2`); `:agent name NAME` sets your own.
+- Mailbox (on by default): `:agent send NAME TEXT` (`--nudge`: one-line notice, `--file`: 0600
+  file), `:agent inbox`, `:agent ack`, `:agent list`, `:agent broadcast TEXT`. RPC `agent.send`,
+  `agent.inbox`, `agent.wait`; MCP `bilterm_agent_mail`. Bodies: 8 KiB max, rate-limited.
 - Queue a prompt for when an agent goes idle: `:agent queue add TEXT`. Shared scratchpad:
   `:context set KEY VALUE`, `:context list`.
 - Worktree swarms: `:swarm status`, `:swarm spawn SLUG`, `:swarm run`.
@@ -66,7 +67,7 @@ structured interfaces instead of screen scraping or blind `sleep` loops. This te
   `:agent guide all`, or `bilterm agent guide SELECTOR`.
 
 ### 6. Windows and panes
-- `:split h`, `:split v`, `:focus <pane-id|left|right|up|down|next|prev>`, `:zoom`, `:close`.
+- `:split h`, `:split v`, `:focus <pane-id|@name|left|right|up|down|next|prev>`, `:zoom`, `:close`.
 - `:layout tiled`, `:layout stack`, `:arrange grid`, `:deck next`, `:deck prev`, `:quake`.
 - CLI twins: `bilterm pane split h`, `bilterm pane focus SELECTOR`, `bilterm pane zoom`,
   `bilterm workspace select NAME`, `bilterm workspace new NAME`.

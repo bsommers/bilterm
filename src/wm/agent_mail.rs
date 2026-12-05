@@ -4,7 +4,7 @@
 //! rate limiting, payload capping, delivery dispatch (Mailbox, Nudge, File), and
 //! unread telemetry badges.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -197,6 +197,12 @@ pub struct AgentMailRegistry {
     inboxes: BTreeMap<String, VecDeque<AgentMessage>>,
     rate_limits: BTreeMap<String, Vec<Instant>>,
     next_id: u64,
+    /// Panes whose current name is the automatic default (`crate::wm::pane_names`).
+    auto: BTreeSet<PaneId>,
+    /// Next serial for an automatic name (`shell-<serial>`); never reused within a process.
+    next_serial: u64,
+    /// Last foreground-program probe of the automatic namer (throttle).
+    pub(crate) last_probe: Option<Instant>,
 }
 
 impl AgentMailRegistry {
@@ -209,6 +215,9 @@ impl AgentMailRegistry {
             inboxes: BTreeMap::new(),
             rate_limits: BTreeMap::new(),
             next_id: 1,
+            auto: BTreeSet::new(),
+            next_serial: 1,
+            last_probe: None,
         }
     }
 
@@ -220,23 +229,80 @@ impl AgentMailRegistry {
         self.enabled = enabled;
     }
 
-    /// Registers a stable name for a pane.
+    /// Registers an explicit (user / agent chosen) name for a pane; it is never replaced by the
+    /// automatic scheme. A pane that held `name` loses it (and gets a fresh default name at the
+    /// next sync).
     pub fn register_name(&mut self, pane_id: PaneId, name: &str) -> Result<(), String> {
+        self.register(pane_id, name, false)
+    }
+
+    /// Registers an automatic default name (`crate::wm::pane_names`) and keeps the serial counter
+    /// ahead of any `-<n>` suffix it carries, so restored names are never handed out twice.
+    pub fn register_auto(&mut self, pane_id: PaneId, name: &str) -> Result<(), String> {
+        self.register(pane_id, name, true)?;
+        if let Some(n) = name.rsplit('-').next().and_then(|t| t.parse::<u64>().ok()) {
+            self.next_serial = self.next_serial.max(n.saturating_add(1));
+        }
+        Ok(())
+    }
+
+    /// Whether pane `pane_id` carries an automatic default name.
+    pub fn is_auto(&self, pane_id: PaneId) -> bool {
+        self.auto.contains(&pane_id)
+    }
+
+    /// Hands out the next automatic-name serial.
+    pub fn take_serial(&mut self) -> u64 {
+        let n = self.next_serial;
+        self.next_serial = self.next_serial.saturating_add(1);
+        n
+    }
+
+    /// Moves `from`'s queued messages to `to` (appended), e.g. when a default name is upgraded.
+    pub fn move_inbox(&mut self, from: &str, to: &str) {
+        if from == to {
+            return;
+        }
+        if let Some(mut q) = self.inboxes.remove(from) {
+            for m in q.iter_mut() {
+                m.to = to.to_string();
+            }
+            self.inboxes.entry(to.to_string()).or_default().extend(q);
+        }
+    }
+
+    fn register(&mut self, pane_id: PaneId, name: &str, auto: bool) -> Result<(), String> {
         validate_agent_name(name)?;
         if let Some(old_name) = self.pane_names.remove(&pane_id) {
             self.names.remove(&old_name);
         }
         if let Some(prev_pane) = self.names.remove(name) {
             self.pane_names.remove(&prev_pane);
+            self.auto.remove(&prev_pane);
         }
         self.names.insert(name.to_string(), pane_id);
         self.pane_names.insert(pane_id, name.to_string());
+        if auto {
+            self.auto.insert(pane_id);
+        } else {
+            self.auto.remove(&pane_id);
+        }
         self.inboxes.entry(name.to_string()).or_default();
         Ok(())
     }
 
     pub fn name_for_pane(&self, pane_id: PaneId) -> Option<&str> {
         self.pane_names.get(&pane_id).map(String::as_str)
+    }
+
+    /// The name worth showing in a window frame next to the `#id` chip: explicit names and
+    /// detected kinds (`claude-2`, `ssh-buildbox-3`), but not a plain `shell-<n>` default, which
+    /// adds nothing to `#<n>` and would crowd out the title and the mail envelope.
+    pub fn frame_name_for_pane(&self, pane_id: PaneId) -> Option<&str> {
+        let name = self.name_for_pane(pane_id)?;
+        let plain_default = self.is_auto(pane_id)
+            && name.strip_prefix("shell-").is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()));
+        (!plain_default).then_some(name)
     }
 
     pub fn pane_for_name(&self, name: &str) -> Option<PaneId> {
@@ -257,10 +323,31 @@ impl AgentMailRegistry {
         None
     }
 
+    /// Frees the name of a closed pane. The inbox of an automatic name goes with it (its serial is
+    /// never reused); an explicit name keeps its inbox for a later pane that takes the name.
     pub fn remove_pane(&mut self, pane_id: PaneId) {
+        let was_auto = self.auto.remove(&pane_id);
+        if let Some(name) = self.pane_names.remove(&pane_id) {
+            self.names.remove(&name);
+            if was_auto {
+                self.inboxes.remove(&name);
+                self.rate_limits.remove(&name);
+            }
+        }
+    }
+
+    /// Drops pane `pane_id` from the index only (session park / layout replace): the pane keeps
+    /// its name on itself and its inbox stays, so the name comes back with the pane.
+    pub fn forget_pane(&mut self, pane_id: PaneId) {
+        self.auto.remove(&pane_id);
         if let Some(name) = self.pane_names.remove(&pane_id) {
             self.names.remove(&name);
         }
+    }
+
+    /// Pane ids currently in the index.
+    pub fn indexed_panes(&self) -> Vec<PaneId> {
+        self.pane_names.keys().copied().collect()
     }
 
     pub fn unread_count_by_name(&self, name: &str) -> usize {

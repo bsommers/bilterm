@@ -15,15 +15,16 @@ The Navigator changes nothing about the classic drawer: with the default style t
 3. [Keyboard](#keyboard)
 4. [Mouse](#mouse)
 5. [Commands](#commands)
-6. [Communication indicators](#communication-indicators)
-7. [Agent traffic window](#agent-traffic-window)
-8. [Agents list window](#agents-list-window)
-9. [Keyboard focus of the side windows](#keyboard-focus-of-the-side-windows)
-10. [Tiling floating panels](#tiling-floating-panels)
-11. [Command palette coverage](#command-palette-coverage)
-12. [Surface uniformity](#surface-uniformity)
-13. [GUI rendering](#gui-rendering)
-14. [Assumptions and limits](#assumptions-and-limits)
+6. [Agent mailbox and pane names](#agent-mailbox-and-pane-names)
+7. [Communication indicators](#communication-indicators)
+8. [Agent traffic window](#agent-traffic-window)
+9. [Agents list window](#agents-list-window)
+10. [Keyboard focus of the side windows](#keyboard-focus-of-the-side-windows)
+11. [Tiling floating panels](#tiling-floating-panels)
+12. [Command palette coverage](#command-palette-coverage)
+13. [Surface uniformity](#surface-uniformity)
+14. [GUI rendering](#gui-rendering)
+15. [Assumptions and limits](#assumptions-and-limits)
 
 ---
 
@@ -311,6 +312,49 @@ All of these lower to the same internal action as their key and mouse twin. `:na
 | `:agents filter remove <agent\|pair\|text>` | `A` / `P` / `T` | chip `×` | Remove one filter |
 
 Filters are combined with AND; there is no regex. There is deliberately no `:agents send` or `compose` command.
+
+## Agent mailbox and pane names
+
+Agents in different panes can message each other through Bilterm's mailbox (`:agent send`,
+RPC `agent.send|inbox|ack|list|wait`, MCP `bilterm_agent_mail`). It is on by default. Turn it off
+for good with
+
+```toml
+# ~/.config/bilterm/config.toml
+[agents.mail]
+enabled = false
+```
+
+or for the running session with `:agent enable off` (`:agent enable on` switches it back).
+
+Every pane gets a mailbox name when it opens, so no setup is needed before agents can talk:
+
+- The name is `<kind>-<serial>`: `shell-1`, `claude-2`, `codex-4`, `ssh-buildbox-3`, `editor-5`.
+  The serial is a workspace-wide counter that is never handed out twice, so names are unique.
+- `kind` is what runs in the pane: a known agent CLI (`claude`, `codex`, `gemini`, `aider`,
+  `opencode`, `goose`, `amp`, `cursor-agent`, `qwen`, `crush`, `copilot`, `ollama`) or the name
+  of one of your `[agents.<name>]` profiles; `ssh-<host>`, `tmux-<host>` or `remote-<host>` for
+  remote panes; `editor` for editor windows; otherwise `shell`.
+- A name does not change while the pane lives, with one exception: a pane that still has its
+  default `shell-<n>` name is renamed once to `<agent>-<n>` (same number) when an agent CLI or an
+  ssh session is detected in it. Mail already sent to `shell-<n>` moves with it. After that the
+  name stays, also when the program exits.
+- `:agent name [pane] NAME` sets your own name (ASCII letters, digits, `-`, `_`, at most 64
+  characters). It is never replaced automatically. Taking a name another pane got by default gives
+  that pane a fresh default name; a name another pane chose explicitly is refused.
+- Names are kept in saved layouts, the host crash journal and live session transfer, and come
+  back when a session is switched back to. Closing a pane frees its name.
+
+Use the names wherever a pane is addressed: `:agent send claude-2 ...`, `:focus claude-2`,
+selectors such as `bilterm agent prompt @claude-2 ...`, and the `agent_name` field of
+`bilterm ctl workspace.status` and `pane.list`. `:agent list` shows every name with its pane id,
+unread count and whether it is the default (`auto`).
+
+Limits are unchanged: bodies up to 8 KiB, 32 messages per sender per minute, 64 queued messages
+per inbox, a reply chain of at most 8 hops, and nothing is typed into a password prompt or a
+full-screen program. The mailbox is only reachable through Bilterm's local control surfaces
+(the private `0600` socket, the loopback HTTP transport with its token file, MCP over stdio,
+attach clients of the same user).
 
 ## Communication indicators
 

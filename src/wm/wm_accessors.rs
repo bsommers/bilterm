@@ -189,10 +189,10 @@ impl WindowManager {
         &mut self.agent_mail
     }
 
-    /// Sets whether agent messaging is permitted (`[api] allow_agent_messaging` / `:agent enable`).
+    /// Sets whether agent messaging is permitted (`[agents.mail] enabled` / `:agent enable`).
     pub fn set_agent_messaging_enabled(&mut self, enabled: bool) {
         self.agent_mail.set_enabled(enabled);
-        self.config.api.allow_agent_messaging = enabled;
+        self.config.agents.mail.enabled = enabled;
     }
 
     /// Returns `true` if agent messaging is currently permitted.

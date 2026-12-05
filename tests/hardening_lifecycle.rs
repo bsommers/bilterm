@@ -91,11 +91,11 @@ fn new_session_forgets_agent_names_of_dropped_panes() {
     assert!(!wm.panes().contains_key(&id));
     assert!(send_nudge(&mut wm, "bob").is_err());
     assert!(wm.agent_mail().name_for_pane(id).is_none());
-    // An unrelated pane now reuses the id: it must not inherit the name.
+    // An unrelated pane now reuses the id: it must not inherit the name (it gets its own default).
     let reused = wm.split_focused(SplitDirection::Vertical).unwrap();
     assert_eq!(reused, id);
     assert!(send_nudge(&mut wm, "bob").is_err());
-    assert!(wm.agent_mail().name_for_pane(reused).is_none());
+    assert_ne!(wm.agent_mail().name_for_pane(reused), Some("bob"));
 }
 
 /// Item 5: layout/session restore replaces the panes wholesale too.

@@ -5,7 +5,8 @@
 //! - `p<M>` or a bare integer: pane id in the live workspace
 //! - `@idle|@working|@blocked|@done|@errored`: first pane in that agent state
 //! - `@focused` / `@active`: the focused pane
-//! - `@<name>`: first pane whose agent profile (`claude`, `agy`, ...), agent-mail name or title
+//! - `@<name>`: the pane with exactly that agent-mailbox name (`@claude-2`, `@shell-3`), else the
+//!   first pane whose agent profile (`claude`, `agy`, ...), agent-mail name or title
 //!   contains `<name>`
 //!
 //! Semantic selectors skip `exclude` (normally the caller's own `BILTERM_PANE_ID`) so an agent
@@ -106,6 +107,16 @@ impl AutomationControlPlane {
         exclude: Option<PaneId>,
     ) -> Result<PaneId, String> {
         let sel = parse_selector(selector)?;
+        if let Some(name) = selector.trim().strip_prefix('@') {
+            self.wm.sync_pane_names();
+            let mail = self.wm.agent_mail();
+            if let Some(id) = mail.pane_for_name(name).or_else(|| mail.pane_for_name(&name.to_ascii_lowercase()))
+                && Some(id) != exclude
+                && self.wm.pane(id).is_some()
+            {
+                return Ok(id);
+            }
+        }
         self.wm.update_agent_states(std::time::Instant::now());
         let statuses = self.wm.agent_statuses();
         let titles = |id: PaneId| self.wm.pane(id).map(|p| p.title().to_string()).unwrap_or_default();

@@ -234,7 +234,8 @@ fn render_selection_highlight() {
     let reversed_hash = (rect.y..rect.y + rect.height).any(|y| {
         (rect.x..rect.x + rect.width).any(|x| {
             let c = &buf[(x, y)];
-            c.symbol() == "#"
+            // Pane 1's label is its default mailbox name, `shell-1`.
+            c.symbol() == "-"
                 && c.modifier.contains(ratatui::style::Modifier::REVERSED)
                 && buf[(x + 1, y)].symbol() == "1"
         })
@@ -1707,17 +1708,17 @@ fn window_tracer_snoop_line_select_and_copy() {
         assert_eq!(wm.agents_window().pane_focus, WindowPane::Snoop);
         let text = lines(&render(&wm, area));
         assert!(
-            text.iter().any(|l| l.contains("you→#1") && l.contains("echo hi")),
+            text.iter().any(|l| l.contains("you→shell-1") && l.contains("echo hi")),
             "missing conversation line for the first broadcast target"
         );
-        assert!(text.iter().any(|l| l.contains("you→#2") && l.contains("echo hi")));
+        assert!(text.iter().any(|l| l.contains("you→shell-2") && l.contains("echo hi")));
 
         // The newest line is selected by default; `k` moves to the previous one.
         press(&mut wm, KeyCode::Char('k'));
         assert_eq!(wm.agents_window().snoop.selected_seq, Some(1));
         press(&mut wm, KeyCode::Char('y'));
         let copied = last_copy(&wm).expect("y copies the selected line");
-        assert!(copied.contains("you -> #1") && copied.contains("echo hi"), "{copied}");
+        assert!(copied.contains("you -> shell-1") && copied.contains("echo hi"), "{copied}");
 
         // Mouse: click the other line, then the [copy] badge.
         let (cx, cy) = line_cell(&wm, area, 2);
@@ -1727,7 +1728,7 @@ fn window_tracer_snoop_line_select_and_copy() {
         assert!(badge.width > 0, "the [copy] badge fits at 120 columns");
         click(&mut wm, area, badge.x + 1, badge.y);
         let by_mouse = last_copy(&wm).expect("badge copies");
-        assert!(by_mouse.contains("you -> #2") && by_mouse.contains("echo hi"), "{by_mouse}");
+        assert!(by_mouse.contains("you -> shell-2") && by_mouse.contains("echo hi"), "{by_mouse}");
 
         // Colon: same result as `y` on the same selection.
         let (mut other, _) = traffic_fixture();
@@ -1929,6 +1930,9 @@ fn snoop_clear_and_remove_filters() {
     with_temp_xdg(|| {
         let setup = || {
             let (mut wm, area) = snoop_fixture();
+            // Short names keep all three chips on one row (default names are `shell-<n>`).
+            wm.agent_mail_mut().register_name(1, "p1").unwrap();
+            wm.agent_mail_mut().register_name(2, "p2").unwrap();
             focus_snoop(&mut wm);
             run_colon(&mut wm, ":agents filter agent #2");
             run_colon(&mut wm, ":agents filter pair you #2");
@@ -1975,7 +1979,7 @@ fn snoop_clear_and_remove_filters() {
         click(&mut wm, area, r.x, r.y);
         assert!(wm.agents_window().snoop.filter_agent.is_some());
         let text = lines(&render(&wm, area)).join("\n");
-        assert!(text.contains("agent:#2") && text.contains("pair:") && text.contains("text:echo"), "chips are drawn");
+        assert!(text.contains("agent:p2") && text.contains("pair:") && text.contains("text:echo"), "chips are drawn");
     });
 }
 

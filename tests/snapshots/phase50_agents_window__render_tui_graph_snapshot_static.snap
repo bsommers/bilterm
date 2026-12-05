@@ -5,8 +5,8 @@ expression: "text.join(\"\\n\")"
 ╔ AGENT TRAFFIC ═══════════════════════════════════════════════════════════════════◇═[_][□][X]═╗
 ║                                                   ◂  conversation             ▼ follow [copy]║
 ║   ⣠⣰⣰                                             │[agent] [pair] [/] [clear]                ║
-║   ⢿⠿⡿⠅                                            │ -- you→#1 broadcast: echo hi             ║
-║   #2⠯⡐                                            │ -- you→#2 broadcast: echo hi             ║
+║   ⢿⠿⡿⠅                                            │ -- you→shell-1 broadcast: echo hi        ║
+║ shell-2                                           │ -- you→shell-2 broadcast: echo hi        ║
 ║      ⠫⣔                                           │                                          ║
 ║       ⠂⢵⡀                                         │                                          ║
 ║         ⠋⢴⡀                                       │                                          ║
@@ -22,7 +22,7 @@ expression: "text.join(\"\\n\")"
 ║                                           ⠊⢵⡀     │                                          ║
 ║                                            ⠂⢽⡀    │                                          ║
 ║                                             ⣪⣼⣽⡔  │                                          ║
-║                                             #1⠿⠅  │                                          ║
+║                                           shell-1 │                                          ║
 ║                                                   │                                          ║
 ║                                                   │                                          ║
 ║                                                   │                                          ║

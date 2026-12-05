@@ -289,10 +289,10 @@ impl AutomationControlPlane {
             ),
             Self::mcp_tool_schema(
                 "bilterm_agent_mail",
-                "Agent-to-agent messaging and coordination: send structured messages, check inboxes, acknowledge mail, broadcast, register names, and wait for replies.",
+                "Agent-to-agent messaging and coordination: send structured messages, check inboxes, acknowledge mail, broadcast, register names, and wait for replies. Every pane already has a default name (shell-1, claude-2, ...); list them with action=list.",
                 &[
                     ("action", "string", "Operation: send | broadcast | inbox | ack | list | name | wait (default 'inbox')"),
-                    ("to", "string", "Recipient agent name (for send)"),
+                    ("to", "string", "Recipient pane name (e.g. claude-2) or #<pane_id> (for send)"),
                     ("from", "string", "Optional sender agent name"),
                     ("body", "string", "Message body text (for send and broadcast, max 8192 bytes)"),
                     ("kind", "string", "Optional message kind (default 'message')"),

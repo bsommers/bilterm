@@ -346,6 +346,8 @@ impl WindowManager {
                                 bold: chrome.bold,
                                 colors: chrome.colors,
                                 editor: Self::saved_editor(p),
+                                agent_name: p.mail_name().map(|m| m.name.clone()),
+                                agent_name_auto: p.mail_name().is_some_and(|m| m.auto),
                             }
                         })
                         .collect();

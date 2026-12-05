@@ -729,7 +729,7 @@ impl Widget for WorkspaceWidget<'_> {
                 );
                 let tmux = self.wm.tmux_pane_of(id);
                 let bar = pane_frame::TopBar {
-                    id, tmux: tmux.as_deref(), name: self.wm.agent_mail().name_for_pane(id), title: &frame_title,
+                    id, tmux: tmux.as_deref(), name: self.wm.agent_mail().frame_name_for_pane(id), title: &frame_title,
                     active: is_active, lights: cfg.is_modern(),
                     chips: emphasis,
                 };

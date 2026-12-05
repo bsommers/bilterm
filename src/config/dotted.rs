@@ -22,7 +22,8 @@ pub struct ApiConfig {
     /// the broad `allow_config_write`. Never settable over the API. `allow_config_write = true`
     /// also allows these two verbs.
     pub allow_artifact_write: bool,
-    /// Allows agent-to-agent messaging and coordination (`AGT-01..03`, Phase 52).
+    /// Legacy key, no longer read: the agent mailbox is on by default and is switched with
+    /// `[agents.mail] enabled` (or `:agent enable on|off`). Kept so older config files still load.
     pub allow_agent_messaging: bool,
     /// Allows `clipboard.paste image` / `:paste image` over the API (default `false`): it reads the
     /// host clipboard image and pastes a file path into the active pane.

@@ -197,6 +197,7 @@ impl AutomationControlPlane {
                 ("state", s(st.map_or("unknown", |x| x.state.as_str()))),
                 ("profile", st.and_then(|x| x.profile.clone()).map_or(JsonValue::Null, JsonValue::String)),
                 ("name", st.map_or(JsonValue::Null, |x| JsonValue::String(x.name.clone()))),
+                ("agent_name", self.wm.agent_mail().name_for_pane(id).map_or(JsonValue::Null, |n| JsonValue::String(n.to_string()))),
                 ("mode", s(pane.prompt_injection_kind().as_str())),
                 ("mail", self.wm.pane_mail_json(id, Instant::now())),
                 ("remote", self.wm.pane_origin(id).to_json()),
