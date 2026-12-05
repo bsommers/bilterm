@@ -289,6 +289,7 @@ fn scene_with_edge(brightness: f32) -> GraphScene {
         pos: (x, 0.5),
         state: None,
         selected: false,
+        closed: false,
     };
     GraphScene {
         nodes: vec![node("api", 0.1), node("user", 0.9)],

@@ -1,0 +1,46 @@
+---
+source: tests/phase64_traffic_audit.rs
+assertion_line: 84
+expression: "text(&render(&w, ws))"
+---
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                          ╔  TRAFFIC MONITOR  ═════════════════════════════════════════════════════[o][□][×]═╗
+                                                          ║1s RX34.9K TX7.1K|10s RX34.5K TX7.1K|1m RX34.5K TX7.1K|TOT RX276K TX56.6K         ║
+                                                          ║[Conn] [Sess] [Win] [Pane] [Orig] [Loc] [Dir]                                     ║
+                                                          ║/ filter:                                              [All] [Local] [Loop] [Net] ║
+                                                          ║NAME           LOC    RX/s    TX/s     10s      1m  TOT RX  TOT TX ESC%      SPARK║
+                                                          ║ssh:prod-db:…  NET   19.5K    400B   19.9K   19.9K    156K    3.1K   0%   ████████║
+                                                          ║tmux-link:ba…  NET    8.8K      0B    8.8K    8.8K   70.3K      0B   0%   ████████║
+                                                          ║ws:web-1       LB       0B    5.9K    5.9K    5.9K      0B   46.9K   0%   ████████║
+                                                          ║ssh:web-1:22…  NET    4.9K      0B    4.9K    4.9K   39.1K      0B   0%   ████████║
+                                                          ║local          L      1.7K     50B    1.4K    1.4K   10.5K    400B   0%   ▄▅▅▆▆▇▇█║
+                                                          ║rpc-unix       L        0B    800B    800B    800B      0B    6.2K   0%   ████████║
+                                                          ║                                                                                  ║
+                                                          ║                                                                                  ║
+                                                          ║                                                                                  ║
+                                                          ║                                                                                  ║
+                                                          ║                                                                                  ║
+                                                          ║                                                                                  ║
+                                                          ║                                                                                  ║
+                                                          ║                                                                                  ║
+                                                          ║ssh:prod-db:22 RX                      ████████ TX                                ║
+                                                          ║[p Pause] [x Reset] [Enter Drill]  Tab:group s:sort /:filter l:locality P/D:pin/do║
+                                                          ╚══════════════════════════════════════════════════════════════════════════════════◢

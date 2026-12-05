@@ -1,5 +1,6 @@
 ---
 source: tests/phase64_traffic_window.rs
+assertion_line: 266
 expression: "text(&render(&w, ws))"
 ---
 
@@ -11,7 +12,7 @@ expression: "text(&render(&w, ws))"
 
 
 
-                  ╔  TRAFFIC MONITOR  ════════════════════════════════════════════════════[o]][□][[×]╗
+                  ╔  TRAFFIC MONITOR  ═════════════════════════════════════════════════════[o][□][×]═╗
                   ║1s RX8.8K TX6.6K|10s RX19.3K TX2.8K|1m RX19.3K TX2.8K|TOT RX154K TX22.1K          ║
                   ║[Conn] [Sess] [Win] [Pane] [Orig] [Loc] [Dir]                                     ║
                   ║/ filter:                                              [All] [Local] [Loop] [Net] ║

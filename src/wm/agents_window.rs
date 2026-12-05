@@ -98,13 +98,16 @@ pub enum GraphDir {
 #[derive(Clone, Debug)]
 pub struct SceneNode {
     pub key: NodeKey,
-    /// Sanitised label (at most [`LABEL_CAP`] chars).
+    /// Sanitised label (at most [`LABEL_CAP`] chars): the pane's mailbox name when it has one,
+    /// else `#<id>`; `you`, `api`, `mcp`, `@<session>` for the other endpoints.
     pub label: String,
     /// Normalised position, `0.0..=1.0` on both axes.
     pub pos: (f32, f32),
     /// Agent state for pane nodes.
     pub state: Option<AgentState>,
     pub selected: bool,
+    /// `true` for a pane node whose pane was closed (kept because the pair spoke; drawn muted).
+    pub closed: bool,
 }
 
 /// One undirected edge of the scene (`from < to` by key).
@@ -569,10 +572,6 @@ struct NodeAcc {
     last_seq: u64,
 }
 
-/// Sanitised node label: `you`, `#<id>`, `@<session>`, agent name (at most [`LABEL_CAP`] chars).
-fn node_label(ep: &TrafficEndpoint) -> String {
-    sanitize_display(&ep.label(), LABEL_CAP)
-}
 
 /// Applies the node cap: every live pane is kept, the other endpoints newest first.
 fn cap_nodes(acc: &BTreeMap<NodeKey, NodeAcc>) -> BTreeSet<NodeKey> {
@@ -593,6 +592,27 @@ fn cap_nodes(acc: &BTreeMap<NodeKey, NodeAcc>) -> BTreeSet<NodeKey> {
 }
 
 impl WindowManager {
+    /// Display label of a bus endpoint: a pane with an agent-mail mailbox name shows that name,
+    /// any other pane `#<id>`, and the other endpoints [`TrafficEndpoint::label`]. Sanitised; the
+    /// node key (and so the layout and the filters) stays id based.
+    pub fn traffic_endpoint_label(&self, ep: &TrafficEndpoint) -> String {
+        if let TrafficEndpoint::Pane(id) = ep
+            && let Some(name) = self.agent_mail.name_for_pane(*id)
+        {
+            return sanitize_display(name, KEY_NAME_CAP);
+        }
+        ep.label()
+    }
+
+    /// Display label of a node key with the same mailbox-name preference as
+    /// [`Self::traffic_endpoint_label`] (filter chips).
+    pub fn agents_key_label(&self, key: &NodeKey) -> String {
+        match key.pane_id().and_then(|id| self.agent_mail.name_for_pane(id)) {
+            Some(name) => sanitize_display(name, KEY_NAME_CAP),
+            None => key_label(key),
+        }
+    }
+
     /// The agents window state.
     pub fn agents_window(&self) -> &AgentsWindowState {
         &self.agents_window
@@ -686,7 +706,7 @@ impl WindowManager {
         let mut touch = |ep: &TrafficEndpoint, seq: u64, panes: &BTreeSet<PaneId>| -> NodeKey {
             let key = NodeKey::from_endpoint(ep);
             let slot = acc.entry(key.clone()).or_insert_with(|| NodeAcc {
-                label: node_label(ep),
+                label: sanitize_display(&self.traffic_endpoint_label(ep), LABEL_CAP),
                 live_pane: match ep {
                     TrafficEndpoint::Pane(id) if panes.contains(id) => Some(*id),
                     _ => None,
@@ -741,6 +761,7 @@ impl WindowManager {
                     pos,
                     state: a.live_pane.and_then(|id| self.agent_state(id)),
                     selected: sel.node.as_ref() == Some(k),
+                    closed: k.pane_id().is_some() && a.live_pane.is_none(),
                 }
             })
             .collect();

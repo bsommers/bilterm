@@ -150,8 +150,8 @@ impl WindowManager {
             .map(|e| SnoopLine {
                 seq: e.seq,
                 age: now.map(|n| n.saturating_duration_since(e.at)),
-                from_label: e.from.label(),
-                to_label: e.to.label(),
+                from_label: self.traffic_endpoint_label(&e.from),
+                to_label: self.traffic_endpoint_label(&e.to),
                 kind: e.kind,
                 preview: e.preview.clone(),
                 redacted: e.redacted,
@@ -237,7 +237,7 @@ impl WindowManager {
 
     /// State of the compose line. Always [`ComposeGate::Unavailable`] in Phase 50.
     pub fn compose_gate(&self) -> ComposeGate {
-        ComposeGate::Unavailable("agent messaging requires Phase 51 ([api] allow_agent_messaging)")
+        ComposeGate::Unavailable("use :agent send <to> <text>")
     }
 
     /// Focuses `pane`, or the next one in the cycle (`None`). Leaves an open keyword entry.
@@ -284,7 +284,8 @@ impl WindowManager {
         self.agents_graph_scene()
             .nodes
             .into_iter()
-            .find(|n| n.key.as_str() == raw || n.label == raw)
+            // Key (`pane:3`), shown label (a mailbox name), or the id label (`#3`) of a named pane.
+            .find(|n| n.key.as_str() == raw || n.label == raw || key_label(&n.key) == raw)
             .map(|n| n.key)
     }
 

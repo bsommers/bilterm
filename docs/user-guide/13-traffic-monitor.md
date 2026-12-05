@@ -20,6 +20,16 @@ payload bytes, only counts and sanitised labels.
 - **Columns.** NAME, LOC, RX/s, TX/s, 10s, 1m (combined rates), TOT RX, TOT TX, PEAK (best second in the
   last minute), ESC% (escape bytes as a share of rx, live while the window is open), EV/s, SPARK
   (last seconds, one bar per second). Narrow windows drop the least important columns first.
+- **ESC%** is the escape share of rx over the last 10 seconds (lifetime when nothing arrived
+  recently), capped at 100; JSON `totals.esc_pct` stays lifetime. In the Direction group, EV/s and
+  message rates appear on the rx row only.
+- **Overflow.** Past 256 open channels new channels share one `overflow` row (origin and connection
+  `overflow`, locality `L`), so no byte is lost or credited to `local`. Payload of panes mirrored
+  by a local `tmux -CC` is attributed to `tmux-local`.
+- **Clock gaps.** After a stalled loop or a suspend, bytes counted during the gap are spread
+  evenly over the missed seconds (at most 60), so RX/s and PEAK do not spike; totals are exact.
+- While metering is disabled the title shows ` OFF`, and `traffic.snapshot` reports
+  `enabled: false`. Below 20x9 the window is not drawn and does not take clicks.
 
 ## 2. Opening it
 
@@ -44,7 +54,8 @@ payload bytes, only counts and sanitised labels.
 - `:traffic locality <all|local|loopback|network>` (or `next`).
 - `:traffic pause` freezes the table, `:traffic resume` resumes. Paused tables show `PAUSED`.
 - `:traffic drill` descends into the selected row (Connection to Pane, Origin to Connection, Session
-  to Window); `:traffic up` returns, with a history of up to 4 levels.
+  to Window); `:traffic up` returns (restoring the group, filter and locality), with a history of up
+  to 4 levels.
 - `:traffic show [n]` stores the table as structured data (identical to RPC `traffic.snapshot`).
 - `:traffic reset` zeroes counters; `:traffic enable` / `:traffic disable` switch metering;
   `:traffic classify on|off` toggles escape classification; `:traffic oia on|off` toggles the status

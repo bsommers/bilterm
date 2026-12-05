@@ -536,8 +536,10 @@ fn worker_loop(
             }
             match cmd {
                 VtWorkerCommand::WritePty(data) => {
-                    let _ = writer.write_all(&data);
-                    traffic.tx(data.len());
+                    // Counted only when the bytes really reached the PTY (`TMON-01`).
+                    if writer.write_all(&data).is_ok() {
+                        traffic.tx(data.len());
+                    }
                     let _ = writer.flush();
                 }
                 VtWorkerCommand::FeedOutput(bytes) => {
@@ -675,14 +677,16 @@ fn worker_loop(
         #[cfg(feature = "ghostty-vt")]
         if let Some(eng) = &mut ghostty_engine {
             for resp in eng.take_query_responses() {
-                let _ = writer.write_all(&resp);
-                traffic.tx(resp.len());
+                if writer.write_all(&resp).is_ok() {
+                    traffic.tx(resp.len());
+                }
                 let _ = writer.flush();
             }
         }
         for resp in vt.take_query_responses() {
-            let _ = writer.write_all(&resp);
-            traffic.tx(resp.len());
+            if writer.write_all(&resp).is_ok() {
+                traffic.tx(resp.len());
+            }
             let _ = writer.flush();
         }
 
