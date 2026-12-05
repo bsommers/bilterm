@@ -28,8 +28,13 @@ fn render(wm: &WindowManager, area: Rect) -> Buffer {
     buf
 }
 
+/// First row holding pane frame tops (modern looks put the navigator pills above the panes).
 fn top_row(buf: &Buffer) -> String {
-    buffer_to_snapshot_string(buf).lines().next().unwrap_or_default().to_string()
+    let text = buffer_to_snapshot_string(buf);
+    text.lines()
+        .find(|l| l.starts_with(['┌', '╔', '╭', '┏']))
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn colon(wm: &mut WindowManager, cmd: &str) {
@@ -75,8 +80,8 @@ fn modern_focused_title_policy_still_shows_ids_on_unfocused_panes() {
 
 #[test]
 fn narrow_panes_keep_marker_and_ids_ahead_of_the_title() {
-    let mut wm = WindowManager::new_headless(8, 30);
-    let area = Rect::new(0, 0, 30, 8);
+    let mut wm = WindowManager::new_headless(8, 44);
+    let area = Rect::new(0, 0, 44, 8);
     wm.pane_mut(1).unwrap().process_pty_output(b"\x1b]2;a rather long window title\x07");
     let p2 = wm.split_focused(SplitDirection::Vertical).unwrap();
     wm.pane_mut(p2).unwrap().process_pty_output(b"\x1b]2;another long title\x07");
@@ -84,7 +89,7 @@ fn narrow_panes_keep_marker_and_ids_ahead_of_the_title() {
     wm.resize_all(area).unwrap();
     let buf = render(&wm, area);
     let top = top_row(&buf);
-    assert!(top.contains(" #1 "), "{top}");
+    assert!(top.contains(" #1 ") && top.contains("…"), "{top}");
     assert!(top.contains(" #2 claude-2 ") && top.contains('●'), "{top}");
     insta::assert_snapshot!("narrow_two_panes", buffer_to_snapshot_string(&buf));
 }

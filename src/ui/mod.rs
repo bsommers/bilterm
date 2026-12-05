@@ -685,7 +685,8 @@ impl Widget for WorkspaceWidget<'_> {
                     Some(policy) if non_legacy => policy.shows(is_active),
                     _ => shell::effective_display_mode(cfg) != DisplayMode::Focus,
                 };
-                let frame_title = if show_title { frame_title } else { String::new() };
+                // The id chip carries `#id`; drop the ` [#id]` suffix pane titles embed.
+                let frame_title = if show_title { frame_title.replacen(&format!(" [#{id}]"), "", 1) } else { String::new() };
                 let frame_title = if self.wm.find_is_selected(id) { format!("{frame_title} [FOUND]") } else { frame_title };
                 let frame_title = match self.wm.pane_mail_view(id, std::time::Instant::now()) {
                     Some(v) => pane_mail_ui::with_badge(&frame_title, cfg, &v),
