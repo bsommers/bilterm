@@ -340,11 +340,14 @@ impl<'a> X11GuiCanvas<'a> {
     }
 
     pub fn sync_font(&mut self, prefs: &GuiFontPrefs) -> (u16, u16, bool) {
+        self.sync_font_at_dpi(prefs, crate::thin::gui::window_core::DEFAULT_DPI)
+    }
+
+    /// [`Self::sync_font`] at a display DPI (the GUI thin client passes `Xft.dpi`).
+    pub fn sync_font_at_dpi(&mut self, prefs: &GuiFontPrefs, dpi: u32) -> (u16, u16, bool) {
         self.sync_private_font_files();
         let desired_fam = prefs.desired_family("JetBrains Mono");
-
-        let eff_pt = prefs.size_pt.clamp(6, 72);
-        let px_height = ((u32::from(eff_pt) * 96 + 36) / 72).clamp(11, 96) as i32;
+        let px_height = crate::thin::gui::window_core::font_px_height(prefs.size_pt.clamp(6, 72), dpi);
 
         if desired_fam == self.active_family_req
             && px_height == self.active_px_height

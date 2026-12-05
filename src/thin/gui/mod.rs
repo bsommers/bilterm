@@ -8,6 +8,7 @@
 //! answers with [`FromWindow`] events. See `docs/plans/gui-thin-client-spike.md`.
 
 pub mod session;
+pub mod window_core;
 
 use std::sync::mpsc as std_mpsc;
 
@@ -53,10 +54,13 @@ pub enum FromWindow {
     Failed(String),
 }
 
-/// The window thread's ends of the channels.
+/// The window thread's ends of the channels. `wake` becomes readable whenever `rx` has a new
+/// message or the session is gone, so a window can block on its display connection and the
+/// session together (one `poll`, no busy loop).
 pub struct WindowEnds {
     pub rx: std_mpsc::Receiver<ToWindow>,
     pub tx: mpsc::UnboundedSender<FromWindow>,
+    pub wake: window_core::WakeRx,
 }
 
 /// What a GUI window tells the host about itself (`surface = gui`, so keys resolve with the GUI
@@ -107,13 +111,20 @@ pub async fn run(args: &[String]) -> i32 {
         }
     };
     let image_limits = cfg.clipboard.images.settings().limits;
+    let (waker, wake) = match window_core::wake_pair() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("bilterm: cannot create the window wake pipe: {e}");
+            return EXIT_IO;
+        }
+    };
     let (to_tx, to_rx) = std_mpsc::channel::<ToWindow>();
     let (from_tx, from_rx) = mpsc::unbounded_channel::<FromWindow>();
-    let window = tokio::task::spawn_blocking(move || window(WindowEnds { rx: to_rx, tx: from_tx }, cfg));
+    let window = tokio::task::spawn_blocking(move || window(WindowEnds { rx: to_rx, tx: from_tx, wake }, cfg));
     let mut target = session::GuiTarget { connector, opts, image_limits };
-    let mut io = session::WindowIo::new(from_rx, ChannelSink(to_tx));
+    let mut io = session::WindowIo::new(from_rx, ChannelSink { tx: to_tx, waker });
     let outcome = session::run(&mut target, link, &mut io).await;
-    io.sink.0.send(ToWindow::Quit).ok();
+    io.sink.send_quit();
     drop(io);
     let _ = window.await;
     if !outcome.message.is_empty() {
@@ -122,12 +133,29 @@ pub async fn run(args: &[String]) -> i32 {
     outcome.code
 }
 
-/// The real window sink: a channel to the window thread.
-pub struct ChannelSink(std_mpsc::Sender<ToWindow>);
+/// The real window sink: a channel to the window thread plus its wake pipe (woken after every
+/// message, and by `Drop` so a window blocked in `poll` sees the session end).
+pub struct ChannelSink {
+    tx: std_mpsc::Sender<ToWindow>,
+    waker: window_core::Waker,
+}
+
+impl ChannelSink {
+    fn send_quit(&mut self) {
+        session::WindowSink::send(self, ToWindow::Quit);
+    }
+}
 
 impl session::WindowSink for ChannelSink {
     fn send(&mut self, m: ToWindow) {
-        let _ = self.0.send(m);
+        let _ = self.tx.send(m);
+        self.waker.wake();
+    }
+}
+
+impl Drop for ChannelSink {
+    fn drop(&mut self) {
+        self.waker.wake();
     }
 }
 
