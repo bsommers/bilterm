@@ -132,10 +132,11 @@ fn test_02_unknown_recipient_error_no_silent_drop() {
 }
 
 #[test]
-fn test_03_gating_off_by_default_rejected() {
+fn test_03_disabled_mailbox_rejects_sends() {
     let mut plane = new_plane();
-    // Gating is off by default
-    assert!(!plane.wm.is_agent_messaging_enabled());
+    // On by default; once switched off, sends are refused.
+    assert!(plane.wm.is_agent_messaging_enabled());
+    plane.wm.set_agent_messaging_enabled(false);
     plane
         .wm
         .agent_mail_mut()
@@ -163,6 +164,11 @@ fn test_03_gating_off_by_default_rejected() {
 #[test]
 fn test_04_gating_toggle_via_colon_command_enables() {
     let mut plane = new_plane();
+    assert!(plane.wm.is_agent_messaging_enabled());
+    plane
+        .wm
+        .apply(Action::AgentMail(AgentMailOp::Enable(Some(false))))
+        .unwrap();
     assert!(!plane.wm.is_agent_messaging_enabled());
 
     // Enable via colon command

@@ -87,11 +87,16 @@ fn explicit_name_overrides_and_is_never_replaced() {
     let err = w.agent_mail_apply(&AgentMailOp::SetName { pane_id: Some(1), name: "alice".into() });
     assert!(err.unwrap_err().contains("already used by pane #2"));
     // Claiming a default name moves the default holder to a fresh name.
-    run(&mut w, ":agent name 1 shell-2");
-    assert_eq!(name(&w, 1).as_deref(), Some("shell-2"));
+    w.apply(Action::SplitVertical).unwrap();
+    assert_eq!(name(&w, 3).as_deref(), Some("shell-3"));
+    run(&mut w, ":agent name 1 shell-3");
+    assert_eq!(name(&w, 1).as_deref(), Some("shell-3"));
+    assert!(!w.agent_mail().is_auto(1));
+    assert_eq!(name(&w, 3).as_deref(), Some("shell-4"));
+    assert!(w.agent_mail().is_auto(3));
     assert_eq!(name(&w, 2).as_deref(), Some("alice"));
     let all: Vec<String> = w.agent_mail().list().into_iter().map(|(n, _, _)| n).collect();
-    assert_eq!(all.len(), 2);
+    assert_eq!(all.len(), 3);
 }
 
 #[test]
@@ -198,7 +203,7 @@ fn focus_accepts_a_pane_name() {
     run(&mut w, ":agent name 1 lead");
     run(&mut w, ":focus 2");
     assert_eq!(w.active_pane_id(), 2);
-    run(&mut w, ":focus lead");
+    run(&mut w, ":focus @lead");
     assert_eq!(w.active_pane_id(), 1);
     run(&mut w, ":focus shell-2");
     assert_eq!(w.active_pane_id(), 2);
