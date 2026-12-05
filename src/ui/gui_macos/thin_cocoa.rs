@@ -145,7 +145,11 @@ impl Win {
 
     /// Re-measures the font at the geometry's zoom and scale; returns the events to send.
     fn sync_font(&mut self, geo: &mut MacGeometry) -> Vec<FromWindow> {
-        let (cw, ch, _) = self.canvas.sync_font(geo.font_prefs(), geo.scale);
+        Self::sync_cell(&mut self.canvas, geo)
+    }
+
+    fn sync_cell(canvas: &mut MacosGuiCanvas, geo: &mut MacGeometry) -> Vec<FromWindow> {
+        let (cw, ch, _) = canvas.sync_font(geo.font_prefs(), geo.scale);
         geo.set_cell(cw, ch)
     }
 
@@ -393,4 +397,41 @@ pub fn run_thin_cocoa(ends: WindowEnds, cfg: BiltermConfig) -> Result<()> {
     }
     unsafe { msg_send_void_0(win.window, sel(c"close")) };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The thin window's paint path without a window: composed grid -> CoreText canvas pixels,
+    /// at 1x and Retina 2x, and a zoom step grows the cell.
+    #[test]
+    fn composed_grid_paints_glyph_pixels_through_the_coretext_canvas() {
+        let cfg = BiltermConfig::default();
+        let defaults = GuiDefaults { fg: [255, 255, 255, 255], bg: [0, 0, 0, 255] };
+        let mut snap = GridSnapshot::empty(2, 10);
+        snap.grid_rows[0].cells[0].grapheme = "M".into();
+        for scale in [1.0, 2.0] {
+            let prefs = crate::ui::gui_font::GuiFontPrefs::from_config(&cfg);
+            let mut geo = MacGeometry::new(prefs, 100, scale, (400.0, 200.0));
+            let mut canvas = MacosGuiCanvas::new(geo.font_prefs(), geo.scale);
+            let (cw, ch, _) = canvas.sync_font(geo.font_prefs(), geo.scale);
+            geo.start(cw, ch);
+            let mut surface = GuiFrameSurface::new(cw, ch);
+            mac_core::compose_frame(&snap, &geo, defaults, &GuiSurfaces::default(), None, &mut surface);
+            let (w, h) = geo.win_px();
+            let img = canvas.render_frame_cgimage(w, h, &surface, defaults.bg);
+            assert!(!img.is_null());
+            unsafe { CGImageRelease(img) };
+            let lit = |x0: u32, x1: u32, y0: u32, y1: u32| (y0..y1).any(|y| (x0..x1).any(|x| canvas.pixels[(y * w + x) as usize] & 0x00FF_FFFF > 0x0040_4040));
+            let (cw, ch) = (u32::from(cw), u32::from(ch));
+            assert!(lit(0, cw, 0, ch), "glyph pixels in cell 0,0 at {scale}x");
+            assert!(!lit(cw * 3, cw * 9, ch, ch * 2), "blank cells stay background at {scale}x");
+            let before = geo.cell;
+            assert!(geo.apply_zoom(ZoomStep::In) && geo.apply_zoom(ZoomStep::In));
+            let ev = Win::sync_cell(&mut canvas, &mut geo);
+            assert!(geo.cell.1 > before.1, "zoom grows the cell at {scale}x");
+            assert!(matches!(ev.first(), Some(FromWindow::CellPx(..))));
+        }
+    }
 }
