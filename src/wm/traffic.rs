@@ -215,7 +215,7 @@ impl TrafficBus {
     }
 
     /// All held events, oldest first.
-    pub fn iter(&self) -> impl Iterator<Item = &TrafficEvent> {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &TrafficEvent> {
         self.events.iter()
     }
 }

@@ -3,6 +3,8 @@
 //! Owns no counters: it exposes the meter, builds the late-bound pane attribution map and ticks
 //! the sampler once per `poll_all_ptys`. Plan 64-02 extends `traffic_tick` with cell adoption.
 
+use std::collections::BTreeSet;
+
 use crate::pane::CompositePane;
 use crate::traffic::{
     AttributionMap, ChannelMeta, Origin, Role, TrafficMeter, TrafficSnapshot, TrafficTap,
@@ -59,15 +61,22 @@ impl WindowManager {
     /// closes cells whose owner was dropped, e.g. on respawn). Runs once per sampled second.
     fn adopt_traffic_cells(&mut self) {
         let mut found: Vec<(TrafficTap, ChannelMeta)> = Vec::new();
+        // Panes mapped by a local `tmux -CC` subprocess: their payload belongs to that link.
+        let tmux_local: BTreeSet<usize> = self
+            .link_views_all()
+            .iter()
+            .filter(|v| v.control.is_some_and(|c| c.traffic.is_some()))
+            .flat_map(|v| v.bridge.tmux_to_bilterm.values().copied())
+            .collect();
         for p in self.panes.values() {
-            collect_pane_cells(p, &mut found);
+            collect_pane_cells(p, &tmux_local, &mut found);
         }
         for bg in self.window_manage.background_sessions.values() {
             for p in bg.panes.values() {
-                collect_pane_cells(p, &mut found);
+                collect_pane_cells(p, &tmux_local, &mut found);
             }
         }
-        collect_pane_cells(&self.quick_terminal.pane, &mut found);
+        collect_pane_cells(&self.quick_terminal.pane, &tmux_local, &mut found);
         for v in self.link_views_all() {
             if let Some(cell) = v.link.driver.as_ref().and_then(|d| d.traffic_cell()) {
                 let (dest, session) = match v.link.target.as_ref() {
@@ -100,7 +109,7 @@ fn host_part(dest: &str) -> String {
     dest.rsplit('@').next().unwrap_or(dest).to_string()
 }
 
-fn collect_pane_cells(p: &CompositePane, out: &mut Vec<(TrafficTap, ChannelMeta)>) {
+fn collect_pane_cells(p: &CompositePane, tmux_local: &BTreeSet<usize>, out: &mut Vec<(TrafficTap, ChannelMeta)>) {
     let id = p.id();
     let ssh = std::path::Path::new(p.shell_program())
         .file_name()
@@ -115,6 +124,8 @@ fn collect_pane_cells(p: &CompositePane, out: &mut Vec<(TrafficTap, ChannelMeta)
     {
         let (dest, session) = t.rsplit_once('/').unwrap_or((t, ""));
         Origin::TmuxLink { dest: host_part(dest), session: session.to_string() }
+    } else if p.traffic_cell().is_none() && tmux_local.contains(&id) {
+        Origin::TmuxLocal
     } else {
         Origin::LocalPty
     };

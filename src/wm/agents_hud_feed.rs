@@ -256,12 +256,17 @@ impl WindowManager {
             hud.hud.upsert_card(card);
         }
         let now = Instant::now();
+        // Newest first, so the `MAX_ARCS` cap keeps the most recent pairs, not the oldest ones; a
+        // pane talking to itself or to a closed pane draws no arc.
         let mut arcs: Vec<(PaneId, PaneId)> = Vec::new();
-        for e in self.traffic.iter() {
+        for e in self.traffic.iter().rev() {
             if let (
                 super::traffic::TrafficEndpoint::Pane(a),
                 super::traffic::TrafficEndpoint::Pane(b),
             ) = (&e.from, &e.to)
+                && a != b
+                && self.panes.contains_key(a)
+                && self.panes.contains_key(b)
                 && now.saturating_duration_since(e.at).as_secs() <= ARC_WINDOW_SECS
                 && !arcs.contains(&(*a, *b))
                 && arcs.len() < MAX_ARCS

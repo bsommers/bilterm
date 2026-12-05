@@ -1,0 +1,20 @@
+---
+source: tests/agents_traffic_audit.rs
+expression: "window_text(&wm, area)"
+---
+╔ AGENT TRAFFIC ═══════════════════════════════════◇═[_][□][X]═╗
+║no traffic yet                    ◂  conversation       [copy]║
+║                                  │[agent] [pair] [/] [clear] ║
+║   ⣀⡀                         ⣀⡀  │ no agent traffic yet: :age║
+║  ⣾⣿⣽⡔                       ⣾⣿⣽⡔ │                           ║
+║  #2⠇                        #1⠇  │                           ║
+║                                  │                           ║
+║                                  │                           ║
+║                                  │                           ║
+║                                  │                           ║
+║                                  │                           ║
+║                                  │                           ║
+║                                  │                           ║
+║                                  │                           ║
+║●work ●wait ●idle ●done ●err      │  send as me ▸ disab [send]║
+╚══════════════════════════════════════════════════════════════◢

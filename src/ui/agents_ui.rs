@@ -10,7 +10,7 @@ use crate::config::BiltermConfig;
 use crate::ui::chrome::{render_borland_frame_styled, render_drop_shadow_styled};
 use crate::ui::design::DesignTokens;
 use crate::ui::glyphs::GlyphSet;
-use crate::ui::graph_raster::render_graph_tui;
+use crate::ui::graph_raster::{render_graph_legend, render_graph_tui};
 use crate::ui::occlusion::occlude_rect;
 use crate::ui::theme::ThemePalette;
 use crate::ui::visual_style::{apply_frosted_glass_surface, render_liquid_ambient_halo};
@@ -18,7 +18,7 @@ use crate::vt::sanitize_display;
 use crate::wm::WindowManager;
 use crate::wm::agents_geometry::AgentsPaneRects;
 use crate::wm::agents_cmd::SnoopFilterKind;
-use crate::wm::agents_window::{ComposeGate, SnoopLine, WindowPane, key_label, snoop_view_range};
+use crate::wm::agents_window::{ComposeGate, SnoopLine, WindowPane, snoop_view_range};
 
 /// Window title.
 pub const AGENTS_WINDOW_TITLE: &str = "AGENT TRAFFIC";
@@ -177,10 +177,10 @@ fn chip_text(kind: SnoopFilterKind, wm: &WindowManager, ascii: bool) -> Option<S
     let st = &wm.agents_window().snoop;
     let cap = |s: &str| sanitize_display(s, 14);
     Some(match kind {
-        SnoopFilterKind::Agent => format!("agent:{}", cap(&key_label(st.filter_agent.as_ref()?))),
+        SnoopFilterKind::Agent => format!("agent:{}", cap(&wm.agents_key_label(st.filter_agent.as_ref()?))),
         SnoopFilterKind::Pair => {
             let (a, b) = st.filter_pair.as_ref()?;
-            format!("pair:{}{}{}", cap(&key_label(a)), if ascii { "-" } else { "↔" }, cap(&key_label(b)))
+            format!("pair:{}{}{}", cap(&wm.agents_key_label(a)), if ascii { "-" } else { "↔" }, cap(&wm.agents_key_label(b)))
         }
         SnoopFilterKind::Text => format!("text:{}", cap(st.filter_text.as_ref()?)),
     })
@@ -189,12 +189,16 @@ fn chip_text(kind: SnoopFilterKind, wm: &WindowManager, ascii: bool) -> Option<S
 /// Layout of the conversation pane `rects.snoop`. Chip and follow glyphs differ between glyph
 /// packs but are one cell wide in each, so the layout does not depend on the pack.
 pub fn snoop_layout(wm: &WindowManager, rects: &AgentsPaneRects) -> SnoopLayout {
+    snoop_layout_with(wm, rects, &wm.snoop_lines())
+}
+
+/// [`snoop_layout`] over already collected conversation lines (the renderer collects them once).
+fn snoop_layout_with(wm: &WindowManager, rects: &AgentsPaneRects, all: &[SnoopLine]) -> SnoopLayout {
     let area = rects.snoop;
     let rows = snoop_rows(wm, area);
     let lines_area = snoop_lines_area(wm, area);
     let st = &wm.agents_window().snoop;
-    let all = wm.snoop_lines();
-    let (start, end) = snoop_view_range(all.len(), usize::from(lines_area.height), st.follow, st.effective_scroll(&all));
+    let (start, end) = snoop_view_range(all.len(), usize::from(lines_area.height), st.follow, st.effective_scroll(all));
     let lines = (start..end)
         .enumerate()
         .map(|(i, idx)| (lines_area.y + i as u16, all[idx].seq))
@@ -249,6 +253,11 @@ pub fn snoop_layout(wm: &WindowManager, rects: &AgentsPaneRects) -> SnoopLayout 
     }
     lay
 }
+
+/// Conversation pane text while the bus holds no event.
+pub const SNOOP_EMPTY: &str = " no agent traffic yet: :agent send, pane.exec, :agents demo";
+/// Conversation pane text while filters hide every event.
+pub const SNOOP_EMPTY_FILTERED: &str = " no line matches the filters ([clear] resets)";
 
 /// Cells of the follow marker (`▼ follow`).
 const FOLLOW_W: u16 = 8;
@@ -338,6 +347,7 @@ pub fn render_agents_window(
     }
 
     render_graph_tui(&wm.agents_graph_scene(), graph, buf, palette);
+    render_graph_legend(rects.legend, buf, palette, glyphs.pin_top_bottom.is_ascii());
     render_snoop(wm, &rects, palette, glyphs, buf);
 }
 
@@ -351,7 +361,8 @@ fn render_snoop(wm: &WindowManager, rects: &AgentsPaneRects, palette: &ThemePale
     let bg = palette.window_frame_bg;
     let width = usize::from(area.width);
     let state = wm.agents_window();
-    let lay = snoop_layout(wm, rects);
+    let all = wm.snoop_lines();
+    let lay = snoop_layout_with(wm, rects, &all);
 
     // Focus markers: the conversation header and the top of the divider column.
     let marker = |on: bool, glyph: &'static str, plain: &'static str| if on { if ascii { plain } else { glyph } } else { " " };
@@ -415,10 +426,18 @@ fn render_snoop(wm: &WindowManager, rects: &AgentsPaneRects, palette: &ThemePale
         buf.set_stringn(r.x, r.y, fit_cols(&text, usize::from(r.width)), usize::from(r.width), Style::default().fg(tokens.text_primary).bg(bg));
     }
 
-    let all = wm.snoop_lines();
     let selected = wm.snoop_selected_seq();
+    if lay.lines.is_empty() && lay.lines_area.height > 0 {
+        let st = &state.snoop;
+        let filtered = st.filter_agent.is_some() || st.filter_pair.is_some() || st.filter_text.is_some();
+        let hint = if filtered { SNOOP_EMPTY_FILTERED } else { SNOOP_EMPTY };
+        let w = usize::from(lay.lines_area.width);
+        buf.set_stringn(lay.lines_area.x, lay.lines_area.y, fit_cols(hint, w), w, Style::default().fg(tokens.text_muted).bg(bg));
+    }
     for (y, seq) in &lay.lines {
-        let Some(l) = all.iter().find(|l| l.seq == *seq) else { continue };
+        // Lines are ordered by sequence number, so a binary search finds each visible one.
+        let Ok(i) = all.binary_search_by_key(seq, |l| l.seq) else { continue };
+        let l = &all[i];
         let text = fit_cols(&snoop_line_text(l, ascii), usize::from(lay.lines_area.width));
         let is_sel = selected == Some(*seq) && focus == WindowPane::Snoop;
         let style = if is_sel {
