@@ -484,6 +484,7 @@ impl AutomationControlPlane {
             panes.push(JsonValue::obj([
                 ("id", JsonValue::Number(id as i64)),
                 ("title", JsonValue::String(pane.title().to_string())),
+                ("agent_name", self.wm.agent_mail().name_for_pane(id).map_or(JsonValue::Null, |n| JsonValue::String(n.to_string()))),
                 ("rows", JsonValue::Number(i64::from(rows))),
                 ("cols", JsonValue::Number(i64::from(cols))),
                 ("cursor_row", JsonValue::Number(i64::from(cur_r))),
@@ -509,6 +510,7 @@ impl AutomationControlPlane {
         }
         JsonValue::obj([
             ("layout_mode", JsonValue::String(layout_str.to_string())),
+            ("agent_mail_enabled", JsonValue::Bool(self.wm.is_agent_messaging_enabled())),
             (
                 "active_pane_id",
                 JsonValue::Number(self.wm.active_pane_id() as i64),

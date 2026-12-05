@@ -6,6 +6,7 @@ pub mod swarm_cmd;
 mod agent_mail_apply;
 pub mod pane_mail;
 pub mod pane_origin;
+pub mod pane_names;
 #[cfg(test)]
 mod pane_mail_tests;
 #[cfg(test)]
@@ -492,7 +493,7 @@ impl WindowManager {
             coord_style: coordinates::CoordDisplayStyle::Off,
             traffic_monitor: traffic_monitor::TrafficMonitorState::default(),
             script_studio: script_studio::ScriptStudioState::default(),
-            agent_mail: agent_mail::AgentMailRegistry::new(false),
+            agent_mail: agent_mail::AgentMailRegistry::new(true),
             pane_mail: pane_mail::PaneMailTracker::default(),
             attention: attention::AttentionTracker::default(),
             context_bus: context_bus::ContextBus::new(),
@@ -541,6 +542,7 @@ impl WindowManager {
         self.drawer.invalidate_saved_sessions();
         self.freeze_session_order();
         let quit = execute_wm_colon_command(self, action);
+        self.sync_pane_names();
         self.drawer.invalidate_saved_sessions();
         self.settle_keyboard_owner();
         if quit {
@@ -712,7 +714,9 @@ impl WindowManager {
 
     pub fn new_headless(rows: u16, cols: u16) -> Self {
         let pane = CompositePane::new_headless(1, rows, cols);
-        Self::from_initial_pane(pane, true)
+        let mut wm = Self::from_initial_pane(pane, true);
+        wm.sync_pane_names();
+        wm
     }
 
     pub fn spawn_default(rows: u16, cols: u16) -> Result<Self> {
@@ -722,7 +726,9 @@ impl WindowManager {
             ..Default::default()
         };
         let pane = CompositePane::spawn(1, cfg)?;
-        Ok(Self::from_initial_pane(pane, false))
+        let mut wm = Self::from_initial_pane(pane, false);
+        wm.sync_pane_names();
+        Ok(wm)
     }
 
     /// Returns the typed `Focus` target (`Focus::Quick` when the drop-down quick terminal is
@@ -833,6 +839,7 @@ impl WindowManager {
         self.sync_config_scale_from_active_pane();
         self.reflow_default_viewport();
         self.rebalance_scrollback(Instant::now());
+        self.sync_pane_names();
         self.maybe_autosave_layout();
         Ok(new_id)
     }
@@ -945,6 +952,8 @@ impl WindowManager {
         if self.traffic_tick(tm_ms) {
             changed = true;
         }
+        self.sync_pane_names();
+        self.upgrade_auto_pane_names(Instant::now());
         if self.tick_agent_ui(Instant::now()) {
             changed = true;
         }

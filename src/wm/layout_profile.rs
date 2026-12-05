@@ -528,7 +528,10 @@ impl WindowManager {
         let mut max_id = 1usize;
         for sp in &saved.panes {
             max_id = max_id.max(sp.id);
-            if let Some(live) = reuse.remove(&sp.id) {
+            if let Some(mut live) = reuse.remove(&sp.id) {
+                if let Some(n) = &sp.agent_name {
+                    live.set_mail_name(Some(crate::pane::PaneMailName { name: n.clone(), auto: sp.agent_name_auto }));
+                }
                 new_panes.insert(sp.id, live);
                 continue;
             }
@@ -648,6 +651,9 @@ impl WindowManager {
                     pane.set_title(name.clone());
                 }
             }
+            pane.set_mail_name(
+                sp.agent_name.clone().map(|name| crate::pane::PaneMailName { name, auto: sp.agent_name_auto }),
+            );
             new_panes.insert(sp.id, pane);
         }
 
@@ -679,6 +685,7 @@ impl WindowManager {
         self.clear_agents_demo();
         let vp = ratatui::layout::Rect::new(0, 0, self.default_size.1, self.default_size.0);
         let _ = self.resize_all(vp);
+        self.sync_pane_names();
         pane_count
     }
 

@@ -58,6 +58,8 @@ pub enum Action {
     DeckNext,
     DeckPrev,
     FocusPane(usize),
+    /// `:focus <name>` / `:focus @<name>`: focus the pane with that agent-mailbox name.
+    FocusPaneNamed(String),
     /// Switches focus to the adjacent window/pane in direction `(dx, dy)` (Arrow / VIM `hjkl` / WASD `wasd`).
     PaneFocusDirection {
         dx: i16,
@@ -607,6 +609,7 @@ impl Action {
             Self::DeckNext => ":deck next".to_string(),
             Self::DeckPrev => ":deck prev".to_string(),
             Self::FocusPane(id) => format!(":focus {id}"),
+            Self::FocusPaneNamed(name) => format!(":focus @{name}"),
             Self::ZoomToggle => ":zoom".to_string(),
             Self::TabSelect(n) => format!(":tab {n}"),
             Self::ClosePane => ":close".to_string(),

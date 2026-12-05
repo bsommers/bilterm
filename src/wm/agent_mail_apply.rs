@@ -13,13 +13,30 @@ use crate::wm::WindowManager;
 impl WindowManager {
     /// Applies an [`AgentMailOp`] against the workspace, mailboxes, and PTY canvases.
     pub fn agent_mail_apply(&mut self, op: &AgentMailOp) -> Result<String, String> {
+        self.sync_pane_names();
         match op {
             AgentMailOp::SetName { pane_id, name } => {
                 let target_id = pane_id.unwrap_or_else(|| self.active_pane_id());
                 if !self.panes.contains_key(&target_id) {
                     return Err(format!("Pane #{target_id} not found"));
                 }
+                if let Some(holder) = self.agent_mail.pane_for_name(name)
+                    && holder != target_id
+                    && !self.agent_mail.is_auto(holder)
+                {
+                    return Err(format!("Agent name '{name}' is already used by pane #{holder}"));
+                }
+                let old_auto = self
+                    .agent_mail
+                    .is_auto(target_id)
+                    .then(|| self.agent_mail.name_for_pane(target_id).map(String::from))
+                    .flatten();
                 self.agent_mail.register_name(target_id, name)?;
+                if let Some(old) = old_auto {
+                    self.agent_mail.move_inbox(&old, name);
+                }
+                // The pane that held `name` as its default (if any) gets a fresh one now.
+                self.sync_pane_names();
                 let data = JsonValue::obj([
                     ("status", JsonValue::String("ok".to_string())),
                     ("pane_id", JsonValue::Number(target_id as i64)),
@@ -62,7 +79,7 @@ impl WindowManager {
             } => {
                 if !self.agent_mail.is_enabled() {
                     return Err(
-                        "Agent messaging is disabled (enable via :agent enable on or [api] allow_agent_messaging = true)"
+                        "Agent messaging is disabled (enable via :agent enable on or [agents.mail] enabled = true)"
                             .to_string(),
                     );
                 }
@@ -198,7 +215,7 @@ impl WindowManager {
             } => {
                 if !self.agent_mail.is_enabled() {
                     return Err(
-                        "Agent messaging is disabled (enable via :agent enable on or [api] allow_agent_messaging = true)"
+                        "Agent messaging is disabled (enable via :agent enable on or [agents.mail] enabled = true)"
                             .to_string(),
                     );
                 }
@@ -219,6 +236,8 @@ impl WindowManager {
                     .list()
                     .into_iter()
                     .filter(|(name, _, _)| name != &sender_name)
+                    // Editor windows have no reader for mail; every other named pane is a recipient.
+                    .filter(|(_, pid, _)| self.panes.get(pid).is_some_and(|p| p.editor().is_none()))
                     .map(|(name, pid, _)| (name, pid))
                     .collect();
 
@@ -359,6 +378,7 @@ impl WindowManager {
                         JsonValue::obj([
                             ("name", JsonValue::String(name.clone())),
                             ("pane_id", JsonValue::Number(*pid as i64)),
+                            ("auto", JsonValue::Bool(self.agent_mail.is_auto(*pid))),
                             ("unread", JsonValue::Number(*unread as i64)),
                             ("state", JsonValue::String(state_str.to_string())),
                         ])

@@ -84,6 +84,12 @@ pub struct SavedPaneState {
     /// Set for editor windows (no shell is spawned on restore).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editor: Option<SavedEditor>,
+    /// Agent-mailbox name of the window (`crate::wm::pane_names`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_name: Option<String>,
+    /// `true` when `agent_name` is the automatic default (else it was set with `:agent name`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent_name_auto: bool,
 }
 
 /// Newest session file format this build writes and understands.
@@ -186,6 +192,7 @@ impl WindowManager {
     pub fn apply_config(&mut self, config: BiltermConfig) {
         let scroll_mode = config.scroll_mode;
         self.config = config;
+        self.agent_mail.set_enabled(self.config.agents.mail.enabled);
         self.coord_style = self.config.coords.badge;
         if self.config.drawer.visibility == crate::wm::DrawerVisibilityMode::Fixed {
             self.drawer.open = true;
@@ -453,6 +460,8 @@ impl WindowManager {
                     bold: chrome.bold,
                     colors: chrome.colors,
                     editor: Self::saved_editor(p),
+                    agent_name: self.agent_mail.name_for_pane(p.id()).map(str::to_string),
+                    agent_name_auto: self.agent_mail.is_auto(p.id()),
                 }
             })
             .collect();

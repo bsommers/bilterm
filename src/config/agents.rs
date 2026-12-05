@@ -137,7 +137,29 @@ impl AgentsWatchdogConfig {
     }
 }
 
-/// The `[agents]` table: `[agents.watchdog]` plus the free-form `[agents.<name>]` profiles.
+/// `[agents.mail]`: the agent-to-agent mailbox (`:agent send|inbox|...`, RPC `agent.*`, MCP
+/// `bilterm_agent_mail`). On by default; `enabled = false` turns it off at start-up
+/// (`:agent enable on|off` still switches it at runtime).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentMailConfig {
+    /// Master switch (default `true`).
+    pub enabled: bool,
+}
+
+impl Default for AgentMailConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+impl AgentMailConfig {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The `[agents]` table: `[agents.watchdog]`, `[agents.mail]` plus the free-form `[agents.<name>]` profiles.
 ///
 /// Derefs to the profile map so profile lookups read as before.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +168,9 @@ pub struct AgentsSection {
     /// Watchdog settings (`[agents.watchdog]`).
     #[serde(skip_serializing_if = "AgentsWatchdogConfig::is_default")]
     pub watchdog: AgentsWatchdogConfig,
+    /// Agent mailbox settings (`[agents.mail]`).
+    #[serde(skip_serializing_if = "AgentMailConfig::is_default")]
+    pub mail: AgentMailConfig,
     /// Recognition profiles (`[agents.<name>]`).
     #[serde(flatten)]
     pub profiles: std::collections::BTreeMap<String, AgentProfile>,
@@ -160,7 +185,7 @@ impl AgentsWatchdogConfig {
 impl AgentsSection {
     /// True when nothing is configured (the section is then not serialised).
     pub fn is_empty(&self) -> bool {
-        self.profiles.is_empty() && self.watchdog.is_default()
+        self.profiles.is_empty() && self.watchdog.is_default() && self.mail.is_default()
     }
 }
 
