@@ -28,6 +28,8 @@ pub mod fonts_window_ui;
 pub mod gui_font;
 #[cfg(target_os = "macos")]
 pub mod gui_macos;
+#[cfg(any(target_os = "macos", test))]
+pub mod gui_macos_keys;
 pub mod gui_window;
 pub mod chrome;
 pub mod cursor;
