@@ -335,7 +335,8 @@ The previous defaults stay available on the `legacy` profile and, for one releas
 | `:profile` | `:profiles` | `[list \| switch <name> \| save [name] \| default [name] \| autosave [on\|off\|toggle] \| next \| prev \| delete <name>]` | List, dynamically switch (`single`, `dual-v`, `dual-h`, `main-side`, `quad`, `cascade`, or custom), save, set startup default, or toggle autosave for layout profiles |
 | `:autosave` | — | `[on \| off \| toggle]` | Toggle automatic saving of pane/window layout changes (`ON` by default) |
 | `:deck` | — | `[next \| prev]` | Shuffle Z-order window deck top-to-bottom (`next`) or bottom-to-top (`prev`) |
-| `:focus` | `:raise` | `<pane_id>` | Focus and selectively raise pane `#<pane_id>` to top of Z-Stack |
+| `:focus` | `:raise` | `<pane_id>` \| `<pane-name>` \| `@<pane-name>` | Focus and selectively raise pane `#<pane_id>` (or the pane with that mailbox name, e.g. `claude-2`) to top of Z-Stack |
+| `:agent` | — | `name [pane] NAME` \| `send [--nudge\|--file] TO TEXT` \| `inbox` \| `ack` \| `list` \| `broadcast TEXT` \| `enable [on\|off]` | Agent mailbox. Every pane has a default name (`shell-1`, `claude-2`, ...; see [Chapter 11](11-navigator-sidebar-and-agent-traffic.md#agent-mailbox-and-pane-names)); on by default, `[agents.mail] enabled = false` turns it off |
 | `:resize` | `:winresize` | `<left\|right\|up\|down\|+w\|-w\|+h\|-h\|reset\|<dw> [dh]> [amt]` | Resize focused pane dimensions or adjust tiled split ratios |
 | `:move` | `:winmove` | `<left\|right\|up\|down\|reset\|<dx> [dy]> [amt]` | Move floating Z-Stack window or swap tiled panes |
 | `:equalize` | `:cascade` | *(none)* | Reset all tiled split dividers to equal 50/50 ratios and reset Z-Stack cascade positions |

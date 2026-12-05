@@ -39,7 +39,7 @@ structured interfaces instead of screen scraping or blind `sleep` loops. This te
 - `bilterm pane list`, `bilterm agent list`, `bilterm workspace list`, `bilterm ctl workspace.status`.
 - `bilterm pane read SELECTOR` (MCP `bilterm_inspect_pane`) returns `lines`, `alternate_screen`,
   `echo_lock`, `read_only` and OSC 133 `command_blocks` (`command`, `exit_code`, `duration_ms`).
-- SELECTOR: `w<N>:p<M>`, `p<M>`, `<id>`, `@claude`, `@agy`, `@idle`, `@working`, `@blocked`,
+- SELECTOR: `w<N>:p<M>`, `p<M>`, `<id>`, `@<pane-name>` (exact mailbox name, e.g. `@claude-2`), `@claude`, `@agy`, `@idle`, `@working`, `@blocked`,
   `@done`, `@errored`, `@focused`.
 
 ### 4. Run things and wait for them
@@ -55,8 +55,13 @@ structured interfaces instead of screen scraping or blind `sleep` loops. This te
 - Prompt one: `bilterm agent prompt SELECTOR TEXT`. Wait: `bilterm agent wait SELECTOR --until idle`
   (states `idle|working|blocked|done|errored|attention`). Read its answer:
   `bilterm agent last-turn SELECTOR`. Answer its permission prompt: `bilterm agent approve SELECTOR`.
-- Mailbox messaging (off until `:agent enable on`): `:agent name NAME` registers a pane,
-  `:agent send NAME TEXT` (`--nudge` shows a one-line notice, `--file` writes a private file),
+- Every pane has a mailbox name from the start (`shell-1`, `claude-2`, `ssh-buildbox-3`, ...):
+  `<kind>-<serial>`, unique in the workspace and fixed for the pane's life (a default `shell-<n>`
+  becomes `<agent>-<n>` once when an agent CLI starts in it). See them with `:agent list` or the
+  `agent_name` field of `workspace.status` / `pane.list`; address a pane by it with `@NAME`
+  selectors and `:focus NAME`. `:agent name NAME` sets your own name, which is never replaced.
+- Mailbox messaging (on by default; `:agent enable off` or `[agents.mail] enabled = false` turns it
+  off): `:agent send NAME TEXT` (`--nudge` shows a one-line notice, `--file` writes a private file),
   `:agent inbox`, `:agent ack`, `:agent list`, `:agent broadcast TEXT`. RPC `agent.send`,
   `agent.inbox`, `agent.wait`; MCP `bilterm_agent_mail`. Bodies are capped at 8 KiB and rate-limited.
 - Queue a prompt for when an agent goes idle: `:agent queue add TEXT`. Shared scratchpad:
@@ -66,7 +71,7 @@ structured interfaces instead of screen scraping or blind `sleep` loops. This te
   `:agent guide all`, or `bilterm agent guide SELECTOR`.
 
 ### 6. Windows and panes
-- `:split h`, `:split v`, `:focus <pane-id|left|right|up|down|next|prev>`, `:zoom`, `:close`.
+- `:split h`, `:split v`, `:focus <pane-id|pane-name|left|right|up|down|next|prev>`, `:zoom`, `:close`.
 - `:layout tiled`, `:layout stack`, `:arrange grid`, `:deck next`, `:deck prev`, `:quake`.
 - CLI twins: `bilterm pane split h`, `bilterm pane focus SELECTOR`, `bilterm pane zoom`,
   `bilterm workspace select NAME`, `bilterm workspace new NAME`.
