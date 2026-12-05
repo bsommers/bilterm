@@ -4,7 +4,7 @@
 //! hands resizes back to the plane, and forwards pane-level refusals to the originating client.
 //! Locks are short `std::sync::Mutex` sections that never await.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -24,13 +24,36 @@ const REPLY_QUEUE: usize = 8;
 #[derive(Debug, Default)]
 pub struct Published {
     pub frames: Arc<HostFrames>,
-    /// The composed screen for `@screen` clients (`None` until the host publishes one).
+    /// The composed screen for TUI `@screen` clients (`None` until the host publishes one).
     pub screen: Option<Arc<PaneFrame>>,
+    /// The composed screen for GUI `@screen` clients (`[GUI]` badge, no PUA sanitize; 11c).
+    /// `None` while no GUI client is attached.
+    pub gui_screen: Option<Arc<PaneFrame>>,
+    /// Clients served `gui_screen` (their `ClientInfo.surface` is `gui`).
+    pub gui_clients: Arc<BTreeSet<ClientId>>,
     /// Pixel placements over the composed screen for `surfaces` clients (`None` = none).
     pub surfaces: Option<Arc<SurfaceSet>>,
     pub owner: Option<ClientId>,
     /// Size the host currently runs at (the size owner's), if any client has set one.
     pub size: Option<(u16, u16)>,
+}
+
+impl Published {
+    /// The composed screen variant for `client`: the GUI one for a GUI client, otherwise the TUI
+    /// one. Falls back to the other variant for the one tick before the host composes the right one.
+    pub fn screen_for(&self, client: Option<ClientId>) -> Option<&Arc<PaneFrame>> {
+        let gui = client.is_some_and(|id| self.gui_clients.contains(&id));
+        let (own, other) = if gui { (&self.gui_screen, &self.screen) } else { (&self.screen, &self.gui_screen) };
+        own.as_ref().or(other.as_ref())
+    }
+}
+
+/// Both composed screen variants of one tick, and which clients get the GUI one (11c).
+#[derive(Debug, Default, Clone)]
+pub struct ScreenSet {
+    pub tui: Option<Arc<PaneFrame>>,
+    pub gui: Option<Arc<PaneFrame>>,
+    pub gui_clients: Arc<BTreeSet<ClientId>>,
 }
 
 struct State {
@@ -198,40 +221,50 @@ impl AttachHub {
         st.pending_apply.take()
     }
 
-    fn emit(&self, frames: Arc<HostFrames>, screen: Option<Arc<PaneFrame>>, surfaces: Option<Arc<SurfaceSet>>) {
+    fn emit(&self, frames: Arc<HostFrames>, screens: ScreenSet, surfaces: Option<Arc<SurfaceSet>>) {
         let (owner, size) = {
             let st = self.lock();
             (st.owner.owner(), st.owner.applied_size())
         };
-        self.tx.send_replace(Arc::new(Published { frames, screen, surfaces, owner, size }));
+        let ScreenSet { tui, gui, gui_clients } = screens;
+        self.tx.send_replace(Arc::new(Published { frames, screen: tui, gui_screen: gui, gui_clients, surfaces, owner, size }));
+    }
+
+    fn current_screens(cur: &Published) -> ScreenSet {
+        ScreenSet { tui: cur.screen.clone(), gui: cur.gui_screen.clone(), gui_clients: cur.gui_clients.clone() }
     }
 
     /// Plane side: publishes this tick's frames together with the current owner and size. The
-    /// last composed screen (if any) is kept.
+    /// last composed screens (if any) are kept.
     pub fn publish(&self, frames: HostFrames) {
-        let (screen, surfaces) = {
+        let (screens, surfaces) = {
             let cur = self.tx.borrow();
-            (cur.screen.clone(), cur.surfaces.clone())
+            (Self::current_screens(&cur), cur.surfaces.clone())
         };
-        self.emit(Arc::new(frames), screen, surfaces);
+        self.emit(Arc::new(frames), screens, surfaces);
     }
 
-    /// Plane side: publishes (or clears) the composed screen served to `@screen` clients; the
-    /// per-pane frames of the last `publish` are kept.
+    /// Plane side: publishes (or clears) the composed TUI screen served to `@screen` clients and
+    /// clears the GUI variant; the per-pane frames of the last `publish` are kept.
     pub fn publish_screen(&self, screen: Option<PaneFrame>) {
+        self.publish_screens(ScreenSet { tui: screen.map(Arc::new), ..ScreenSet::default() });
+    }
+
+    /// Plane side: publishes both composed screen variants (11c); frames and surfaces are kept.
+    pub fn publish_screens(&self, screens: ScreenSet) {
         let (frames, surfaces) = {
             let cur = self.tx.borrow();
             (cur.frames.clone(), cur.surfaces.clone())
         };
-        self.emit(frames, screen.map(Arc::new), surfaces);
+        self.emit(frames, screens, surfaces);
     }
 
     /// Plane side: publishes (or clears) the pixel placements served to `surfaces` clients.
     pub fn publish_surfaces(&self, surfaces: Option<SurfaceSet>) {
-        let (frames, screen) = {
+        let (frames, screens) = {
             let cur = self.tx.borrow();
-            (cur.frames.clone(), cur.screen.clone())
+            (cur.frames.clone(), Self::current_screens(&cur))
         };
-        self.emit(frames, screen, surfaces.map(Arc::new));
+        self.emit(frames, screens, surfaces.map(Arc::new));
     }
 }

@@ -598,11 +598,24 @@ fn render_output_canvas(
 /// 4. Optional bottom 1-row Borland DOS Function-Key bar (`F1 Help  F2 SplitH ...`)
 pub struct WorkspaceWidget<'a> {
     pub wm: &'a WindowManager,
+    /// Surface badge to draw (`[GUI]` when true); `None` follows `wm.is_gui_surface()`. The attach
+    /// host sets it per composed variant (thin-client 11c) without switching the WM to GUI mode.
+    gui_badge: Option<bool>,
 }
 
 impl<'a> WorkspaceWidget<'a> {
     pub fn new(wm: &'a WindowManager) -> Self {
-        Self { wm }
+        Self { wm, gui_badge: None }
+    }
+
+    /// Draws the `[GUI]` (true) or `[TUI]` (false) surface badge regardless of the WM's surface.
+    pub fn with_gui_badge(mut self, gui: bool) -> Self {
+        self.gui_badge = Some(gui);
+        self
+    }
+
+    fn gui_badge(&self) -> bool {
+        self.gui_badge.unwrap_or_else(|| self.wm.is_gui_surface())
     }
 }
 
@@ -725,13 +738,13 @@ impl Widget for WorkspaceWidget<'_> {
                 let inner = inset_window_frame(outer);
                 CompositePaneWidget::with_config(pane, is_active, &pane_cfg)
                     .with_palette(Some(pane_palette))
-                    .with_surface_badge(self.wm.is_gui_surface())
+                    .with_surface_badge(self.gui_badge())
                     .with_keyboard_owner(pane_kbd)
                     .render(inner, buf);
             } else {
                 CompositePaneWidget::with_config(pane, is_active, &pane_cfg)
                     .with_palette(Some(pane_palette))
-                    .with_surface_badge(self.wm.is_gui_surface())
+                    .with_surface_badge(self.gui_badge())
                     .with_keyboard_owner(pane_kbd)
                     .render(outer, buf);
             }
@@ -781,7 +794,7 @@ impl Widget for WorkspaceWidget<'_> {
             }
             let qt_inner = inset_window_frame(qt_outer);
             CompositePaneWidget::with_config(&self.wm.quick_terminal().pane, true, cfg)
-                .with_surface_badge(self.wm.is_gui_surface())
+                .with_surface_badge(self.gui_badge())
                 .render(qt_inner, buf);
         }
 

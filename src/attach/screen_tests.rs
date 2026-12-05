@@ -17,7 +17,7 @@ use crate::vt::VtParser;
 const T0: Duration = Duration::ZERO;
 
 fn published(screen: Option<PaneFrame>) -> Published {
-    Published { frames: Arc::new(HostFrames::default()), screen: screen.map(Arc::new), surfaces: None, owner: None, size: None }
+    Published { frames: Arc::new(HostFrames::default()), screen: screen.map(Arc::new), surfaces: None, owner: None, size: None, ..Published::default() }
 }
 
 fn parser() -> VtParser {
@@ -123,7 +123,7 @@ fn real_panes_never_leak_into_a_screen_session_and_vice_versa() {
     let p = parser();
     let mut frames = HostFrames::default();
     frames.panes.insert(1, PaneFrame::new(p.snapshot()));
-    let pubd = Published { frames: Arc::new(frames), screen: Some(Arc::new(frame(&p, "t"))), surfaces: None, owner: None, size: None };
+    let pubd = Published { frames: Arc::new(frames), screen: Some(Arc::new(frame(&p, "t"))), surfaces: None, owner: None, size: None, ..Published::default() };
     let mut screen = ClientSession::new_screen(Role::Rw);
     let m = screen.pump_published(&pubd, T0).msgs;
     assert!(m.iter().all(|m| !matches!(m, HostMsg::Snapshot { pane, .. } if *pane != SCREEN_PANE)));

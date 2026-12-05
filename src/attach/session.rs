@@ -72,18 +72,26 @@ pub struct ClientSession {
     panes: BTreeMap<PaneId, PaneSync>,
     /// Composed mode (`Attach{session:"@screen"}`): the only pane is the virtual screen.
     screen: bool,
+    /// The connection's client id: picks its composed variant (TUI or GUI, 11c).
+    client: Option<u64>,
 }
 
 impl ClientSession {
     /// `pane_filter` is capped at `MAX_PANE_FILTER` entries (extra ids are ignored).
     pub fn new(role: Role, pane_filter: Option<&[PaneId]>) -> Self {
         let filter = pane_filter.map(|f| f.iter().copied().take(MAX_PANE_FILTER).collect());
-        Self { role, filter, state: SessionState::Active, last_layout: None, panes: BTreeMap::new(), screen: false }
+        Self { role, filter, state: SessionState::Active, last_layout: None, panes: BTreeMap::new(), screen: false, client: None }
     }
 
     /// A composed-screen session: it is only ever sent the virtual `SCREEN_PANE`.
     pub fn new_screen(role: Role) -> Self {
         Self { screen: true, ..Self::new(role, None) }
+    }
+
+    /// Tags the session with its client id so it is served that client's screen variant.
+    pub fn with_client(mut self, id: u64) -> Self {
+        self.client = Some(id);
+        self
     }
 
     pub fn role(&self) -> Role {
@@ -184,7 +192,7 @@ impl ClientSession {
             return self.pump(&p.frames, now);
         }
         let mut out = Pump::default();
-        let Some(frame) = p.screen.as_deref().filter(|_| self.state == SessionState::Active) else {
+        let Some(frame) = p.screen_for(self.client).map(|f| &**f).filter(|_| self.state == SessionState::Active) else {
             return out;
         };
         let snap = frame.snapshot();
