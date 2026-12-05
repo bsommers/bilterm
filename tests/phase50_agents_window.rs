@@ -1979,7 +1979,7 @@ fn snoop_clear_and_remove_filters() {
         click(&mut wm, area, r.x, r.y);
         assert!(wm.agents_window().snoop.filter_agent.is_some());
         let text = lines(&render(&wm, area)).join("\n");
-        assert!(text.contains("agent:#2") && text.contains("pair:") && text.contains("text:echo"), "chips are drawn");
+        assert!(text.contains("agent:p2") && text.contains("pair:") && text.contains("text:echo"), "chips are drawn");
     });
 }
 
