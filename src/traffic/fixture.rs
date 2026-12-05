@@ -278,4 +278,42 @@ mod tests {
         }
         assert_eq!(sum(GroupKey::Pane), sum(GroupKey::Session));
     }
+
+    #[test]
+    fn direction_rows_do_not_double_count_events_or_msgs() {
+        let mut s = SyntheticTraffic::new();
+        let ws = s.channel(Origin::Ws { client: "web-1".into() }, None, Role::Wire);
+        for _ in 0..10 {
+            s.rx(ws, 10);
+            s.tx(ws, 20);
+            s.event(ws, 1);
+            s.advance_ms(1000);
+        }
+        let rows = grp(&s, GroupKey::Direction, &Filter::default(), by_name());
+        let ev: Vec<_> = rows.iter().map(|r| (r.key.as_str(), r.events_per_s, r.msgs_per_s)).collect();
+        assert_eq!(ev, [("rx", 1, 2), ("tx", 0, 0)]);
+        let conn = grp(&s, GroupKey::Connection, &Filter::default(), by_name());
+        assert_eq!(conn[0].events_per_s, 1);
+    }
+
+    #[test]
+    fn esc_pct_is_live_not_diluted_by_unclassified_history() {
+        let mut s = SyntheticTraffic::new();
+        s.meter.set_classify(false);
+        let p = s.channel(Origin::LocalPty, Some(1), Role::Both);
+        s.rx(p, 100_000);
+        s.esc(p, 1000); // classification off: not counted
+        s.advance_ms(20_000);
+        s.meter.set_classify(true);
+        for _ in 0..10 {
+            s.rx(p, 8);
+            s.esc(p, 1); // 4 of the 8 bytes are escape bytes
+            s.advance_ms(1000);
+        }
+        let rows = grp(&s, GroupKey::Pane, &Filter::default(), by_name());
+        assert_eq!(rows[0].esc_pct, 50);
+        // No recent rx: falls back to the lifetime ratio (40 / 100080 -> 0%).
+        s.advance_ms(10_000);
+        assert_eq!(grp(&s, GroupKey::Pane, &Filter::default(), by_name())[0].esc_pct, 0);
+    }
 }

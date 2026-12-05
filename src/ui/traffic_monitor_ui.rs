@@ -17,7 +17,9 @@ use crate::ui::theme::ThemePalette;
 use crate::ui::visual_style::{apply_frosted_glass_surface, render_liquid_ambient_halo};
 use crate::vt::sanitize_display;
 use crate::wm::WindowManager;
-use crate::wm::traffic_monitor_geometry::{Col, FOOTER_CHIPS, LOC_CHIPS, TABS, TrafficLayout, traffic_monitor_layout};
+use crate::wm::traffic_monitor_geometry::{
+    Col, FOOTER_CHIPS, LOC_CHIPS, MIN_RENDER_H, MIN_RENDER_W, TABS, TrafficLayout, traffic_monitor_layout,
+};
 
 /// Compact byte count: `512B`, `1.5K`, `3.2M`, `1.1G`.
 pub fn fmt_bytes(n: u64) -> String {
@@ -150,7 +152,7 @@ pub fn render_traffic_monitor(
         return;
     };
     let rect = lay.outer.intersection(buf.area);
-    if rect != lay.outer || rect.width < 20 || rect.height < 8 {
+    if rect != lay.outer || rect.width < MIN_RENDER_W || rect.height < MIN_RENDER_H {
         return;
     }
     if cfg.liquid_glass {
@@ -168,9 +170,10 @@ pub fn render_traffic_monitor(
     let st = wm.traffic_monitor();
     let res = wm.traffic_rows();
     let title = format!(
-        " TRAFFIC MONITOR{}{} ",
+        " TRAFFIC MONITOR{}{}{} ",
         if st.docked { " [docked]" } else { "" },
-        if st.paused.is_some() { " PAUSED" } else { "" }
+        if st.paused.is_some() { " PAUSED" } else { "" },
+        if wm.traffic_meter().enabled() { "" } else { " OFF" }
     );
     render_borland_frame_styled(rect, &title, st.captures_input(), cfg.window_outline, palette, glyphs, buf);
     draw_chrome(&lay, wm, &tokens, palette, buf);

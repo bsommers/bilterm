@@ -148,6 +148,12 @@ pub enum TrafficHit {
     Body,
 }
 
+/// Smallest outer size the window is drawn (and hit-tested) at: frame (2) + header, tabs,
+/// filter, column heads (4) + one row + detail + footer (3) = 9 rows. Below it nothing is drawn,
+/// so nothing may swallow clicks either.
+pub const MIN_RENDER_W: u16 = 20;
+pub const MIN_RENDER_H: u16 = 9;
+
 /// Rows that fit in a window of outer height `h`.
 pub fn rows_capacity(h: u16) -> u16 {
     h.saturating_sub(8).max(1)
@@ -226,10 +232,12 @@ impl TrafficLayout {
             footer.push((c, fx, t.len() as u16));
             fx += t.len() as u16 + 1;
         }
+        // Aligned with the three 3-cell `[_][□][X]` controls the Borland frame draws ending two
+        // cells before the right corner, so each badge covers one control exactly.
         let badges = vec![
-            (TrafficBadge::Pin, outer.x + outer.width.saturating_sub(12)),
+            (TrafficBadge::Pin, outer.x + outer.width.saturating_sub(11)),
             (TrafficBadge::Dock, outer.x + outer.width.saturating_sub(8)),
-            (TrafficBadge::Close, outer.x + outer.width.saturating_sub(4)),
+            (TrafficBadge::Close, outer.x + outer.width.saturating_sub(5)),
         ];
         Self {
             outer,
@@ -323,7 +331,9 @@ impl TrafficLayout {
 
 /// Layout of the open window inside `ws`.
 pub fn traffic_monitor_layout(wm: &WindowManager, ws: Rect) -> Option<TrafficLayout> {
-    wm.traffic_monitor_rect(ws).map(TrafficLayout::compute)
+    wm.traffic_monitor_rect(ws)
+        .filter(|r| r.width >= MIN_RENDER_W && r.height >= MIN_RENDER_H)
+        .map(TrafficLayout::compute)
 }
 
 /// Hit-test for `(col, row)` against the window in `ws`.

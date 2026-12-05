@@ -1,0 +1,17 @@
+---
+source: tests/phase64_traffic_audit.rs
+assertion_line: 78
+expression: "text(&render(&w, ws))"
+---
+╔  TRAFFIC MONITOR  ═════════[o][□][×]═╗
+║1s RX34.9K TX7.1K|10s RX34.5K TX7.1K|1║
+║[Conn] [Sess] [Win] [Pane] [Orig] [Loc║
+║/ filter:  [All] [Local] [Loop] [Net] ║
+║NAME               LOC    RX/s    TX/s║
+║ssh:prod-db:22     NET   19.5K    400B║
+║tmux-link:bastio…  NET    8.8K      0B║
+║ws:web-1           LB       0B    5.9K║
+║ssh:web-1:2222     NET    4.9K      0B║
+║ssh:prod-db:22 RX ███████ TX          ║
+║[p Pause] [x Reset] [Enter Drill]  Tab║
+╚══════════════════════════════════════◢
