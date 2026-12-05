@@ -118,6 +118,9 @@ impl Rig {
         let n = tokio::time::timeout(Duration::from_secs(2), p.s.read(&mut b)).await.unwrap().unwrap();
         let f = p.fr.push_all(&b[..n]).unwrap().remove(0);
         let HostMsg::HelloOk { caps, .. } = HostMsg::decode(&f).unwrap() else { panic!("expected HelloOk") };
+        if caps.iter().any(|c| c == CAP_GUI_PIXELS) {
+            p.fr.set_max_payload(super::limits::SurfaceLimits::GUI.frame_bytes); // as the client link does
+        }
         p.caps = caps;
         p.send(&ClientMsg::ClientInfo { info: info(surface, px) }).await;
         p.send(&ClientMsg::Attach { session: SCREEN_SESSION.into(), role: Role::Rw, cols: 48, rows: 16, pane_filter: None }).await;
@@ -163,6 +166,19 @@ async fn scenes_are_rendered_per_client_cell_px_and_only_for_gui_pixel_clients()
     r.ticks(3).await;
     small.pump().await;
     assert!(small.got[n..].iter().all(|m| !matches!(m, HostMsg::Surfaces { .. } | HostMsg::GuiLayer { .. })), "{:?}", &small.got[n..]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_scene_past_the_base_surface_cap_still_renders_at_the_gui_clients_cell_px() {
+    let mut r = rig();
+    let mut gui = r.client(InfoSurface::Gui, (24, 48), &[CAP_SURFACES, CAP_GUI_PIXELS]).await;
+    r.ticks(4).await;
+    gui.pump().await;
+    let s = gui.scene().expect("scene for the 24x48 client");
+    assert_eq!((s.px_w, s.px_h), (s.cols * 24, s.rows * 48), "native cell px, not scaled up");
+    let bytes = usize::from(s.px_w) * usize::from(s.px_h) * 4;
+    assert!(bytes > MAX_SURFACE_RGBA_BYTES, "past the base cap: {bytes}");
+    assert!(s.decode_rgba_with(&super::limits::SurfaceLimits::GUI).unwrap().is_some());
 }
 
 #[tokio::test(start_paused = true)]

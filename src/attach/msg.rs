@@ -296,8 +296,13 @@ impl HostMsg {
 
     /// Encodes to a complete frame; fails with `FrameTooLarge` above the 4 MiB cap.
     pub fn encode(&self) -> Result<Vec<u8>, MsgError> {
+        self.encode_with_max(Direction::HostToClient.max_payload())
+    }
+
+    /// As [`HostMsg::encode`] with the connection's frame cap (`SurfaceLimits::frame_bytes`).
+    pub fn encode_with_max(&self, max_payload: usize) -> Result<Vec<u8>, MsgError> {
         let payload = serde_json::to_vec(self).map_err(|e| MsgError::Json(e.to_string()))?;
-        Ok(encode_frame(self.msg_type() as u8, 0, &payload, Direction::HostToClient)?)
+        Ok(super::frame::encode_frame_with_max(self.msg_type() as u8, 0, &payload, max_payload)?)
     }
 
     pub fn decode(frame: &Frame) -> Result<Self, MsgError> {

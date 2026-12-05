@@ -18,7 +18,8 @@ use crate::attach::compose::SCREEN_PANE;
 use crate::attach::limits::{MAX_ATTACH_COLS, MAX_ATTACH_ROWS, MAX_CLIPBOARD_BYTES};
 use crate::attach::msg::ClientMsg;
 use crate::attach::gui_layer::{validate_gui_layer, CellRect, FontNotice, ScrollHint, CAP_FONT_NOTICE, CAP_GUI_PIXELS};
-use crate::attach::sideband::{validate_surfaces, SurfaceItem, CAP_IMAGE_UPLOAD};
+use crate::attach::limits::SurfaceLimits;
+use crate::attach::sideband::{validate_surfaces_with, SurfaceItem, CAP_IMAGE_UPLOAD};
 use crate::clipboard_image::ImageLimits;
 use crate::thin::connect::{Connector, ThinLink};
 use crate::thin::screen::Screen;
@@ -96,6 +97,8 @@ impl<S: WindowSink> WindowIo<S> {
 /// native clipboard (validated and size-capped here, never as escapes).
 struct GuiSink<'a, S: WindowSink> {
     io: &'a mut WindowIo<S>,
+    /// Surface caps of this link (`gui_pixels` granted: the larger GUI caps).
+    lim: SurfaceLimits,
 }
 
 /// Decodes a host `OSC 52` payload for the native clipboard: plain base64 within the clipboard
@@ -122,7 +125,7 @@ impl<S: WindowSink> HostSink for GuiSink<'_, S> {
         }
     }
     fn surfaces(&mut self, screen_cols: u16, screen_rows: u16, items: &[SurfaceItem]) -> Result<(), String> {
-        validate_surfaces(screen_cols, screen_rows, items).map_err(|e| e.to_string())?;
+        validate_surfaces_with(screen_cols, screen_rows, items, &self.lim).map_err(|e| e.to_string())?;
         self.io.sink.send(ToWindow::Surfaces { screen_cols, screen_rows, items: items.to_vec() });
         Ok(())
     }
@@ -199,6 +202,7 @@ async fn announce<S: WindowSink>(target: &GuiTarget, link: &mut ThinLink, st: &m
 
 async fn drive<S: WindowSink>(target: &mut GuiTarget, screen: &mut Screen, link: &mut ThinLink, io: &mut WindowIo<S>, next_upload: &mut u64, first_notice: Option<String>) -> Drive {
     let mut st = LinkState::new(link.info.caps.iter().any(|c| c == CAP_IMAGE_UPLOAD), first_notice);
+    let lim = SurfaceLimits::for_gui_pixels(link.info.caps.iter().any(|c| c == CAP_GUI_PIXELS));
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut new_frame = false;
@@ -246,7 +250,7 @@ async fn drive<S: WindowSink>(target: &mut GuiTarget, screen: &mut Screen, link:
                         Ok(a) => a,
                         Err(e) => return Drive::Exit(out(EXIT_PROTOCOL, format!("protocol error: {e}"))),
                     };
-                    match st.on_applied(applied, &mut GuiSink { io: &mut *io }) {
+                    match st.on_applied(applied, &mut GuiSink { io: &mut *io, lim }) {
                         Step::Continue => continue,
                         Step::Frame(seq) => {
                             new_frame = true;

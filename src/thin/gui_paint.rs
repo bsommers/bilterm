@@ -13,7 +13,8 @@ use ratatui::style::Modifier;
 use super::screen::Screen;
 use crate::attach::client::ui::paint;
 use crate::attach::gui_layer::{is_top_layer, validate_gui_layer, CellRect, ScrollHint};
-use crate::attach::sideband::{validate_surfaces, SurfaceItem};
+use crate::attach::limits::SurfaceLimits;
+use crate::attach::sideband::{validate_surfaces_with, SurfaceItem};
 use crate::ui::renderer::{ratatui_color_to_rgba, GuiFrameSurface, GuiGlyphRun, GuiImageTexture, GuiQuadPrimitive};
 use crate::vt::snapshot::GridSnapshot;
 
@@ -64,11 +65,14 @@ pub struct GuiSurfaces {
 }
 
 impl GuiSurfaces {
+    /// Applies one complete placement list. The session already validated it under the link's
+    /// negotiated caps; this re-checks against the largest caps a GUI client ever accepts.
     pub fn apply(&mut self, screen_cols: u16, screen_rows: u16, items: &[SurfaceItem]) -> Result<(), String> {
-        validate_surfaces(screen_cols, screen_rows, items).map_err(|e| e.to_string())?;
+        let lim = SurfaceLimits::GUI;
+        validate_surfaces_with(screen_cols, screen_rows, items, &lim).map_err(|e| e.to_string())?;
         let mut decoded = Vec::new();
         for it in items {
-            if let Some(rgba) = it.decode_rgba().map_err(|e| e.to_string())? {
+            if let Some(rgba) = it.decode_rgba_with(&lim).map_err(|e| e.to_string())? {
                 decoded.push((it.id, Pixels { rev: it.rev, w: it.px_w, h: it.px_h, rgba }));
             }
         }

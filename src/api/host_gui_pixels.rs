@@ -77,7 +77,9 @@ impl GuiPixelState {
                     (_, Some(p)) => cands.extend(view.gui_agents_candidates(area, cw, ch, &mut p.clone())),
                 }
             }
-            out.insert((cw, ch), self.trackers.entry((cw, ch)).or_default().build(cols, rows, cands, now));
+            // GUI scenes go only to `gui_pixels` clients: the larger GUI per-surface caps apply.
+            let tracker = self.trackers.entry((cw, ch)).or_insert_with(|| SurfaceTracker::with_limits(crate::attach::limits::SurfaceLimits::GUI));
+            out.insert((cw, ch), tracker.build(cols, rows, cands, now));
         }
         self.trackers.retain(|px, _| plan.variants.contains(px));
         out

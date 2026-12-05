@@ -16,10 +16,10 @@ use std::hash::{Hash, Hasher};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 
-use super::host_surfaces::fit_rgba;
+use super::host_surfaces::fit_rgba_within;
 use super::host_view::HostView;
 use crate::attach::gui_layer::{CellRect, ScrollHint, GUI_SCENE_ID_BASE, GUI_TOP_ID_BASE};
-use crate::attach::limits::{MAX_GUI_OVERLAYS, MAX_GUI_SCROLL_HINTS, MAX_SURFACE_PX, MAX_SURFACE_RGBA_BYTES};
+use crate::attach::limits::{SurfaceLimits, MAX_GUI_OVERLAYS, MAX_GUI_SCROLL_HINTS};
 use crate::attach::sideband::{pixel_rev, Candidate};
 use crate::pane::CompositePane;
 use crate::ui::pixel_canvas::PixelCanvasBuffer;
@@ -27,12 +27,21 @@ use crate::ui::pixel_canvas::PixelCanvasBuffer;
 /// Top-layer id offset of the quick terminal's scene (it floats above every overlay but modals).
 const QT_SCENE_OFFSET: u32 = 0x0800_0000;
 
-/// Pixels per cell to render a `cols` x `rows` scene at, so it fits the per-surface caps (a big
-/// pane is rendered below the client's cell px and scaled up by the client, never refused).
+/// These pixels go only to `gui_pixels` clients, so they use the larger GUI caps.
+const LIM: SurfaceLimits = SurfaceLimits::GUI;
+
+/// The GUI-cap downscale (a no-op for anything up to a full 4K-at-2x pane).
+fn fit(w: u16, h: u16, rgba: Vec<u8>) -> Option<(u16, u16, Vec<u8>)> {
+    fit_rgba_within(w, h, rgba, LIM.surface_bytes, LIM.surface_px)
+}
+
+/// Pixels per cell to render a `cols` x `rows` scene at, so it fits the `gui_pixels` per-surface
+/// caps: the client's own cell px up to a full-screen pane on a 4K display at 2x; only a larger
+/// one is rendered below the client's cell px and scaled up by the client, never refused.
 pub fn scene_px_per_cell(cols: u16, rows: u16, cw: u16, ch: u16) -> (u32, u32) {
     let (w, h) = (f64::from(cols.max(1)) * f64::from(cw.max(1)), f64::from(rows.max(1)) * f64::from(ch.max(1)));
-    let side = f64::from(MAX_SURFACE_PX);
-    let k = ((MAX_SURFACE_RGBA_BYTES / 4) as f64 / (w * h)).sqrt().min(side / w).min(side / h).min(1.0);
+    let side = f64::from(LIM.surface_px);
+    let k = ((LIM.surface_bytes / 4) as f64 / (w * h)).sqrt().min(side / w).min(side / h).min(1.0);
     let px = |c: u16| ((f64::from(c.max(1)) * k).floor() as u32).max(1);
     (px(cw), px(ch))
 }
@@ -53,7 +62,7 @@ fn render_scene(pane: &CompositePane, cfg: &crate::config::BiltermConfig, canvas
         }
     }
     let (w, h) = (u16::try_from(pix.width).ok()?, u16::try_from(pix.height).ok()?);
-    fit_rgba(w, h, pix.rgba, MAX_SURFACE_RGBA_BYTES)
+    fit(w, h, pix.rgba)
 }
 
 /// A cheap identity of what `render_scene` would draw, so an unchanged scene is not re-rendered.
@@ -224,7 +233,7 @@ impl<'a> HostView<'a> {
                 rows: rs,
                 src_key: pixel_rev(w, h, &rgba),
                 media: true,
-                pixels: Box::new(move || fit_rgba(w, h, rgba, MAX_SURFACE_RGBA_BYTES)),
+                pixels: Box::new(move || fit(w, h, rgba)),
             });
         }
         out
@@ -264,13 +273,17 @@ mod tests {
     #[test]
     fn scene_px_fits_the_surface_caps_and_keeps_small_panes_native() {
         assert_eq!(scene_px_per_cell(20, 10, 9, 18), (9, 18), "180x180 px fits as is");
-        for (cols, rows) in [(80, 24), (200, 60), (500, 200)] {
-            let (pcw, pch) = scene_px_per_cell(cols, rows, 9, 18);
+        assert_eq!(scene_px_per_cell(80, 24, 9, 18), (9, 18), "a typical pane renders at the client's cell px");
+        // Full-screen pane on a 4K display at 2x: 3840x2160 backing px (e.g. 240x60 cells of 16x36).
+        assert_eq!(scene_px_per_cell(240, 60, 16, 36), (16, 36), "4K at 2x full screen stays native");
+        for (cols, rows, cw, ch) in [(80, 24, 9, 18), (200, 60, 9, 18), (500, 200, 9, 18), (241, 61, 16, 36), (500, 200, 32, 64)] {
+            let (pcw, pch) = scene_px_per_cell(cols, rows, cw, ch);
             let (w, h) = (u32::from(cols) * pcw, u32::from(rows) * pch);
-            assert!(w <= u32::from(MAX_SURFACE_PX) && h <= u32::from(MAX_SURFACE_PX), "{cols}x{rows}: {w}x{h}");
-            assert!((w * h * 4) as usize <= MAX_SURFACE_RGBA_BYTES, "{cols}x{rows}: {w}x{h}");
+            assert!(w <= u32::from(LIM.surface_px) && h <= u32::from(LIM.surface_px), "{cols}x{rows}: {w}x{h}");
+            assert!((w as usize * h as usize * 4) <= LIM.surface_bytes, "{cols}x{rows}: {w}x{h}");
             assert!(pcw >= 1 && pch >= 1);
         }
+        assert!(scene_px_per_cell(241, 61, 16, 36).0 < 16, "just past 4K at 2x: scaled down to fit");
     }
 
     #[test]

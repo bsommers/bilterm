@@ -22,11 +22,16 @@ const VT_ID_BASE: u32 = 0x4000_0000;
 /// Nearest-neighbour downscale so `w * h * 4 <= max_bytes` (and each side <= `MAX_SURFACE_PX`),
 /// keeping the aspect ratio. Returns the input unchanged when it already fits.
 pub fn fit_rgba(w: u16, h: u16, rgba: Vec<u8>, max_bytes: usize) -> Option<(u16, u16, Vec<u8>)> {
+    fit_rgba_within(w, h, rgba, max_bytes, MAX_SURFACE_PX)
+}
+
+/// [`fit_rgba`] with an explicit side cap (the `gui_pixels` scenes use `MAX_GUI_SURFACE_PX`).
+pub fn fit_rgba_within(w: u16, h: u16, rgba: Vec<u8>, max_bytes: usize, max_side: u16) -> Option<(u16, u16, Vec<u8>)> {
     let (sw, sh) = (usize::from(w), usize::from(h));
     if sw == 0 || sh == 0 || rgba.len() < sw * sh * 4 {
         return None;
     }
-    let side_cap = usize::from(MAX_SURFACE_PX);
+    let side_cap = usize::from(max_side);
     if sw * sh * 4 <= max_bytes && sw <= side_cap && sh <= side_cap {
         let mut rgba = rgba;
         rgba.truncate(sw * sh * 4);

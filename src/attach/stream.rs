@@ -50,6 +50,9 @@ impl ConnStream {
     /// Serves the 11d GUI pixel layer to client `id` (negotiated `gui_pixels`): its surfaces come
     /// from the per-cell-px set while the host serves it there, and it gets `GuiLayer`.
     pub fn with_gui_pixels(mut self, id: u64) -> Self {
+        if self.surfaces.is_some() {
+            self.surfaces = Some(SurfaceSync::with_limits(super::limits::SurfaceLimits::GUI));
+        }
         self.gui = Some((id, GuiLayerSync::default()));
         self
     }

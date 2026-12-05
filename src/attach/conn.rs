@@ -318,7 +318,7 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
     let Io { stream, rx, cfg } = io;
     let cfg = *cfg;
     let (mut rd, mut wr) = tokio::io::split(stream);
-    let mut out = OutQueue::default();
+    let mut out = OutQueue::with_limits(&super::limits::SurfaceLimits::for_gui_pixels(neg.gui_pixels));
     let mut errors = 0u32;
     let mut limits = Limits {
         input: TokenBucket::new(cfg.input_rate, cfg.input_burst),
