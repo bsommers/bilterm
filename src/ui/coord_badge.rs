@@ -18,6 +18,20 @@ pub fn render_coord_badge(
     glyphs: &GlyphSet,
     buf: &mut Buffer,
 ) -> bool {
+    // Title occupies `outer.x + 1 ..` as " {title} "; keep one blank cell after it.
+    let title_end = if title.is_empty() { outer.x + 1 } else { outer.x + 1 + Span::raw(title).width() as u16 + 2 };
+    render_coord_badge_after(outer, title_end, text, palette, glyphs, buf)
+}
+
+/// Like [`render_coord_badge`], with the title-bar content ending at column `title_end`.
+pub fn render_coord_badge_after(
+    outer: Rect,
+    title_end: u16,
+    text: &str,
+    palette: &ThemePalette,
+    glyphs: &GlyphSet,
+    buf: &mut Buffer,
+) -> bool {
     if text.is_empty() || outer.width < 24 || outer.height < 3 {
         return false;
     }
@@ -28,8 +42,6 @@ pub fn render_coord_badge(
     let right_edge = outer.x + outer.width;
     let controls_x = right_edge.saturating_sub(ctrl_w + 2);
     let w = Span::raw(text).width() as u16;
-    // Title occupies `outer.x + 1 ..` as " {title} "; keep one blank cell after it.
-    let title_end = if title.is_empty() { outer.x + 1 } else { outer.x + 1 + Span::raw(title).width() as u16 + 2 };
     let Some(x) = controls_x.checked_sub(w + 1) else { return false };
     if x <= title_end {
         return false;

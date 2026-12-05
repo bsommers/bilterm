@@ -48,6 +48,7 @@ pub mod menu_model;
 pub mod modals;
 pub mod occlusion;
 pub mod pane_actions;
+pub mod pane_frame;
 pub mod oia;
 pub mod pixel_canvas;
 pub mod navigator;
@@ -677,7 +678,7 @@ impl Widget for WorkspaceWidget<'_> {
                 } else if cfg.snazzy_mode {
                     visual_style::format_snazzy_window_title(self.wm, pane, id, &z_badge, lock_tag)
                 } else {
-                    format!("[{id}] {}{lock_tag} ({z_badge})", pane.title())
+                    format!("{}{lock_tag} ({z_badge})", pane.title())
                 };
                 let non_legacy = design::AppearanceProfile::resolve(cfg) != design::AppearanceProfile::Legacy;
                 let show_title = match cfg.appearance.title {
@@ -715,10 +716,21 @@ impl Widget for WorkspaceWidget<'_> {
                 } else if non_legacy && cfg.appearance.focus_ring {
                     frame_palette.active_border_fg = design::DesignTokens::from_palette(&pane_palette).accent;
                 }
-                chrome::render_borland_frame_ext(
-                    outer, &frame_title, is_active, chrome_style.resolve_outline(cfg),
-                    chrome_style.resolve_bold(cfg), &frame_palette, &glyphs, buf,
+                // Focus emphasis: heavy outline and bold border on the focused pane, unless the look
+                // opts out of focus chrome (hairline border with the focus ring off, e.g. `--minimal`).
+                let emphasis = !(non_legacy && cfg.appearance.border == design::BorderWeight::Hairline && !cfg.appearance.focus_ring);
+                let outline = pane_frame::focus_outline(chrome_style.resolve_outline(cfg), is_active && emphasis, frame_palette.is_modern_look());
+                chrome::render_pane_frame_base(
+                    outer, is_active, outline, chrome_style.resolve_bold(cfg) || (is_active && emphasis),
+                    &frame_palette, &glyphs, buf,
                 );
+                let tmux = self.wm.tmux_pane_of(id);
+                let bar = pane_frame::TopBar {
+                    id, tmux: tmux.as_deref(), name: self.wm.agent_mail().name_for_pane(id), title: &frame_title,
+                    active: is_active, lights: cfg.is_modern(),
+                    chips: !(non_legacy && cfg.appearance.title == Some(design::TitlePolicy::None)),
+                };
+                let bar_end = pane_frame::render_top_bar(outer, &bar, &frame_palette, &glyphs, buf);
                 drag_zones::render_grip(self.wm, id, outer, &frame_palette, &glyphs, buf);
                 if self.wm.find_is_flashing(id) {
                     crate::ui::find_flash::highlight_border(buf, outer);
@@ -729,7 +741,7 @@ impl Widget for WorkspaceWidget<'_> {
                 if self.wm.coord_style() != crate::wm::coordinates::CoordDisplayStyle::Off
                     && let Some(badge) = self.wm.coord_of(id).and_then(|c| c.format(self.wm.coord_style()))
                 {
-                    coord_badge::render_coord_badge(outer, &frame_title, &badge, &frame_palette, &glyphs, buf);
+                    coord_badge::render_coord_badge_after(outer, bar_end, &badge, &frame_palette, &glyphs, buf);
                 }
                 if is_active {
                     pane_actions::render(cfg, outer, &pane_palette, buf);
