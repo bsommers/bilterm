@@ -463,14 +463,25 @@ fn os_get_clipboard() -> Option<String> {
     }
 }
 
-#[cfg(all(not(any(windows, target_os = "macos")), not(test)))]
-fn wait_child_bounded(child: &mut std::process::Child, max_ms: u64) -> bool {
+/// Wait up to `max_ms` for a clipboard writer to exit. A writer still running at the deadline
+/// (`wl-copy`/`xclip` can be slow to connect) is handed to a detached thread that waits for it,
+/// so the caller never blocks longer than `max_ms` and no exited writer is left a zombie.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn wait_child_bounded(mut child: std::process::Child, max_ms: u64) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(max_ms);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.success(),
             Ok(None) => {
                 if std::time::Instant::now() >= deadline {
+                    let reaper = std::thread::Builder::new()
+                        .name("clipboard-reap".into())
+                        .spawn(move || {
+                            let _ = child.wait();
+                        });
+                    if let Err(e) = reaper {
+                        tracing::debug!("clipboard writer reaper not started: {e}");
+                    }
                     return true;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -496,7 +507,7 @@ fn os_set_clipboard(text: &str) {
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(text.as_bytes());
         }
-        let _ = wait_child_bounded(&mut child, 120);
+        let _ = wait_child_bounded(child, 120);
         return;
     }
     if std::env::var_os("DISPLAY").is_some() {
@@ -514,7 +525,7 @@ fn os_set_clipboard(text: &str) {
                 if let Some(mut stdin) = child.stdin.take() {
                     let _ = stdin.write_all(text.as_bytes());
                 }
-                let _ = wait_child_bounded(&mut child, 120);
+                let _ = wait_child_bounded(child, 120);
                 return;
             }
         }
@@ -691,5 +702,39 @@ mod tests {
             get_system_clipboard().as_deref(),
             Some("echo bilterm clipboard")
         );
+    }
+
+    /// A writer that outlives the bounded wait must still be reaped (no zombie), and the
+    /// caller must return at the deadline rather than wait for the writer.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn slow_clipboard_writer_is_reaped_after_the_deadline() {
+        let child = std::process::Command::new("sh")
+            .args(["-c", "sleep 0.3"])
+            .spawn()
+            .expect("spawn sh");
+        let pid = child.id();
+        let started = std::time::Instant::now();
+        assert!(wait_child_bounded(child, 20));
+        assert!(started.elapsed() < std::time::Duration::from_millis(250));
+        let stat = format!("/proc/{pid}/stat");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::path::Path::new(&stat).exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "writer {pid} not reaped: {}",
+                std::fs::read_to_string(&stat).unwrap_or_default()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    #[test]
+    fn fast_clipboard_writer_reports_its_exit_status() {
+        let ok = std::process::Command::new("true").spawn().expect("spawn true");
+        assert!(wait_child_bounded(ok, 2000));
+        let bad = std::process::Command::new("false").spawn().expect("spawn false");
+        assert!(!wait_child_bounded(bad, 2000));
     }
 }
