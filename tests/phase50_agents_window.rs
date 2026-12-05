@@ -234,7 +234,8 @@ fn render_selection_highlight() {
     let reversed_hash = (rect.y..rect.y + rect.height).any(|y| {
         (rect.x..rect.x + rect.width).any(|x| {
             let c = &buf[(x, y)];
-            c.symbol() == "#"
+            // Pane 1's label is its default mailbox name, `shell-1`.
+            c.symbol() == "-"
                 && c.modifier.contains(ratatui::style::Modifier::REVERSED)
                 && buf[(x + 1, y)].symbol() == "1"
         })
@@ -1707,7 +1708,7 @@ fn window_tracer_snoop_line_select_and_copy() {
         assert_eq!(wm.agents_window().pane_focus, WindowPane::Snoop);
         let text = lines(&render(&wm, area));
         assert!(
-            text.iter().any(|l| l.contains("you→#1") && l.contains("echo hi")),
+            text.iter().any(|l| l.contains("you→shell-1") && l.contains("echo hi")),
             "missing conversation line for the first broadcast target"
         );
         assert!(text.iter().any(|l| l.contains("you→#2") && l.contains("echo hi")));
