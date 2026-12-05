@@ -119,7 +119,7 @@ fn labels_use_mailbox_name_and_fall_back_to_id() {
     assert_eq!(wm.resolve_snoop_node("#1"), Some(NodeKey::pane(1)), "the id still resolves");
     wm.open_agents_window(None);
     let text = window_text(&wm, area);
-    assert!(text.contains("alice") && text.contains("bob") && text.contains("#3"), "{text}");
+    assert!(text.contains("alice") && text.contains("bob") && text.contains("shell-3"), "{text}");
     assert!(text.contains("alice→bob message: hi bob"), "{text}");
 }
 
