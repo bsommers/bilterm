@@ -7,7 +7,7 @@ expression: "window_text(&wm, area)"
 ║                                  │[agent] [pair] [/] [clear] ║
 ║   ⣀⡀                         ⣀⡀  │ no agent traffic yet: :age║
 ║  ⣾⣿⣽⡔                       ⣾⣿⣽⡔ │                           ║
-║  #2⠇                        #1⠇  │                           ║
+║shell-2                    shell-1│                           ║
 ║                                  │                           ║
 ║                                  │                           ║
 ║                                  │                           ║
