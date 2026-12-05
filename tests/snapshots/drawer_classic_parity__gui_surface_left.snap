@@ -3,6 +3,6 @@ source: tests/drawer_classic_parity.rs
 expression: text
 ---
 quads: 3000
-glyphs: 668
+glyphs: 664
 images: 0
-rgba-digest: 24631620c27e76f2
+rgba-digest: f3548765a871fb7d
