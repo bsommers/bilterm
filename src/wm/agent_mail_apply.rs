@@ -129,11 +129,7 @@ impl WindowManager {
                 let enqueued = self.agent_mail.enqueue(msg)?;
                 let msg_id = enqueued.id;
 
-                let sender_endpoint = self
-                    .agent_mail
-                    .pane_for_name(&sender_name)
-                    .map(TrafficEndpoint::Pane)
-                    .unwrap_or(TrafficEndpoint::Api);
+                let sender_endpoint = self.mail_sender_endpoint(&sender_name);
                 self.record_traffic_with(
                     sender_endpoint,
                     TrafficEndpoint::Pane(target_pane_id),
@@ -250,6 +246,7 @@ impl WindowManager {
                     .map(|d| d.as_millis() as u64)
                     .unwrap_or(0);
 
+                let sender_endpoint = self.mail_sender_endpoint(&sender_name);
                 let mut recipient_names = Vec::new();
                 for (name, pane_id) in &targets {
                     let msg = AgentMessage {
@@ -268,7 +265,7 @@ impl WindowManager {
                         recipient_names.push(JsonValue::String(name.clone()));
                         self.note_pane_message(*pane_id, &sender_name, now);
                         self.record_traffic_with(
-                            TrafficEndpoint::Pane(self.active_pane_id()),
+                            sender_endpoint.clone(),
                             TrafficEndpoint::Pane(*pane_id),
                             TrafficKind::Broadcast,
                             body,
@@ -400,6 +397,16 @@ impl WindowManager {
                 };
                 Ok(format!("Agents ({}): {}", list.len(), summary))
             }
+        }
+    }
+
+    /// Traffic endpoint of a mail sender: its pane when the name belongs to one, else the
+    /// automation client for API-originated calls, else the local operator (`you`).
+    fn mail_sender_endpoint(&self, sender_name: &str) -> TrafficEndpoint {
+        match self.agent_mail.pane_for_name(sender_name) {
+            Some(id) => TrafficEndpoint::Pane(id),
+            None if self.is_api_origin() => TrafficEndpoint::Api,
+            None => TrafficEndpoint::User,
         }
     }
 

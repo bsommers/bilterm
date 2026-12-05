@@ -240,3 +240,44 @@ fn workspace_status_lists_pane_names() {
     assert_eq!(panes[0].get("agent_name").and_then(crate::api::JsonValue::as_str), Some("shell-1"));
     assert_eq!(st.get("agent_mail_enabled").and_then(crate::api::JsonValue::as_bool), Some(true));
 }
+
+#[test]
+fn mail_traffic_is_drawn_from_the_real_sender() {
+    use crate::wm::traffic::{TrafficEndpoint, TrafficKind};
+    let mut w = wm();
+    w.apply(Action::SplitVertical).unwrap();
+    w.apply(Action::SplitVertical).unwrap();
+    let send = |from: Option<&str>, to: &str| AgentMailOp::Send {
+        from: from.map(str::to_string),
+        to: to.into(),
+        body: "x".into(),
+        kind: "text".into(),
+        delivery: Default::default(),
+        reply_to: None,
+    };
+    // An operator sender with no pane is the local user (`you`), not `api`.
+    w.agent_mail_apply(&send(Some("operator"), "shell-2")).unwrap();
+    let last = w.traffic().iter().last().unwrap();
+    assert_eq!((last.from.clone(), last.kind), (TrafficEndpoint::User, TrafficKind::Message));
+    // A broadcast from pane 1's name is drawn from pane 1, whichever pane is active.
+    assert_ne!(w.active_pane_id(), 1);
+    w.agent_mail_apply(&AgentMailOp::Broadcast {
+        from: Some("shell-1".into()),
+        subtree: None,
+        body: "all".into(),
+        kind: "text".into(),
+    })
+    .unwrap();
+    let bcast: Vec<_> = w.traffic().iter().filter(|e| e.kind == TrafficKind::Broadcast).collect();
+    assert_eq!(bcast.len(), 2);
+    assert!(bcast.iter().all(|e| e.from == TrafficEndpoint::Pane(1)));
+    // An operator broadcast is the local user.
+    w.agent_mail_apply(&AgentMailOp::Broadcast {
+        from: Some("operator".into()),
+        subtree: None,
+        body: "c".into(),
+        kind: "text".into(),
+    })
+    .unwrap();
+    assert_eq!(w.traffic().iter().last().unwrap().from, TrafficEndpoint::User);
+}
