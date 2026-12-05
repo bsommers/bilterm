@@ -1,0 +1,28 @@
+---
+source: tests/phase64_traffic_audit.rs
+assertion_line: 90
+expression: "text(&render(&w, ws))"
+---
+
+ ╔  TRAFFIC MONITOR  ═══════════════════════════════════════════════[o][□][×]═╗
+ ║1s RX0B TX0B|10s RX0B TX0B|1m RX0B TX0B|TOT RX0B TX0B                       ║
+ ║[Conn] [Sess] [Win] [Pane] [Orig] [Loc] [Dir]                               ║
+ ║/ filter:                                        [All] [Local] [Loop] [Net] ║
+ ║NAME             LOC    RX/s    TX/s      1m  TOT RX  TOT TX ESC%      SPARK║
+ ║ (no traffic yet - metering idle or filtered out)                           ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║                                                                            ║
+ ║[p Pause] [x Reset] [Enter Drill]  Tab:group s:sort /:filter l:locality P/D:║
+ ╚════════════════════════════════════════════════════════════════════════════◢

@@ -205,6 +205,8 @@ impl AutomationControlPlane {
                         chords.push(token.to_string());
                     }
                 }
+                // `from_pane` attributes the chords to a pane, as for `pane.exec` and `pane.send`.
+                let source = self.traffic_source(params)?;
                 // Redaction is decided before dispatch: the chords may leave the prompt state.
                 let target = self.wm.active_pane_id();
                 let redact = self.wm.pane_mut(target).is_some_and(|p| p.is_password_prompt());
@@ -221,7 +223,7 @@ impl AutomationControlPlane {
                 self.wm.set_api_origin(false);
                 sent?;
                 self.wm.record_traffic_with(
-                    TrafficEndpoint::Api,
+                    source,
                     TrafficEndpoint::Pane(target),
                     TrafficKind::Keys,
                     &chords.join(" "),

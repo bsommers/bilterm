@@ -179,7 +179,8 @@ pub struct TrafficMonitorState {
     pub filter_focused: bool,
     /// Frozen result while paused.
     pub paused: Option<GroupResult>,
-    pub drill_stack: Vec<(GroupKey, String)>,
+    /// `(group, filter text, locality)` to restore on `:traffic up`.
+    pub drill_stack: Vec<(GroupKey, String, Option<Locality>)>,
     pub drag: Option<ListDrag>,
     pub status: Option<String>,
     /// Explicit `:traffic classify` choice, restored on close instead of the config value.
@@ -289,8 +290,9 @@ impl WindowManager {
     /// Canonical snapshot JSON for `q` (shared by `:traffic show` and `traffic.snapshot`).
     pub fn traffic_group_json(&self, q: &TrafficQuery) -> String {
         let res = self.traffic_group_result(q);
-        let snap_ms = self.traffic_snapshot(1).at_ms;
-        group_json(&res, q, snap_ms, self.config.traffic.enabled)
+        // `enabled` is the live meter state (a runtime `:traffic disable` is not written to config).
+        let snap = self.traffic_snapshot(1);
+        group_json(&res, q, snap.at_ms, snap.enabled)
     }
 
     /// Outer rect of the window when open (`ws` in the panel's own space).
@@ -403,7 +405,9 @@ impl WindowManager {
                 let target = v.unwrap_or(!self.traffic_monitor.docked);
                 if target {
                     self.traffic_monitor.pinned = true;
-                    self.traffic_monitor.visible = true;
+                    if !self.traffic_monitor.visible {
+                        self.traffic_open();
+                    }
                 }
                 let _ = self.set_panel_docked(DockPanel::Traffic, target);
             }
@@ -448,9 +452,11 @@ impl WindowManager {
                 self.traffic_monitor.reset_view();
             }
             Op::FilterFocus(b) => {
+                if b && !self.traffic_monitor.visible {
+                    self.traffic_open();
+                }
                 self.traffic_monitor.filter_focused = b;
                 if b {
-                    self.traffic_monitor.visible = true;
                     self.traffic_monitor.focused = true;
                 }
             }
@@ -485,9 +491,10 @@ impl WindowManager {
             }
             Op::Drill => self.traffic_drill(),
             Op::DrillUp => {
-                if let Some((g, text)) = self.traffic_monitor.drill_stack.pop() {
+                if let Some((g, text, loc)) = self.traffic_monitor.drill_stack.pop() {
                     self.traffic_monitor.group = g;
                     self.traffic_monitor.filter.text = text;
+                    self.traffic_monitor.filter.locality = loc;
                     self.traffic_refreeze();
                     self.traffic_monitor.reset_view();
                 }
@@ -511,9 +518,11 @@ impl WindowManager {
             }
             Op::Scroll(d) => {
                 let len = self.traffic_rows().rows.len();
+                let vis = self.traffic_visible_rows();
                 let st = &mut self.traffic_monitor;
                 st.scroll = (st.scroll as i64 + i64::from(d)).clamp(0, len.saturating_sub(1) as i64) as usize;
-                st.selected = st.selected.max(st.scroll);
+                // Keep the selection on screen (it would otherwise be left above or below the view).
+                st.selected = st.selected.clamp(st.scroll, st.scroll + vis - 1).min(len.saturating_sub(1));
             }
             Op::Show(n) => {
                 let q = self.traffic_query().with_limit(n.unwrap_or(ROW_LIMIT));
@@ -614,7 +623,7 @@ impl WindowManager {
         if st.drill_stack.len() >= DRILL_DEPTH {
             st.drill_stack.remove(0);
         }
-        st.drill_stack.push((st.group, st.filter.text.clone()));
+        st.drill_stack.push((st.group, st.filter.text.clone(), st.filter.locality));
         st.group = next;
         st.filter.text = clean_filter(&text);
         if loc.is_some() {

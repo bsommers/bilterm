@@ -306,6 +306,10 @@ impl MissionControlHud {
         self.dirty = true;
         self.cards.get_mut(&pane)
     }
+    /// Current traffic arcs (sender, recipient), newest first.
+    pub fn arcs(&self) -> &[(PaneId, PaneId)] {
+        &self.arcs
+    }
     /// Replaces traffic arcs (sender, recipient), capped at [`MAX_ARCS`].
     pub fn set_arcs(&mut self, arcs: &[(PaneId, PaneId)]) {
         self.arcs = arcs.iter().copied().take(MAX_ARCS).collect();

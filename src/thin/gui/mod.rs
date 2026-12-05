@@ -1,12 +1,16 @@
-//! GUI thin client (thin-client plan PR 11, opt-in `bilterm --thin-gui`; window on Linux/X11 for
-//! now): attaches to host `main` like `bilterm --thin` but as `ClientKind::Gui`, and paints the
+//! GUI thin client (thin-client plan PR 11, opt-in `bilterm --thin-gui`; windows on Linux/X11 and
+//! macOS/CoreText): attaches to host `main` like `bilterm --thin` but as `ClientKind::Gui`, and paints the
 //! composed cell stream plus `Surfaces` in a native window through the in-process GUI's canvas.
 //!
 //! Two halves talk over channels: the async session ([`session`], on tokio: link, reconnect,
 //! notices, clipboard, image paste, URL opening, ping, all through [`super::session_core`]) and
 //! the window thread (event loop and painting), which only ever sees [`ToWindow`] messages and
-//! answers with [`FromWindow`] events. See `docs/plans/gui-thin-client-spike.md`.
+//! answers with [`FromWindow`] events. AppKit wants the main thread, so on macOS the window runs
+//! there and the session on the tokio workers; elsewhere the window gets a blocking thread. See
+//! `docs/plans/gui-thin-client-spike.md`.
 
+#[cfg(any(target_os = "macos", test))]
+pub mod mac_core;
 pub mod session;
 pub mod window_core;
 
@@ -120,13 +124,31 @@ pub async fn run(args: &[String]) -> i32 {
     };
     let (to_tx, to_rx) = std_mpsc::channel::<ToWindow>();
     let (from_tx, from_rx) = mpsc::unbounded_channel::<FromWindow>();
-    let window = tokio::task::spawn_blocking(move || window(WindowEnds { rx: to_rx, tx: from_tx, wake }, cfg));
-    let mut target = session::GuiTarget { connector, opts, image_limits };
-    let mut io = session::WindowIo::new(from_rx, ChannelSink { tx: to_tx, waker });
-    let outcome = session::run(&mut target, link, &mut io).await;
-    io.sink.send_quit();
-    drop(io);
-    let _ = window.await;
+    let ends = WindowEnds { rx: to_rx, tx: from_tx, wake };
+    let session = async move {
+        let mut target = session::GuiTarget { connector, opts, image_limits };
+        let mut io = session::WindowIo::new(from_rx, ChannelSink { tx: to_tx, waker });
+        let outcome = session::run(&mut target, link, &mut io).await;
+        io.sink.send_quit();
+        outcome
+    };
+    #[cfg(target_os = "macos")]
+    let outcome = {
+        // `main` drives this future with `block_on` on the main thread: keep it for AppKit.
+        let session = tokio::spawn(session);
+        window(ends, cfg);
+        match session.await {
+            Ok(o) => o,
+            Err(e) => super::session_core::Outcome { code: EXIT_IO, message: format!("session task failed: {e}") },
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
+    let outcome = {
+        let window = tokio::task::spawn_blocking(move || window(ends, cfg));
+        let outcome = session.await;
+        let _ = window.await;
+        outcome
+    };
     if !outcome.message.is_empty() {
         eprintln!("bilterm: {}", outcome.message);
     }
@@ -168,7 +190,9 @@ fn window(ends: WindowEnds, cfg: crate::config::BiltermConfig) {
 }
 
 #[cfg(target_os = "macos")]
-fn window(ends: WindowEnds, _cfg: crate::config::BiltermConfig) {
-    // The CoreText window comes in 11f; until then the session ends at once.
-    let _ = ends.tx.send(FromWindow::Failed("--thin-gui has no macOS window yet (plan step 11f)".into()));
+fn window(ends: WindowEnds, cfg: crate::config::BiltermConfig) {
+    let tx = ends.tx.clone();
+    if let Err(e) = crate::ui::gui_macos::thin_cocoa::run_thin_cocoa(ends, cfg) {
+        let _ = tx.send(FromWindow::Failed(e.to_string()));
+    }
 }
