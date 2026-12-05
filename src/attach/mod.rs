@@ -9,6 +9,7 @@ pub mod compose;
 pub mod conn;
 pub mod conn_compose;
 pub mod frame;
+pub mod gui_layer;
 pub mod handshake;
 pub mod host;
 pub mod hub;
@@ -35,6 +36,8 @@ mod sideband_tests;
 mod sideband_route_tests;
 #[cfg(test)]
 mod surface_route_tests;
+#[cfg(test)]
+mod gui_pixel_route_tests;
 #[cfg(test)]
 mod frame_tests;
 #[cfg(test)]

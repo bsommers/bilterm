@@ -1,0 +1,12 @@
+---
+source: tests/pane_frame_ids_focus.rs
+expression: buffer_to_snapshot_string(&buf)
+---
+┌⠿ #1 ─ a rather l… ─┐╔⠿ #2 claude-2 ═ ● ══╗
+│ ┌╣ BILTERM 3270 /┐ │║ ╔╣ BILTERM 3270 /╗ ║
+│ │==>             │ │║ ║==>             ║ ║
+│ └────────────────┘ │║ ╚════════════════╝ ║
+│                    │║                    ║
+│                    │║                    ║
+│3270-OIA│ ● READY │ │║3270-OIA│ ● READY │ ║
+└────────────────────◢╚════════════════════◢

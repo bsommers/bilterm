@@ -37,11 +37,14 @@ A bare `bilterm` started by the desktop opens the native GUI window; started fro
 
 A Wayland-only session (`WAYLAND_DISPLAY` without `DISPLAY`) has no native GUI (it is X11), so it opens the TUI in a terminal. If the GUI fails to start (no libX11, unreachable display, window creation error), bilterm does not exit silently: it falls back to `bilterm --tui` in the same terminal when started from a shell, or in one of the terminals above otherwise. The relaunched process carries `BILTERM_RELAUNCHED=1` and `--tui`, so it never loops; from a bare GUI launch it is a bare `--tui` launch, i.e. the thin client on Linux/macOS (or what `ui_mode` / `--in-process` select). The selection is the pure function `launcher_terminal::terminal_candidates`.
 
+Thin GUI (opt-in): `gui_ui_mode = "thin"` in `config.toml` makes a bare GUI launch (a desktop start, `Bilterm.app`, `-G` alone or with `-c FILE`, `BILTERM_GUI=1`) open the thin GUI, a window that is a thin client of host `main` (Linux/X11 and macOS), like `bilterm --thin-gui`. `--in-process` always gets the in-process GUI back. The default stays the in-process GUI. A thin GUI that cannot start reports why and exits; it does not fall back to a terminal. See user guide chapter 19.
+
 ### Complete CLI Options (`v3.2.0`)
 ```bash
 bilterm                                         # Launch the TUI (Linux/macOS: thin client of host `main`; Windows: in-process, auto-resumes kept terminals)
 bilterm --in-process                            # The old in-process UI (default on Windows; Linux/macOS default is the thin client of host `main`; config ui_mode)
 bilterm --thin                                  # Thin client of the per-user host `main` (the bare-launch default on Linux/macOS)
+bilterm --thin-gui                              # Opt-in thin GUI window of host `main` (Linux/X11, macOS; config gui_ui_mode = "thin" for -G/desktop launches; --in-process wins)
 bilterm --fresh                                 # (in-process UI) Skip auto-reattach to terminals kept running by the last quit (see user guide 15; config auto_reattach)
 bilterm attach [session] / -a / --attach        # Re-attach to live background daemon or restore saved multi-pane layout
 bilterm ls / sessions / --list-sessions         # List live background daemon sockets & saved .toml session layouts

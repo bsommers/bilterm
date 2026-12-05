@@ -37,8 +37,8 @@ fn snapshot_hv_composite_splits() {
         .expect("draw hv split");
 
     let rendered = buffer_to_snapshot_string(terminal.backend().buffer());
-    assert!(rendered.contains("[1] PANE #1 (Z:1/2)"));
-    assert!(rendered.contains("[2] PANE #2 (Z:2/2)"));
+    assert!(rendered.contains(" #1 ─ PANE #1 (Z:1/2) "));
+    assert!(rendered.contains(" #2 ═ ● ACTIVE ═ PANE"));
     assert!(rendered.contains("==> ls -la"));
     assert!(rendered.contains("==> cargo test"));
     insta::assert_snapshot!("hv_composite_splits", rendered);
@@ -70,7 +70,7 @@ fn snapshot_z_order_stacked_cascade_and_deck_shuffle() {
         .expect("draw stacked cascade");
 
     let rendered = buffer_to_snapshot_string(terminal.backend().buffer());
-    assert!(rendered.contains("[2] PANE #2 (Z:3/3)"));
+    assert!(rendered.contains(" #2 ═ ● ACTIVE ═"));
     assert!(rendered.contains("==> echo TOP_OF_STACK_PANE_2"));
     insta::assert_snapshot!("z_order_stacked_cascade", rendered);
 }

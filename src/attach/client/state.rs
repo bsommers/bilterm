@@ -166,6 +166,8 @@ impl ClientState {
             | HostMsg::ClipboardSet { .. }
             | HostMsg::Surfaces { .. }
             | HostMsg::OpenUrl { .. }
+            | HostMsg::GuiLayer { .. }
+            | HostMsg::FontNotice { .. }
             | HostMsg::HelloOk { .. }
             | HostMsg::Refuse { .. } => Applied::Nothing,
         })

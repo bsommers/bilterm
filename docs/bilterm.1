@@ -27,7 +27,10 @@ bilterm \- IBM 3270 Mainframe & DOS Borland Turbo Vision inspired TUI multiplexe
 .SH OPTIONS
 .TP
 \fB\-G\fR, \fB\-\-gui\fR
-Launch a standalone native desktop GUI window (X11 on Linux, Win32 GDI on Windows, Cocoa/AppKit on macOS).
+Launch a standalone native desktop GUI window (X11 on Linux, Win32 GDI on Windows, Cocoa/AppKit on macOS). This is the in-process GUI unless \fBgui_ui_mode = "thin"\fR in config.toml picks the thin GUI for a bare GUI launch (only \fB\-G\fR and/or \fB\-c\fR \fIFILE\fR, \fBBILTERM_GUI=1\fR, or a desktop launcher).
+.TP
+\fB\-\-thin\-gui\fR
+Opt-in thin GUI (Linux/X11 and macOS): a native window that is a thin client of the per-user host \fBmain\fR; closing or killing it leaves every terminal running. Font zoom (\fBCtrl\fR+\fB=\fR/\fB\-\fR/\fB0\fR, on macOS \fBCmd\fR) is local to the window. \fBgui_ui_mode = "thin"\fR makes it the GUI for bare GUI launches; \fB\-\-in\-process\fR always selects the in-process GUI and is the fallback. The default for GUI launches stays in-process.
 .TP
 \fB\-\-gui\-font\fR, \fB\-F\fR, \fB\-\-font\fR \fIFAMILY\fR
 Font family name or preset for native \fB\-\-gui\fR window or \fB\-\-gui\-dump\fR (e.g., \fI"JetBrains Mono"\fR, \fI"IBM 3270"\fR, \fI"Fira Code"\fR, \fI"ibm3270"\fR, \fI"vga"\fR, \fI"tek4014"\fR).

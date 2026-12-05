@@ -113,6 +113,19 @@ pub enum HostMsg {
     /// v2 (`open_url`): the user clicked `url` (optionally choosing browser id `browser` from the
     /// client's own `ClientInfo.browsers`); the client validates it again and opens it locally.
     OpenUrl { url: String, #[serde(default)] browser: Option<String> },
+    /// v2 (`gui_pixels`, GUI clients only): overlay rects (pane pixels under them are hidden per
+    /// cell) and smooth-scroll hints over the composed screen. The complete current layer.
+    GuiLayer {
+        screen_cols: u16,
+        screen_rows: u16,
+        #[serde(default)]
+        overlays: Vec<super::gui_layer::CellRect>,
+        #[serde(default)]
+        scroll: Vec<super::gui_layer::ScrollHint>,
+    },
+    /// v2 (`font_notice`): `:font` / `:fontsize` changed at the host; the client applies it to its
+    /// own window (decision 4 of the GUI spike: client-local font).
+    FontNotice { family: String, size_pt: u16, scale_pct: u16 },
 }
 
 /// Why a payload could not be turned into (or from) a message.
@@ -276,13 +289,20 @@ impl HostMsg {
             Self::Bye { .. } => MsgType::Bye,
             Self::Surfaces { .. } => MsgType::Surfaces,
             Self::OpenUrl { .. } => MsgType::OpenUrl,
+            Self::GuiLayer { .. } => MsgType::GuiLayer,
+            Self::FontNotice { .. } => MsgType::FontNotice,
         }
     }
 
     /// Encodes to a complete frame; fails with `FrameTooLarge` above the 4 MiB cap.
     pub fn encode(&self) -> Result<Vec<u8>, MsgError> {
+        self.encode_with_max(Direction::HostToClient.max_payload())
+    }
+
+    /// As [`HostMsg::encode`] with the connection's frame cap (`SurfaceLimits::frame_bytes`).
+    pub fn encode_with_max(&self, max_payload: usize) -> Result<Vec<u8>, MsgError> {
         let payload = serde_json::to_vec(self).map_err(|e| MsgError::Json(e.to_string()))?;
-        Ok(encode_frame(self.msg_type() as u8, 0, &payload, Direction::HostToClient)?)
+        Ok(super::frame::encode_frame_with_max(self.msg_type() as u8, 0, &payload, max_payload)?)
     }
 
     pub fn decode(frame: &Frame) -> Result<Self, MsgError> {

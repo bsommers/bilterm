@@ -257,6 +257,46 @@ pub fn render_borland_frame_ext(
     glyphs: &GlyphSet,
     buf: &mut Buffer,
 ) {
+    render_frame_core(outer, Some(title), active, outline, bold, palette, glyphs, buf);
+}
+
+/// Workspace pane frame without a title: border, `[_][□][X]` controls and resize corner only. The
+/// top bar content (id chip, focus chip, title) is painted by `crate::ui::pane_frame`.
+#[allow(clippy::too_many_arguments)]
+pub fn render_pane_frame_base(
+    outer: Rect,
+    active: bool,
+    outline: OutlineStyle,
+    bold: bool,
+    palette: &ThemePalette,
+    glyphs: &GlyphSet,
+    buf: &mut Buffer,
+) {
+    render_frame_core(outer, None, active, outline, bold, palette, glyphs, buf);
+}
+
+/// Colours of the macOS-style `● ● ●` title lights for a frame in focus state `active`.
+pub fn traffic_light_colors(active: bool, palette: &ThemePalette) -> [Color; 3] {
+    if active && palette.is_tron() {
+        [Color::Rgb(255, 159, 28), Color::Rgb(0, 246, 255), Color::Rgb(230, 255, 255)]
+    } else if active {
+        [Color::Rgb(255, 95, 87), Color::Rgb(254, 188, 46), Color::Rgb(40, 200, 64)]
+    } else {
+        [Color::Rgb(71, 85, 105); 3]
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_frame_core(
+    outer: Rect,
+    title: Option<&str>,
+    active: bool,
+    outline: OutlineStyle,
+    bold: bool,
+    palette: &ThemePalette,
+    glyphs: &GlyphSet,
+    buf: &mut Buffer,
+) {
     if outer.width < 4 || outer.height < 3 {
         return;
     }
@@ -279,38 +319,26 @@ pub fn render_borland_frame_ext(
         border_style = border_style.add_modifier(Modifier::BOLD);
     }
 
-    let block = Block::default()
-        .title(Span::styled(
+    let mut block = Block::default()
+        .borders(Borders::ALL)
+        .border_set(effective_outline.border_set())
+        .border_style(border_style);
+    if let Some(title) = title {
+        block = block.title(Span::styled(
             format!(" {title} "),
             Style::default()
                 .fg(palette.title_fg)
                 .bg(frame_bg)
                 .add_modifier(Modifier::BOLD),
-        ))
-        .borders(Borders::ALL)
-        .border_set(effective_outline.border_set())
-        .border_style(border_style);
+        ));
+    }
     block.render(outer, buf);
 
     // Color macOS / ZenTerm traffic-light dots (`● ● ●`) at the start of modern window titles
-    if is_modern && title.starts_with("● ● ●") && outer.width >= 12 {
-        let lights: [(u16, Color); 3] = if active && palette.is_tron() {
-            [
-                (outer.x + 2, Color::Rgb(255, 159, 28)),
-                (outer.x + 4, Color::Rgb(0, 246, 255)),
-                (outer.x + 6, Color::Rgb(230, 255, 255)),
-            ]
-        } else if active {
-            [
-                (outer.x + 2, Color::Rgb(255, 95, 87)),
-                (outer.x + 4, Color::Rgb(254, 188, 46)),
-                (outer.x + 6, Color::Rgb(40, 200, 64)),
-            ]
-        } else {
-            let muted = Color::Rgb(71, 85, 105);
-            [(outer.x + 2, muted), (outer.x + 4, muted), (outer.x + 6, muted)]
-        };
-        for (lx, lcol) in lights {
+    if is_modern && title.is_some_and(|t| t.starts_with("● ● ●")) && outer.width >= 12 {
+        let colors = traffic_light_colors(active, palette);
+        for (i, lcol) in colors.into_iter().enumerate() {
+            let lx = outer.x + 2 + 2 * i as u16;
             if lx < outer.x + outer.width - 1
                 && let Some(cell) = buf.cell_mut((lx, outer.y))
             {

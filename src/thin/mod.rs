@@ -105,6 +105,60 @@ pub fn choose_with_default(args: &[String], ui_mode: &str, default: UiChoice) ->
     }
 }
 
+/// Switch selecting the thin GUI (`thin::gui::SWITCH`; a plain const so non-unix builds parse it too).
+pub const THIN_GUI_SWITCH: &str = "--thin-gui";
+
+/// Whether this platform has a thin GUI window (Linux/X11 and macOS; Windows waits for the
+/// named-pipe transport).
+pub const THIN_GUI_SUPPORTED: bool = cfg!(unix);
+
+/// What a bare GUI launch gets when the config does not pin `gui_ui_mode`: the in-process GUI
+/// everywhere. Flipping this to [`UiChoice::Thin`] on Unix is the later default flip of plan step
+/// 11g (decision 6: only after an opt-in soak, with owner approval; `--in-process` kept two releases).
+pub const DEFAULT_GUI_UI: UiChoice = UiChoice::InProcess;
+
+/// Pure GUI choice rule with this platform's [`DEFAULT_GUI_UI`]; see [`choose_gui_with_default`].
+pub fn choose_gui(args: &[String], gui_ui_mode: &str) -> UiChoice {
+    choose_gui_with_default(args, gui_ui_mode, DEFAULT_GUI_UI)
+}
+
+/// Which GUI a GUI launch (`-G`/`--gui`, `--thin-gui`, `BILTERM_GUI=1`, a desktop launcher) gets.
+/// `--in-process` wins (also over `--thin-gui`), then `--thin-gui`. Only a bare GUI launch (no
+/// arguments, or just `-G`/`--gui` and/or `-c/--config FILE`) reads `gui_ui_mode`: `"thin"` /
+/// `"in-process"` (case and surrounding blanks ignored) pin it; empty, missing or unknown values fall
+/// back to `default` without a warning. Any other argument (session flags such as `-s`, `new`,
+/// `--fresh`, also `--remote`/`--socket`, which the thin GUI does not take yet) keeps the in-process GUI.
+pub fn choose_gui_with_default(args: &[String], gui_ui_mode: &str, default: UiChoice) -> UiChoice {
+    if has(args, "--in-process") {
+        return UiChoice::InProcess;
+    }
+    if has(args, THIN_GUI_SWITCH) {
+        return UiChoice::Thin;
+    }
+    let bare = args.iter().enumerate().all(|(i, a)| matches!(a.as_str(), "-c" | "--config" | "-G" | "--gui") || (i > 0 && matches!(args[i - 1].as_str(), "-c" | "--config")));
+    if !bare {
+        return UiChoice::InProcess;
+    }
+    let mode = gui_ui_mode.trim();
+    if mode.eq_ignore_ascii_case("thin") {
+        UiChoice::Thin
+    } else if mode.eq_ignore_ascii_case("in-process") {
+        UiChoice::InProcess
+    } else {
+        default
+    }
+}
+
+/// Whether this GUI launch should be the thin GUI (call only for a GUI launch). Never on a platform
+/// without a thin GUI window.
+pub fn gui_selected(args: &[String]) -> bool {
+    if !THIN_GUI_SUPPORTED || has(args, "--in-process") {
+        return false;
+    }
+    let mode = if has(args, THIN_GUI_SWITCH) { String::new() } else { load_config(args).map(|c| c.gui_ui_mode).unwrap_or_default() };
+    choose_gui(args, &mode) == UiChoice::Thin
+}
+
 /// The user's config (`-c FILE` or the default path); `None` when absent or unreadable.
 fn load_config(args: &[String]) -> Option<crate::config::BiltermConfig> {
     let path = config_arg(args).or_else(crate::config::BiltermConfig::default_path)?;
@@ -419,5 +473,90 @@ mod tests {
         assert_eq!(crate::config::BiltermConfig::from_toml_str("auto_reattach = true\n").unwrap().ui_mode, "");
         let c = crate::config::BiltermConfig::from_toml_str("ui_mode = \"thin\"\n").unwrap();
         assert_eq!(c.ui_mode, "thin");
+    }
+
+    #[test]
+    fn gui_ui_mode_defaults_to_empty_and_parses_from_toml() {
+        assert_eq!(crate::config::BiltermConfig::default().gui_ui_mode, "", "empty = in-process until the soak");
+        assert_eq!(crate::config::BiltermConfig::from_toml_str("ui_mode = \"thin\"\n").unwrap().gui_ui_mode, "", "ui_mode never picks the GUI");
+        let c = crate::config::BiltermConfig::from_toml_str("gui_ui_mode = \"thin\"\n").unwrap();
+        assert_eq!((c.gui_ui_mode.as_str(), c.ui_mode.as_str()), ("thin", ""), "gui_ui_mode never picks the TUI");
+        let c = crate::config::BiltermConfig::from_toml_str("gui_ui_mode = \"in-process\"\n").unwrap();
+        assert_eq!(c.gui_ui_mode, "in-process");
+    }
+
+    #[test]
+    fn gui_default_stays_in_process_until_the_soak() {
+        use UiChoice::*;
+        assert_eq!(DEFAULT_GUI_UI, InProcess, "the default flip needs a soak and owner approval (plan 11g)");
+        for a in [&[][..], &["-G"], &["--gui"], &["-G", "-c", "x.toml"], &["--config", "x.toml", "--gui"]] {
+            assert_eq!(choose_gui(&v(a), ""), InProcess, "{a:?}");
+            assert_eq!(choose_gui(&v(a), "bogus"), InProcess, "{a:?}");
+            assert_eq!(choose_gui(&v(a), "thin-gui"), InProcess, "unknown value {a:?}");
+        }
+    }
+
+    #[test]
+    fn gui_ui_mode_pins_a_bare_gui_launch() {
+        use UiChoice::*;
+        for d in [Thin, InProcess] {
+            for a in [&[][..], &["-G"], &["--gui"], &["-G", "-c", "x.toml"], &["-c", "x.toml"]] {
+                assert_eq!(choose_gui_with_default(&v(a), "thin", d), Thin, "{a:?}");
+                assert_eq!(choose_gui_with_default(&v(a), " Thin ", d), Thin, "{a:?}");
+                assert_eq!(choose_gui_with_default(&v(a), "in-process", d), InProcess, "{a:?}");
+                assert_eq!(choose_gui_with_default(&v(a), " IN-PROCESS ", d), InProcess, "{a:?}");
+                assert_eq!(choose_gui_with_default(&v(a), "", d), d, "{a:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn gui_cli_flags_override_gui_ui_mode() {
+        use UiChoice::*;
+        for d in [Thin, InProcess] {
+            for mode in ["", "thin", "in-process", "bogus"] {
+                assert_eq!(choose_gui_with_default(&v(&["--thin-gui"]), mode, d), Thin, "{mode:?}");
+                assert_eq!(choose_gui_with_default(&v(&["--thin-gui", "-c", "x.toml"]), mode, d), Thin, "{mode:?}");
+                assert_eq!(choose_gui_with_default(&v(&["-G", "--in-process"]), mode, d), InProcess, "{mode:?}");
+                assert_eq!(choose_gui_with_default(&v(&["--in-process"]), mode, d), InProcess, "{mode:?}");
+                assert_eq!(choose_gui_with_default(&v(&["--thin-gui", "--in-process"]), mode, d), InProcess, "--in-process wins {mode:?}");
+                assert_eq!(choose_gui_with_default(&v(&["--in-process", "--thin-gui"]), mode, d), InProcess, "--in-process wins {mode:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn gui_session_and_transport_flags_keep_the_in_process_gui() {
+        use UiChoice::*;
+        for d in [Thin, InProcess] {
+            for a in [&["-G", "-s", "ops"][..], &["--gui", "new"], &["-G", "--fresh"], &["-G", "-n"], &["-G", "--remote", "h"], &["-G", "--socket", "/s"], &["-G", "--glass"]] {
+                assert_eq!(choose_gui_with_default(&v(a), "thin", d), InProcess, "{a:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn gui_selected_honours_the_flags_without_a_config() {
+        assert!(!gui_selected(&v(&["-G", "--in-process"])));
+        assert!(!gui_selected(&v(&["--thin-gui", "--in-process"])));
+        assert_eq!(gui_selected(&v(&["--thin-gui"])), THIN_GUI_SUPPORTED);
+        assert_eq!(THIN_GUI_SUPPORTED, cfg!(unix), "Windows waits for the named-pipe transport");
+    }
+
+    #[test]
+    fn gui_selected_reads_gui_ui_mode_from_the_config_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let thin = dir.path().join("thin.toml");
+        let inproc = dir.path().join("inproc.toml");
+        std::fs::write(&thin, "gui_ui_mode = \"thin\"\n").unwrap();
+        std::fs::write(&inproc, "gui_ui_mode = \"in-process\"\n").unwrap();
+        let (t, i) = (thin.to_string_lossy().to_string(), inproc.to_string_lossy().to_string());
+        assert_eq!(gui_selected(&v(&["-G", "-c", &t])), THIN_GUI_SUPPORTED);
+        assert_eq!(gui_selected(&v(&["-c", &t])), THIN_GUI_SUPPORTED, "a desktop launch with only -c FILE");
+        assert!(!gui_selected(&v(&["-G", "-c", &t, "--in-process"])));
+        assert!(!gui_selected(&v(&["-G", "-c", &t, "-s", "ops"])));
+        assert!(!gui_selected(&v(&["-G", "-c", &i])));
+        assert_eq!(gui_selected(&v(&["--thin-gui", "-c", &i])), THIN_GUI_SUPPORTED, "--thin-gui beats the config");
+        assert_eq!(selected(&v(&["-c", &t])), DEFAULT_UI == UiChoice::Thin, "gui_ui_mode leaves the TUI choice alone");
     }
 }

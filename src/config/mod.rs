@@ -115,6 +115,8 @@ pub struct BiltermConfig {
     pub auto_reattach: bool,
     /// Which UI a bare `bilterm` starts: `"thin"` (a thin client of the per-user supervised host `main`) or `"in-process"` (the UI owns the terminals; retained two releases). Empty (default) or unknown = the platform default: thin on Unix, in-process on Windows. `--thin` / `--in-process` override; docs/user-guide chapter 15.
     pub ui_mode: String,
+    /// Which GUI a bare GUI launch (`-G`/`--gui` alone or with `-c FILE`, `BILTERM_GUI=1`, a desktop launcher) opens: `"thin"` (the thin GUI, a window that is a thin client of host `main`, like `--thin-gui`; Linux/X11 and macOS) or `"in-process"` (the GUI owns the terminals). Empty (default) or unknown = in-process (the default flips only after a soak). `--thin-gui` / `--in-process` override; docs/user-guide chapter 17.
+    pub gui_ui_mode: String,
     /// Automatically saves pane/window layout changes to the active layout profile (`true` by default).
     pub layout_autosave: bool,
     /// Workspace layout a fresh start uses: `"tiled"` (default), `"stacked"` or `"tabbed"`. A restored session or layout profile keeps its own saved layout.
@@ -262,6 +264,7 @@ impl Default for BiltermConfig {
             session_restore_processes: false,
             auto_reattach: true,
             ui_mode: String::new(),
+            gui_ui_mode: String::new(),
             layout_autosave: true,
             default_layout_mode: "tiled".to_string(),
             default_layout_profile: DEFAULT_HISTORY_SESSION.to_string(),

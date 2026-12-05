@@ -2,7 +2,7 @@
 source: tests/drawer_classic_parity.rs
 expression: text
 ---
-╔ SESSIONS [D:Left] [M:Push] [P:OnDemand] ═════════════[_][□][X]═╗┌⠿[1] alpha [#1]┐╔⠿[2] beta [#2] ╗
+╔ SESSIONS [D:Left] [M:Push] [P:OnDemand] ═════════════[_][□][X]═╗┌⠿ #1 ─ alpha… ─┐╔⠿ #2 ═ ● ═ b… ═╗
 ║[D:Left] [M:Push] [P:OnDemand] [+Win] [+Sess]                   ║│A┌╣ BILTERM 3┐ │║B╔╣ BILTERM 3╗ ║
 ║◈ SESSION [default]                                             ║│ │==>        │ │║ ║==>        ║ ║
 ║╰─ WINDOW: TILED SPLITS                                         ║│ └───────────┘ │║ ╚═══════════╝ ║
@@ -32,4 +32,4 @@ expression: text
 ║                                                                ║│               │║               ║
 ║[+Win][+Sess] JK:Move <>:Par F7                                 ║│3270-OIA│ ● REA│║3270-OIA│ ● REA║
 ╚════════════════════════════════════════════════════════════════◢└───────────────◢╚═══════════════◢
-style-digest: 6e904bcd8162b60e
+style-digest: e6162669a9b8158a

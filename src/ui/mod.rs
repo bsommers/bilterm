@@ -48,6 +48,7 @@ pub mod menu_model;
 pub mod modals;
 pub mod occlusion;
 pub mod pane_actions;
+pub mod pane_frame;
 pub mod oia;
 pub mod pixel_canvas;
 pub mod navigator;
@@ -204,7 +205,9 @@ impl Widget for CompositePaneWidget<'_> {
                         }
                     }
                 }
-                if tui_true_pixel {
+                // A host compose for a GUI client (11c/11d) collects the placement as well: the
+                // cells are blank there, the client paints the pixels.
+                if tui_true_pixel || (is_gui && tui_media_gfx::collecting() && !self.pane.is_prompt_visible()) {
                     tui_media_gfx::record_placement(self.pane.id(), false, body, Some((page_bg, page_fg)));
                 }
             } else {
@@ -233,7 +236,7 @@ impl Widget for CompositePaneWidget<'_> {
                         }
                     }
                 }
-                if tui_true_pixel {
+                if tui_true_pixel || (is_gui && tui_media_gfx::collecting() && !self.pane.is_prompt_visible()) {
                     tui_media_gfx::record_placement(self.pane.id(), true, body, None);
                 }
             } else {
@@ -595,7 +598,7 @@ fn render_output_canvas(
 
 /// Multi-pane workspace compositor (`WM-01..05`, `UI-01..05`) rendering:
 /// 1. Tiled H/V splits (`SplitTree`) or overlapping z-order stacked windows (`ZStack`) in ascending z-order
-/// 2. Borland Turbo Vision window frames (`╔═[1] PANE #1 ═╗` active / `┌─[2] PANE #2 ─┐` inactive) and translucent drop shadows
+/// 2. Window frames with an id chip on every pane (`╔⠿ #1 ═ ● ACTIVE ═ PANE #1 ═╗` focused / `┌⠿ #2 ─ PANE #2 ─┐`, `pane_frame`) and drop shadows
 /// 3. Top-anchored persistent Guake/Quake-style drop-down `QuickTerminal` overlay (`[Q] QUAKE QUICK TERM [~]`)
 /// 4. Optional bottom 1-row Borland DOS Function-Key bar (`F1 Help  F2 SplitH ...`)
 pub struct WorkspaceWidget<'a> {
@@ -677,14 +680,15 @@ impl Widget for WorkspaceWidget<'_> {
                 } else if cfg.snazzy_mode {
                     visual_style::format_snazzy_window_title(self.wm, pane, id, &z_badge, lock_tag)
                 } else {
-                    format!("[{id}] {}{lock_tag} ({z_badge})", pane.title())
+                    format!("{}{lock_tag} ({z_badge})", pane.title())
                 };
                 let non_legacy = design::AppearanceProfile::resolve(cfg) != design::AppearanceProfile::Legacy;
                 let show_title = match cfg.appearance.title {
                     Some(policy) if non_legacy => policy.shows(is_active),
                     _ => shell::effective_display_mode(cfg) != DisplayMode::Focus,
                 };
-                let frame_title = if show_title { frame_title } else { String::new() };
+                // The id chip carries `#id`; drop the ` [#id]` suffix pane titles embed.
+                let frame_title = if show_title { frame_title.replacen(&format!(" [#{id}]"), "", 1) } else { String::new() };
                 let frame_title = if self.wm.find_is_selected(id) { format!("{frame_title} [FOUND]") } else { frame_title };
                 let frame_title = match self.wm.pane_mail_view(id, std::time::Instant::now()) {
                     Some(v) => pane_mail_ui::with_badge(&frame_title, cfg, &v),
@@ -715,10 +719,21 @@ impl Widget for WorkspaceWidget<'_> {
                 } else if non_legacy && cfg.appearance.focus_ring {
                     frame_palette.active_border_fg = design::DesignTokens::from_palette(&pane_palette).accent;
                 }
-                chrome::render_borland_frame_ext(
-                    outer, &frame_title, is_active, chrome_style.resolve_outline(cfg),
-                    chrome_style.resolve_bold(cfg), &frame_palette, &glyphs, buf,
+                // Focus chrome (id/status chips, heavy bold outline on the focused pane) is on unless
+                // a non-Legacy look hides pane titles outright (`:chrome title none`, `--minimal`).
+                let emphasis = !(non_legacy && cfg.appearance.title == Some(design::TitlePolicy::None));
+                let outline = pane_frame::focus_outline(chrome_style.resolve_outline(cfg), is_active && emphasis, frame_palette.is_modern_look());
+                chrome::render_pane_frame_base(
+                    outer, is_active, outline, chrome_style.resolve_bold(cfg) || (is_active && emphasis),
+                    &frame_palette, &glyphs, buf,
                 );
+                let tmux = self.wm.tmux_pane_of(id);
+                let bar = pane_frame::TopBar {
+                    id, tmux: tmux.as_deref(), name: self.wm.agent_mail().name_for_pane(id), title: &frame_title,
+                    active: is_active, lights: cfg.is_modern(),
+                    chips: emphasis,
+                };
+                let bar_end = pane_frame::render_top_bar(outer, &bar, &frame_palette, &glyphs, buf);
                 drag_zones::render_grip(self.wm, id, outer, &frame_palette, &glyphs, buf);
                 if self.wm.find_is_flashing(id) {
                     crate::ui::find_flash::highlight_border(buf, outer);
@@ -729,7 +744,7 @@ impl Widget for WorkspaceWidget<'_> {
                 if self.wm.coord_style() != crate::wm::coordinates::CoordDisplayStyle::Off
                     && let Some(badge) = self.wm.coord_of(id).and_then(|c| c.format(self.wm.coord_style()))
                 {
-                    coord_badge::render_coord_badge(outer, &frame_title, &badge, &frame_palette, &glyphs, buf);
+                    coord_badge::render_coord_badge_after(outer, bar_end, &badge, &frame_palette, &glyphs, buf);
                 }
                 if is_active {
                     pane_actions::render(cfg, outer, &pane_palette, buf);

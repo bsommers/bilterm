@@ -1061,8 +1061,8 @@ fn pin_scale_fixed_keeps_navigator_visible_and_reflows() {
         assert_eq!(wm.drawer_rect(area).unwrap().width, 28);
         assert_eq!(wm.effective_workspace_area(area), Rect::new(28, 0, 72, 30), "Push layout reflows the panes");
         let lines = buffer_lines(&render(&wm, area));
-        let title = line_of(&lines, "[1] alpha");
-        let col = title.char_indices().position(|(i, _)| title[i..].starts_with("[1] alpha")).unwrap();
+        let title = line_of(&lines, " #1 ");
+        let col = title.char_indices().position(|(i, _)| title[i..].starts_with(" #1 ")).unwrap();
         assert!(col > 28, "pane windows start right of the 28-col drawer, title at column {col}");
     });
 }
