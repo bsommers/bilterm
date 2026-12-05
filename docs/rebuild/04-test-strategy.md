@@ -313,7 +313,7 @@ Standing rules distilled: polling with a deadline (`wait_until`) instead of slee
 | tmux safety | no `kill-session`, `kill-server`, `kill-window` string may appear in `src/tmux/*`, `src/wm/tmux_link.rs`, `tmux_io.rs`, `tmux_flow.rs`, `tmux_remote.rs`, `src/remote/mod.rs` | source scan | tests/tmux_link_transcripts.rs |
 | menu strings | every `:wmode`, `:menu open`, `:keys` string literal in `src/ui/modals.rs`/`src/ui/menu_model.rs` must parse and lower to `Action::WindowMode|MenuOpen|Keys` | source scan | tests/phase63_keys_surface_parity.rs |
 | MCP editor tool | `src/api/mcp.rs` must contain the literal `"bilterm_editor" => Some(Self::editor_method` | `include_str!` | tests/editor_surface_parity.rs |
-| golden immutability | 11 classic drawer goldens committed exactly once and clean | `scripts/check_classic_goldens.sh` | tests/snapshots/drawer_classic_parity__*.snap |
+| golden gate | 11 classic drawer goldens committed and clean, no pending .snap.new (re-bless allowed; content checked by drawer_classic_parity) | `scripts/check_classic_goldens.sh` | tests/snapshots/drawer_classic_parity__*.snap |
 | doc coverage | verb lists in `src/pane/completion.rs` appear in user-guide chapters | the four `check_phase*_doc_coverage.sh` (manual) | scripts/ |
 | clippy | `-D warnings` over all targets, plus `--features dos` for lib/bins | stages `clippy`, `dos` | scripts/verify.sh |
 

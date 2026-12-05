@@ -1,7 +1,8 @@
 //! Phase 50.1-11: disk half of the registry (saved sessions, history.log) in tempdirs.
 //!
 //! `config.session_dir` / `config.history_dir` point at tempdirs, so no test reads or writes the
-//! real state directories (and none depends on `XDG_STATE_HOME`).
+//! real state directories (and none depends on `XDG_STATE_HOME`). `XDG_RUNTIME_DIR` is a private
+//! tempdir, so live daemons of the developer's own bilterm are not listed.
 
 use std::fs;
 use std::path::PathBuf;
@@ -16,6 +17,19 @@ use bilterm::wm::registry::{
 use bilterm::wm::{SplitDirection, WindowManager};
 use tempfile::TempDir;
 
+static RUNTIME: std::sync::OnceLock<TempDir> = std::sync::OnceLock::new();
+
+/// Session listing also enumerates running daemons under `$XDG_RUNTIME_DIR`; point it at a private
+/// empty dir once per process so a bilterm the developer has running never shows up in the rows.
+fn private_runtime_dir() {
+    RUNTIME.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        // SAFETY-equivalent: runs exactly once, before any fixture reads the runtime dir.
+        unsafe { std::env::set_var("XDG_RUNTIME_DIR", dir.path()) };
+        dir
+    });
+}
+
 struct Fix {
     wm: WindowManager,
     sessions: TempDir,
@@ -23,6 +37,7 @@ struct Fix {
 }
 
 fn fixture() -> Fix {
+    private_runtime_dir();
     let sessions = tempfile::tempdir().unwrap();
     let history = tempfile::tempdir().unwrap();
     let mut wm = WindowManager::new_headless(24, 80);

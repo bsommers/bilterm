@@ -16,11 +16,14 @@ fn init_env() {
     INIT.call_once(|| {
         let dir = std::env::temp_dir().join(format!("bilterm-p50-1-reg-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(dir.join("run")).unwrap();
         unsafe {
             std::env::set_var("XDG_CONFIG_HOME", dir.join("config"));
             std::env::set_var("XDG_STATE_HOME", dir.join("state"));
             std::env::set_var("XDG_DATA_HOME", dir.join("data"));
+            // Session listing also enumerates running daemons under the runtime dir; a private one
+            // keeps a bilterm the developer has running out of the results.
+            std::env::set_var("XDG_RUNTIME_DIR", dir.join("run"));
         }
     });
 }
