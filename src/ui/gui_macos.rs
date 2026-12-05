@@ -9,6 +9,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 pub mod thin_cocoa;
+mod thin_live;
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr::null_mut;

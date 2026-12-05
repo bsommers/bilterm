@@ -9,6 +9,11 @@
 //!   `backingScaleFactor` (the Retina scale is the macOS DPI: 72 x scale).
 //! - Painting: [`compose_frame`] turns the session's grid, surfaces and notice into the frame the
 //!   CoreText canvas rasterizes.
+//! - Live resize: while the user drags the window edge the window repaints at every new size,
+//!   but [`ResizeGate`] sends the new grid to the host at most every [`LIVE_RESIZE_GAP`], and the
+//!   last one when the drag ends ([`gate_resize`]).
+
+use std::time::{Duration, Instant};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::layout::Rect;
@@ -179,7 +184,8 @@ impl MacGeometry {
         scale_dpi(self.scale)
     }
 
-    fn resize_event(&self) -> FromWindow {
+    /// The current grid as a resize message.
+    pub fn resize_event(&self) -> FromWindow {
         let (px_w, px_h) = self.win_px();
         FromWindow::Resize { cols: self.grid.0, rows: self.grid.1, px_w, px_h }
     }
@@ -263,6 +269,59 @@ impl MacGeometry {
         let py = ((h - y) * self.scale) as i32;
         Some(crate::ui::gui_window::pixel_to_cell_coords(px, py, self.cell.0, self.cell.1, Rect::new(0, 0, self.grid.0, self.grid.1)))
     }
+}
+
+/// The shortest gap between two grid changes sent to the host during a live-resize drag.
+pub const LIVE_RESIZE_GAP: Duration = Duration::from_millis(50);
+
+/// Rate limit for the grid changes a live-resize drag produces: the host re-lays out (and
+/// re-sizes its PTYs) per message, so during the drag at most one per [`LIVE_RESIZE_GAP`]
+/// goes out and the latest held one follows when the gap has passed or the drag ends. Outside a
+/// drag every change goes out at once.
+#[derive(Debug, Default)]
+pub struct ResizeGate {
+    last_sent: Option<Instant>,
+    held: bool,
+}
+
+impl ResizeGate {
+    fn due(&self, now: Instant, live: bool) -> bool {
+        !live || self.last_sent.is_none_or(|t| now.saturating_duration_since(t) >= LIVE_RESIZE_GAP)
+    }
+
+    /// A new grid is ready: `true` to send it now, `false` when it is held for [`Self::poll`].
+    pub fn admit(&mut self, now: Instant, live: bool) -> bool {
+        let due = self.due(now, live);
+        if due {
+            self.last_sent = Some(now);
+        }
+        self.held = !due;
+        due
+    }
+
+    /// `true` when a held grid is due now (the gap passed, or the drag ended).
+    pub fn poll(&mut self, now: Instant, live: bool) -> bool {
+        if !self.held || !self.due(now, live) {
+            return false;
+        }
+        self.held = false;
+        self.last_sent = Some(now);
+        true
+    }
+
+    /// Whether a grid change is waiting to be sent.
+    pub fn is_holding(&self) -> bool {
+        self.held
+    }
+}
+
+/// The grid messages to send after one re-measure: `sized` is what [`MacGeometry::set_view`]
+/// produced ([`ViewChange::Resized`]); `live` is whether a resize drag is in progress.
+pub fn gate_resize(geo: &MacGeometry, gate: &mut ResizeGate, sized: Vec<FromWindow>, now: Instant, live: bool) -> Vec<FromWindow> {
+    if !sized.is_empty() {
+        return if gate.admit(now, live) { sized } else { Vec::new() };
+    }
+    if gate.poll(now, live) { vec![geo.resize_event()] } else { Vec::new() }
 }
 
 /// Builds the frame the canvas paints: the composed grid at the window's cell size, the pixel
