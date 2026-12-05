@@ -501,9 +501,12 @@ impl WindowManager {
         }
         // Particles move fast while the newest event is fresh; afterwards the edge brightness decays
         // slowly over the fade window, which only needs an occasional redraw.
+        // One more redraw after the fade window ends, so the last frame shows the edge at its floor
+        // instead of freezing it up to one interval brighter (stale edge).
+        let settle = self.config.agents_window.edge_fade() + FADE_REDRAW_INTERVAL;
         let interval = match self.traffic().latest_at().map(|at| now.saturating_duration_since(at)) {
             Some(age) if age < FLOW_WINDOW => ANIM_INTERVAL,
-            Some(age) if age < self.config.agents_window.edge_fade() => FADE_REDRAW_INTERVAL,
+            Some(age) if age < settle => FADE_REDRAW_INTERVAL,
             _ => return false,
         };
         let due = self.agents.last_anim.is_none_or(|t| now.saturating_duration_since(t) >= interval);

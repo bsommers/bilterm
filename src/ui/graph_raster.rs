@@ -198,9 +198,100 @@ pub fn label_cell(node: &SceneNode, rect: Rect) -> Option<(u16, u16, String)> {
     Some((x, cy, text))
 }
 
+/// Cell (relative to the graph rect) of the node dot, the same cell the braille sink draws it in.
+pub fn node_dot_cell(node: &SceneNode, rect: Rect) -> (u16, u16) {
+    let (px, py) = node_px(node.pos, f32::from(rect.width) * 2.0, f32::from(rect.height) * 4.0);
+    (
+        ((px / 2.0).floor() as i64).clamp(0, i64::from(rect.width.max(1)) - 1) as u16,
+        ((py / 4.0).floor() as i64).clamp(0, i64::from(rect.height.max(1)) - 1) as u16,
+    )
+}
+
+/// `true` when the span `x0..x1` on row `y` is free of placed labels (kept one cell apart) and of
+/// other nodes' dots.
+fn span_free(labels: &[Vec<(u16, u16)>], dots: &[(usize, u16, u16)], own: usize, y: u16, x0: u16, x1: u16) -> bool {
+    let row = &labels[usize::from(y)];
+    let clear_of_labels = row.iter().all(|&(a, b)| x1 < a || x0 > b);
+    let clear_of_dots = dots.iter().all(|&(i, dx, dy)| i == own || dy != y || dx < x0 || dx >= x1);
+    clear_of_labels && clear_of_dots
+}
+
+/// Collision-free label placement for every node of `scene` in `rect`, index-aligned with
+/// `scene.nodes` (`None`: the label did not fit and is hidden; the dot stays clickable).
+///
+/// A label prefers the row under its dot, centred ([`label_cell`]); when that overlaps an earlier
+/// label or another node's dot it tries shifted columns, then the rows above and further below,
+/// then shorter text (at least 2 chars). The selected node is placed first so its label always
+/// shows, then live nodes before closed panes, in scene order. The renderers and the mouse
+/// hit-test all use this one function, so what is drawn is what is clickable.
+pub fn label_cells(scene: &GraphScene, rect: Rect) -> Vec<Option<(u16, u16, String)>> {
+    let n = scene.nodes.len();
+    let mut out: Vec<Option<(u16, u16, String)>> = vec![None; n];
+    if rect.width == 0 || rect.height == 0 {
+        return out;
+    }
+    let dots: Vec<(usize, u16, u16)> = scene
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, node)| {
+            let (x, y) = node_dot_cell(node, rect);
+            (i, x, y)
+        })
+        .collect();
+    let mut labels: Vec<Vec<(u16, u16)>> = vec![Vec::new(); usize::from(rect.height)];
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|&i| (!scene.nodes[i].selected, scene.nodes[i].closed, i));
+    for i in order {
+        let node = &scene.nodes[i];
+        let Some((pref_x, pref_y, full)) = label_cell(node, rect) else {
+            continue;
+        };
+        let (dot_x, dot_y) = (dots[i].1, dots[i].2);
+        let chars: Vec<char> = full.chars().collect();
+        let full_w = UnicodeWidthStr::width(full.as_str()) as u16;
+        let mut rows: Vec<u16> = vec![pref_y];
+        for cand in [i32::from(dot_y) - 1, i32::from(dot_y) + 2, i32::from(dot_y) - 2, i32::from(dot_y) + 3] {
+            if let Ok(r) = u16::try_from(cand)
+                && r < rect.height
+                && !rows.contains(&r)
+            {
+                rows.push(r);
+            }
+        }
+        let mut widths: Vec<usize> = vec![chars.len()];
+        for w in [chars.len() * 2 / 3, 2] {
+            if w >= 2 && w < *widths.last().unwrap_or(&0) {
+                widths.push(w);
+            }
+        }
+        let placed = widths.iter().find_map(|&keep| {
+            let text: String = chars[..keep].iter().collect();
+            let tw = if keep == chars.len() { full_w } else { UnicodeWidthStr::width(text.as_str()) as u16 };
+            let max_x = rect.width.saturating_sub(tw);
+            let centre = if keep == chars.len() { pref_x } else { dot_x.saturating_sub(tw / 2).min(max_x) };
+            rows.iter().find_map(|&y| {
+                (0..=tw / 2 + 2).find_map(|d| {
+                    [i32::from(centre) - i32::from(d), i32::from(centre) + i32::from(d)]
+                        .into_iter()
+                        .filter_map(|x| u16::try_from(x).ok())
+                        .find(|&x| x <= max_x && span_free(&labels, &dots, i, y, x, x + tw))
+                        .map(|x| (x, y, text.clone(), tw))
+                })
+            })
+        });
+        if let Some((x, y, text, tw)) = placed {
+            labels[usize::from(y)].push((x, x + tw));
+            out[i] = Some((x, y, text));
+        }
+    }
+    out
+}
+
 /// Clears `rect` to spaces on the window background and writes the node labels, selected nodes
-/// reversed and bold. Shared by the terminal sink and the GUI texture pass, so both show the same
-/// text; the GUI then draws the graph itself underneath as pixels.
+/// reversed and bold, closed panes muted. Shared by the terminal sink and the GUI texture pass, so
+/// both show the same text; the GUI then draws the graph itself underneath as pixels. With no edge
+/// at all an empty-state hint sits on the top row (labels win where they meet it).
 pub fn render_graph_labels(scene: &GraphScene, rect: Rect, buf: &mut Buffer, palette: &ThemePalette) {
     let rect = rect.intersection(buf.area);
     if rect.width == 0 || rect.height == 0 {
@@ -217,19 +308,86 @@ pub fn render_graph_labels(scene: &GraphScene, rect: Rect, buf: &mut Buffer, pal
             }
         }
     }
+    if scene.edges.is_empty() {
+        let hint = [EMPTY_HINT_LONG, EMPTY_HINT_SHORT]
+            .into_iter()
+            .find(|h| h.len() <= usize::from(rect.width));
+        if let Some(hint) = hint {
+            let muted = Style::default().fg(tokens.text_muted).bg(palette.window_frame_bg);
+            buf.set_stringn(rect.x, rect.y, hint, usize::from(rect.width), muted);
+        }
+    }
 
-    for node in &scene.nodes {
-        let Some((lx, ly, text)) = label_cell(node, rect) else {
+    for (node, cell) in scene.nodes.iter().zip(label_cells(scene, rect)) {
+        let Some((lx, ly, text)) = cell else {
             continue;
         };
-        let rgb = colours.state_rgb(node.state);
-        let mut style = Style::default()
-            .fg(Color::Rgb(rgb.0, rgb.1, rgb.2))
-            .bg(palette.window_frame_bg);
+        let fg = if node.closed {
+            tokens.text_muted
+        } else {
+            let rgb = colours.state_rgb(node.state);
+            Color::Rgb(rgb.0, rgb.1, rgb.2)
+        };
+        let mut style = Style::default().fg(fg).bg(palette.window_frame_bg);
         if node.selected {
             style = style.add_modifier(Modifier::REVERSED | Modifier::BOLD);
         }
         buf.set_stringn(rect.x + lx, rect.y + ly, &text, usize::from(rect.width - lx), style);
+    }
+}
+
+/// Empty-state hint of the graph pane (no pair has communicated yet).
+pub const EMPTY_HINT_LONG: &str = "no agent traffic yet - try :agents demo";
+/// Shorter empty-state hint for narrow graph panes.
+pub const EMPTY_HINT_SHORT: &str = "no traffic yet";
+
+/// State legend entries: `(state, short word, long word)`.
+const LEGEND: [(Option<AgentState>, &str, &str); 5] = [
+    (Some(AgentState::Working), "work", "working"),
+    (Some(AgentState::Blocked), "wait", "blocked"),
+    (Some(AgentState::Idle), "idle", "idle"),
+    (Some(AgentState::Done), "done", "done"),
+    (Some(AgentState::Errored), "err", "errored"),
+];
+/// Edge part of the legend, appended when the row has room.
+const LEGEND_EDGES: &str = "brighter edge = more recent";
+
+/// Draws the one-row graph legend into `rect`: node colours by agent state (long words when they
+/// all fit, else short ones; entries that do not fit are dropped), then the edge-brightness note.
+pub fn render_graph_legend(rect: Rect, buf: &mut Buffer, palette: &ThemePalette, ascii: bool) {
+    let rect = rect.intersection(buf.area);
+    if rect.width == 0 || rect.height == 0 {
+        return;
+    }
+    let colours = GraphColours::from_palette(palette);
+    let tokens = DesignTokens::from_palette(palette);
+    let bg = palette.window_frame_bg;
+    let muted = Style::default().fg(tokens.text_muted).bg(bg);
+    for x in rect.x..rect.x + rect.width {
+        if let Some(cell) = buf.cell_mut((x, rect.y)) {
+            cell.set_symbol(" ");
+            cell.set_style(muted);
+        }
+    }
+    let dot = if ascii { "*" } else { "●" };
+    let long_w: usize = LEGEND.iter().map(|(_, _, l)| l.len() + 2).sum::<usize>() - 1;
+    let long = long_w <= usize::from(rect.width);
+    let right = rect.x + rect.width;
+    let mut x = rect.x;
+    for (state, short, full) in LEGEND {
+        let word = if long { full } else { short };
+        let w = 1 + word.len() as u16;
+        if x + w > right {
+            return;
+        }
+        let rgb = colours.state_rgb(state);
+        buf.set_string(x, rect.y, dot, Style::default().fg(Color::Rgb(rgb.0, rgb.1, rgb.2)).bg(bg));
+        buf.set_string(x + 1, rect.y, word, muted);
+        x += w + 1;
+    }
+    let edge_w = LEGEND_EDGES.len() as u16;
+    if x + 1 + edge_w <= right {
+        buf.set_string(x + 1, rect.y, LEGEND_EDGES, muted);
     }
 }
 

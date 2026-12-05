@@ -1,0 +1,46 @@
+---
+source: tests/agents_traffic_audit.rs
+expression: "window_text(&wm, area)"
+---
+╔ AGENT TRAFFIC ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════◇═[_][□][X]═╗
+║                                                                                      ◂  conversation                                          ▼ follow [copy]║
+║                                                                                      │[agent] [pair] [/] [clear]                                             ║
+║    ⢀⣼⣼⣴                                                            ⢠⣼⣼⣴      ⣠⣾⣽⣔    │ -- alice→bob message: status?                                         ║
+║    dave                                                            ⠂you⣰⣰⠼⠜⠏⠇api⠇    │ -- bob→carol message: status?                                         ║
+║     ⡗ ⢫⡐                                                          ⢀⣠⡸⠞⠇⠁⠋⢴⡀          │ -- carol→dave message: status?                                        ║
+║     ⢵  ⢯⡀                                                      ⢀⣠⠜⠇⠁     ⠂⠭⣐         │ -- dave→erin message: status?                                         ║
+║    ⢠⣾⣽⣽⠂⣵                                                    ⢀⡸⠇⠁          ⠋⣴        │ -- erin→frank message: status?                                        ║
+║    erin ⢫⡐                                                 ⢀⡸⠇              ⠊⣵       │ -- frank→grace message: status?                                       ║
+║    ⣪⠕   ⠪⣕                                                ⣨⠇                 ⠪⡔      │ -- grace→heidi message: status?                                       ║
+║    ⡟     ⣵                                              ⢀⡾⠁                   ⢿      │ -- heidi→ivan message: status?                                        ║
+║   ⢨⡕     ⣼                     ⣀⣠⣰⠼⠼⠎⠏⠏⠏⠏⠏⠏⠏⠏⠭⠼⢴⣰⣀⡀    ⢠⡟                     ⢪⡕     │ -- ivan→judy message: status?                                         ║
+║   ⠊⣵     ⡑            ⣀⣀⣀⣠⣸⣾⣽⣼⠏⠃⠁                ⠃⠋⠭⠴⣸⣼⣐                      ⢪⡕     │ -- judy→mallory message: status?                                      ║
+║    ⢿⡀   ⢠⡗      ⢀⣠⡰⠼⠏⠏⠃⠃⠃ bob⠅                   ⢀⣀⣰alice⣐⡀                  ⣨⣾⣽⣵    │ -- mallory→niaj message: status?                                      ║
+║    ⠊⣵   ⣪⠕   ⣠⡸⠞⠃⠁                            ⣀⡰⠜⠇⠁      ⠂⠋⠏⠼⢴⣰⣐⣀⣀⣀⣀⣀⣀⣀⣀⣰⣰⠸⠜niaj⣕    │ -- niaj→alice message: status?                                        ║
+║    ⢠⣾⣼⣽⢀⡿ ⢀⡸⠎⠁                             ⢀⡸⠞⠃                ⠂⠃⠃⠃⠃⠃⠃⠃⠃        ⢯⡐   │ -- alice→grace message: plan                                          ║
+║    frank⢅⡸⠇                              ⣠⠸⠇                                     ⣽   │ -- api→alice exec: make test                                          ║
+║       ⣪⣽⡇                              ⢠⠞⠁                                       ⢪⡔  │ -- you→niaj broadcast: ls                                             ║
+║     ⣰⣼⣟⠃⠭⣐                           ⢀⡸⠇                                         ⠪⡕  │                                                                       ║
+║    ⠊⢿⠿⡿  ⠋⢴⡀                        ⢠⡞⠁                                           ⡕  │                                                                       ║
+║    carol   ⠋⢴⡀                     ⣨⠗                                            ⢨⡕  │                                                                       ║
+║              ⠋⠼⣐                  ⣨⠗                                             ⢪⠕  │                                                                       ║
+║                ⠂⠏⢴⣐⡀             ⢠⡗                                             ⢀⡿   │                                                                       ║
+║                   ⠂⠋⠭⢴⣐⣀        ⢀⡿                                              ⣺⠅   │                                                                       ║
+║                        ⠃⠋⠍⠼⠴⣰⣰⣐⣸⣾⣵                                           ⢀⣰⣸⡗    │                                                                       ║
+║                               grace                                          ⠪⢿⡿⡟    │                                                                       ║
+║                                 ⠪⣕                                         mallory   │                                                                       ║
+║                                  ⢯⡐                                             ⠪⣕   │                                                                       ║
+║                                  ⠂⢽                                              ⢿   │                                                                       ║
+║                                   ⠊⣵                                             ⢪⡕  │                                                                       ║
+║                                    ⠂⢵⡀                                           ⢪⡕  │                                                                       ║
+║                                     ⠂⠭⡐                                          ⢪⡕  │                                                                       ║
+║                                       ⠋⢴⡀                                        ⣪⠕  │                                                                       ║
+║                                         ⠋⢴⡀                                  ⣼⣼⣽⢀⡿   │                                                                       ║
+║                                           ⠃⠭⣐⡀                             ⣀ivan⣺⠅   │                                                                       ║
+║                                              ⠋⠭⢰⣀⣰⣰⡀                   ⣀⣰⠼⠏⠁ ⢀⣰⣐⡗    │                                                                       ║
+║                                                 ⠫⢿⡿⡽⣰⣰⣀⣀⡀       ⣀⣀⣠⣰⡸⠜⠏⠃     ⠪⢿⡿⡟    │                                                                       ║
+║                                                heidi  ⠂⠃⠃⠋⠏⠏⠏⠏⠏⠇⠃⠃⠁         judy     │                                                                       ║
+║                                                                                      │                                                                       ║
+║                                                                                      │                                                                       ║
+║●working ●blocked ●idle ●done ●errored  brighter edge = more recent                   │  send as me ▸ disabled: use :agent send <to> <text>             [send]║
+╚══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════◢

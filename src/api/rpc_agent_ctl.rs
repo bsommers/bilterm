@@ -46,7 +46,7 @@ impl AutomationControlPlane {
         self.wm.agent_state(id).map_or("unknown", |st| st.as_str())
     }
 
-    fn traffic_source(&mut self, params: &JsonValue) -> Result<TrafficEndpoint, String> {
+    pub(super) fn traffic_source(&mut self, params: &JsonValue) -> Result<TrafficEndpoint, String> {
         match params.get("from_pane").and_then(JsonValue::as_usize) {
             Some(from) if self.wm.pane_mut(from).is_some() => Ok(TrafficEndpoint::Pane(from)),
             Some(from) => Err(format!("from_pane #{from} not found")),

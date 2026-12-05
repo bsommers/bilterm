@@ -10,7 +10,7 @@ use ratatui::layout::Rect;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::agents_ui::split_panes;
-use crate::ui::graph_raster::{curve_controls, label_cell, node_px};
+use crate::ui::graph_raster::{curve_controls, label_cells, node_px};
 use crate::wm::panel_dock::DockPanel;
 use crate::wm::agents_window::{GraphDir, GraphSelection, MIN_WINDOW, NodeKey, SceneNode};
 use crate::wm::{WindowManager, WindowResizeEdge, rect_contains};
@@ -19,6 +19,9 @@ use crate::wm::{WindowManager, WindowResizeEdge, rect_contains};
 pub const SPLITTER_RANGE: (u16, u16) = (20, 80);
 /// Fallback nudge when the window is not visible (permille).
 const DEFAULT_NUDGE_PM: i32 = 20;
+
+/// Smallest graph pane `(cols, rows)` that gives up its bottom row to the legend.
+pub const LEGEND_MIN_GRAPH: (u16, u16) = (16, 8);
 
 /// Window regions shared by rendering and hit-testing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,8 +32,10 @@ pub struct AgentsPaneRects {
     pub inner: Rect,
     /// Top frame row (title and badges).
     pub title_row: Rect,
-    /// Node graph pane.
+    /// Node graph pane (above the legend row when there is one).
     pub graph: Rect,
+    /// One-row colour legend under the graph; zero-sized when the graph pane is too small.
+    pub legend: Rect,
     /// Column of the vertical divider.
     pub splitter_col: u16,
     /// Conversation (bus event) pane.
@@ -149,12 +154,18 @@ impl WindowManager {
         if inner.width < 6 || inner.height < 1 {
             return None;
         }
-        let (graph, splitter_col, snoop) = split_panes(inner, self.agents_window().splitter_pct);
+        let (mut graph, splitter_col, snoop) = split_panes(inner, self.agents_window().splitter_pct);
+        let mut legend = Rect::new(graph.x, graph.y + graph.height, 0, 0);
+        if graph.height >= LEGEND_MIN_GRAPH.1 && graph.width >= LEGEND_MIN_GRAPH.0 {
+            graph.height -= 1;
+            legend = Rect::new(graph.x, graph.y + graph.height, graph.width, 1);
+        }
         Some(AgentsPaneRects {
             outer,
             inner,
             title_row: Rect::new(outer.x, outer.y, outer.width, 1),
             graph,
+            legend,
             splitter_col,
             snoop,
         })
@@ -183,16 +194,20 @@ impl WindowManager {
         if col == rects.splitter_col {
             return AgentsHit::Splitter;
         }
+        if rect_contains(rects.legend, col, row) {
+            return AgentsHit::Graph;
+        }
         if !rect_contains(rects.graph, col, row) {
             return AgentsHit::Snoop;
         }
         let scene = self.agents_graph_scene();
         let (rel_c, rel_r) = (i32::from(col - rects.graph.x), i32::from(row - rects.graph.y));
-        for node in &scene.nodes {
+        let labels = label_cells(&scene, rects.graph);
+        for (node, label) in scene.nodes.iter().zip(labels) {
             if node_dot_cell(node, rects.graph) == (rel_c, rel_r) {
                 return AgentsHit::Node(node.key.clone());
             }
-            if let Some((lx, ly, text)) = label_cell(node, rects.graph) {
+            if let Some((lx, ly, text)) = label {
                 let width = UnicodeWidthStr::width(text.as_str()) as i32;
                 if i32::from(ly) == rel_r && rel_c >= i32::from(lx) && rel_c < i32::from(lx) + width {
                     return AgentsHit::Node(node.key.clone());
