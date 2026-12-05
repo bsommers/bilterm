@@ -152,3 +152,66 @@ fn composed_frame_paints_cells_at_the_window_cell_size_with_the_notice_on_top() 
     assert!(out.glyphs.iter().any(|r| r.row == 2), "notice glyphs on the bottom row");
     assert!(out.glyphs.iter().any(|r| (r.col, r.row) == (0, 0)), "cells above the notice stay");
 }
+
+fn grid_of(ev: &[FromWindow]) -> Option<(u16, u16)> {
+    match ev {
+        [FromWindow::Resize { cols, rows, .. }] => Some((*cols, *rows)),
+        _ => None,
+    }
+}
+
+#[test]
+fn resize_gate_sends_at_once_outside_a_drag_and_throttles_during_one() {
+    let t0 = Instant::now();
+    let ms = |n: u64| t0 + Duration::from_millis(n);
+    let mut gate = ResizeGate::default();
+    // Not live: every change goes out, nothing held.
+    assert!(gate.admit(t0, false) && gate.admit(ms(1), false));
+    assert!(!gate.is_holding() && !gate.poll(ms(2), false));
+    // Live: the first change after a quiet gap goes out, the next within the gap is held.
+    let mut gate = ResizeGate::default();
+    assert!(gate.admit(t0, true));
+    assert!(!gate.admit(ms(10), true) && gate.is_holding());
+    assert!(!gate.admit(ms(30), true), "still inside the gap");
+    assert!(!gate.poll(ms(49), true), "held until the gap passes");
+    assert!(gate.poll(ms(50), true), "the held grid goes out once the gap has passed");
+    assert!(!gate.is_holding() && !gate.poll(ms(200), true), "nothing left to send");
+    // A held change goes out as soon as the drag ends, gap or not.
+    assert!(!gate.admit(ms(60), true));
+    assert!(gate.poll(ms(61), false));
+    assert!(!gate.poll(ms(62), false));
+    // A change admitted after the gap replaces the held one.
+    assert!(!gate.admit(ms(70), true));
+    assert!(gate.admit(ms(111), true) && !gate.is_holding());
+}
+
+#[test]
+fn a_live_resize_drag_repaints_every_size_but_sends_the_last_grid_at_the_end() {
+    let t0 = Instant::now();
+    let ms = |n: u64| t0 + Duration::from_millis(n);
+    let mut g = geo((800.0, 600.0), 2.0);
+    g.start(16, 32);
+    let mut gate = ResizeGate::default();
+    let mut step = |g: &mut MacGeometry, w: f64, at: u64, live: bool| {
+        let sized = match g.set_view(w, 600.0, 2.0) {
+            ViewChange::Resized(ev) => ev,
+            ViewChange::None => Vec::new(),
+            ViewChange::Rescaled => panic!("same scale"),
+        };
+        gate_resize(g, &mut gate, sized, ms(at), live)
+    };
+    let first = step(&mut g, 700.0, 0, true);
+    assert_eq!(grid_of(&first), Some(g.grid), "the first drag step goes out");
+    for (i, w) in [690.0, 650.0, 620.0].into_iter().enumerate() {
+        assert!(step(&mut g, w, 10 + i as u64 * 10, true).is_empty(), "held inside the gap");
+        assert_eq!(g.win_px().0, (w * 2.0) as u32, "the view still follows the drag");
+    }
+    let held = g.grid;
+    assert_ne!(grid_of(&first), Some(held));
+    // Same size again (a session wake mid-drag) after the gap: the held grid goes out.
+    assert_eq!(grid_of(&step(&mut g, 620.0, 60, true)), Some(held));
+    assert!(step(&mut g, 600.0, 70, true).is_empty());
+    // The drag ends: the last grid goes out once.
+    assert_eq!(grid_of(&step(&mut g, 600.0, 71, false)), Some(g.grid));
+    assert!(step(&mut g, 600.0, 72, false).is_empty());
+}
