@@ -134,12 +134,12 @@ Which UI a launch gets:
 | `bilterm --in-process` | in-process UI, whatever `ui_mode` says |
 | `bilterm --remote HOST`, `bilterm --socket PATH` | thin client (always) |
 | any other start (`new`, `-n`, `-B`, `-a`, `--fresh`, `-s NAME`, ..., also combined with `--tui`) | in-process UI, as before |
-| `-G` / `--gui`, a desktop launcher | the GUI, unchanged |
-| `bilterm --thin-gui` (opt-in preview, Linux/X11) | a GUI window that is a thin client of host `main`, see below |
+| `-G` / `--gui`, a desktop launcher | the in-process GUI, unless `gui_ui_mode = "thin"` (chapter 19) |
+| `bilterm --thin-gui` (opt-in, Linux/X11 and macOS) | a GUI window that is a thin client of host `main`, see below |
 
 To keep the old behavior, put `ui_mode = "in-process"` in `config.toml` or start `bilterm --in-process`. The in-process UI stays available for at least two releases after the switch. Windows stays in-process by default until the attach link has a named-pipe transport.
 
-`bilterm --thin-gui` (opt-in, Linux/X11 only for now; nothing starts it by default, `-G` and desktop launches keep the in-process GUI) opens a native window that attaches to host `main` like `--thin` does, so killing or closing the window leaves every terminal running and the next `--thin-gui` (or `bilterm`) shows the same screen. Fonts come from this machine's `config.toml`, rasterized at the display's `Xft.dpi` (96 when unset). Font zoom belongs to the window: `Ctrl+=` / `Ctrl++`, `Ctrl+-`, `Ctrl+0` and `Ctrl+wheel` resize only this window's font (10 % steps, 50-300 %) and never reach the host. Not yet in this preview: pixel scenes (canvas, Tektronix, agents textures) and smooth scroll show as cells, and `:fontsize` typed at the host's prompt changes the host's font, not this window's.
+`bilterm --thin-gui` (opt-in; Linux/X11 and macOS) opens a native window that attaches to host `main` like `--thin` does, so killing or closing the window leaves every terminal running and the next `--thin-gui` (or `bilterm`) shows the same screen. `gui_ui_mode = "thin"` in `config.toml` makes `-G` and desktop launches open it too; `--in-process` is the fallback. Font zoom (`Ctrl`/`Cmd` chords and wheel) stays in the window, the host's `:font` / `:fontsize` reach it as a notice, and canvas, Tektronix and agents scenes arrive as pixel surfaces. Details, limits and known gaps: [chapter 19](19-thin-gui.md).
 
 - The client owns no shells. `kill -9` it, close the terminal or lose the SSH link: the host and every terminal keep running; run `bilterm` again and you are back, same screen, same processes.
 - `:quit` (or Ctrl-Q and "quit client") only detaches. `:quit --end` ends the host and every terminal. `bilterm daemon stop main` does the same from outside.
@@ -186,7 +186,7 @@ Security: `--remote` adds no listener and no network port. It relies entirely on
 
 - No Windows client or host attach (named pipes deferred).
 - A kicked client can reconnect immediately (no ban list); a host that is over its cap refuses new clients.
-- `bilterm attach` (protocol v1) shows no graphics and proxies no clipboard; thin mode does (pixels opt-in, see above). No GUI attach client.
+- `bilterm attach` (protocol v1) shows no graphics and proxies no clipboard; thin mode does (pixels opt-in, see above). The GUI attach client is the thin GUI (chapter 19).
 - A `bilterm attach` client does not start a host; start it yourself.
 - Not yet verified on macOS (the peer-uid call is the same code path as the JSON-RPC socket).
 - Smoke test: `scripts/attach_smoke.py` drives a real host and client over a PTY.
