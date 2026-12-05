@@ -170,8 +170,9 @@ fn typed_keys_reach_the_host_zoom_stays_local_and_kill9_relaunch_paints_the_same
     assert!(read(&dump1).contains("zoom=100 "), "starts at the configured scale:\n{}", read(&dump1));
 
     focus(&rig);
-    // The marker never appears in what is typed: the shell computes it.
-    rig.xdotool(&["type", "--delay", "20", "echo M$((11100+11))"]);
+    // The marker never appears in what is typed (the shell joins it); blank lines first scroll
+    // the answer out from under the floating command prompt.
+    rig.xdotool(&["type", "--delay", "20", "A=M111; B=11; printf '\\n\\n\\n\\n\\n\\n\\n\\n%s\\n' $A$B"]);
     rig.xdotool(&["key", "Return"]);
     wait_for("the marker typed through the window", || read(&dump1).contains("M11111"), || read(&dump1));
 
