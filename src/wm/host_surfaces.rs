@@ -52,13 +52,24 @@ impl<'a> HostView<'a> {
     /// Composes `cols` x `rows` and, when `surfaces` is set, also returns the pixel placements
     /// drawn on it. Does not resize panes (see [`HostView::compose`]).
     pub fn compose_with_surfaces(&self, cols: u16, rows: u16, surfaces: bool) -> (ComposedFrame, Vec<Candidate<'a>>) {
+        self.compose_with_surfaces_for(cols, rows, surfaces, super::host_compose::ComposeSurface::Tui)
+    }
+
+    /// [`HostView::compose_with_surfaces`] for one client surface kind (see [`HostView::compose_for`]).
+    pub fn compose_with_surfaces_for(
+        &self,
+        cols: u16,
+        rows: u16,
+        surfaces: bool,
+        kind: super::host_compose::ComposeSurface,
+    ) -> (ComposedFrame, Vec<Candidate<'a>>) {
         if !surfaces {
-            return (self.compose(cols, rows), Vec::new());
+            return (self.compose_for(cols, rows, kind), Vec::new());
         }
         let (c, r) = (cols.clamp(1, MAX_COMPOSE_COLS), rows.clamp(1, MAX_COMPOSE_ROWS));
         let area = Rect::new(0, 0, c, r);
         let guard = tui_media_gfx::begin_collect(self.wm, area);
-        let frame = self.compose(cols, rows);
+        let frame = self.compose_for(cols, rows, kind);
         let media = tui_media_gfx::take_collected();
         let blocked = tui_media_gfx::collect_blocked();
         drop(guard);

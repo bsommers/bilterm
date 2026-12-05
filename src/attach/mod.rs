@@ -34,6 +34,8 @@ mod sideband_tests;
 #[cfg(test)]
 mod sideband_route_tests;
 #[cfg(test)]
+mod surface_route_tests;
+#[cfg(test)]
 mod frame_tests;
 #[cfg(test)]
 mod compose_tests;

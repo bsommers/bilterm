@@ -15,6 +15,13 @@ use crate::ui::WorkspaceWidget;
 pub const MAX_COMPOSE_COLS: u16 = 500;
 pub const MAX_COMPOSE_ROWS: u16 = 200;
 
+/// Which client surface a composed frame is for (one compose per distinct kind per tick).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ComposeSurface {
+    Tui,
+    Gui,
+}
+
 /// Where the focused pane wants the host-terminal cursor. Reserved: the TUI paints a software
 /// caret into `cells` (the hardware cursor stays hidden), so this is `None` today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,12 +59,22 @@ impl HostView<'_> {
     /// Composes the workspace at `cols` x `rows` (clamped to 1..=500 x 1..=200). Does not resize
     /// panes: use [`WindowManager::compose_frame`] when the viewport may have changed.
     pub fn compose(&self, cols: u16, rows: u16) -> ComposedFrame {
+        self.compose_for(cols, rows, ComposeSurface::Tui)
+    }
+
+    /// Composes the variant for one client surface kind (thin-client 11c): a TUI frame has its
+    /// Private Use Area glyphs sanitized for the client's terminal font and the `[TUI]` badge; a
+    /// GUI frame keeps PUA glyphs (the GUI canvas draws them) and shows `[GUI]`.
+    pub fn compose_for(&self, cols: u16, rows: u16, surface: ComposeSurface) -> ComposedFrame {
         let cols = cols.clamp(1, MAX_COMPOSE_COLS);
         let rows = rows.clamp(1, MAX_COMPOSE_ROWS);
         let area = Rect::new(0, 0, cols, rows);
         let mut buf = Buffer::empty(area);
-        WorkspaceWidget::new(self.wm).render(area, &mut buf);
-        crate::ui::gui_font::geometric::sanitize_tui_pua_buffer(&mut buf, self.wm.config().glyphs);
+        let gui = surface == ComposeSurface::Gui;
+        WorkspaceWidget::new(self.wm).with_gui_badge(gui).render(area, &mut buf);
+        if !gui {
+            crate::ui::gui_font::geometric::sanitize_tui_pua_buffer(&mut buf, self.wm.config().glyphs);
+        }
         let pane_title = self.wm.active_pane().title().trim();
         let title = if pane_title.is_empty() { "bilterm".to_string() } else { format!("{pane_title} - bilterm") };
         ComposedFrame { cols, rows, cells: buf.content, cursor: None, title }
