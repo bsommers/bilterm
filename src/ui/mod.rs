@@ -596,7 +596,7 @@ fn render_output_canvas(
 
 /// Multi-pane workspace compositor (`WM-01..05`, `UI-01..05`) rendering:
 /// 1. Tiled H/V splits (`SplitTree`) or overlapping z-order stacked windows (`ZStack`) in ascending z-order
-/// 2. Borland Turbo Vision window frames (`╔═[1] PANE #1 ═╗` active / `┌─[2] PANE #2 ─┐` inactive) and translucent drop shadows
+/// 2. Window frames with an id chip on every pane (`╔⠿ #1 ═ ● ACTIVE ═ PANE #1 ═╗` focused / `┌⠿ #2 ─ PANE #2 ─┐`, `pane_frame`) and drop shadows
 /// 3. Top-anchored persistent Guake/Quake-style drop-down `QuickTerminal` overlay (`[Q] QUAKE QUICK TERM [~]`)
 /// 4. Optional bottom 1-row Borland DOS Function-Key bar (`F1 Help  F2 SplitH ...`)
 pub struct WorkspaceWidget<'a> {
