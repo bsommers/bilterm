@@ -717,9 +717,9 @@ impl Widget for WorkspaceWidget<'_> {
                 } else if non_legacy && cfg.appearance.focus_ring {
                     frame_palette.active_border_fg = design::DesignTokens::from_palette(&pane_palette).accent;
                 }
-                // Focus emphasis: heavy outline and bold border on the focused pane, unless the look
-                // opts out of focus chrome (hairline border with the focus ring off, e.g. `--minimal`).
-                let emphasis = !(non_legacy && cfg.appearance.border == design::BorderWeight::Hairline && !cfg.appearance.focus_ring);
+                // Focus chrome (id/status chips, heavy bold outline on the focused pane) is on unless
+                // a non-Legacy look hides pane titles outright (`:chrome title none`, `--minimal`).
+                let emphasis = !(non_legacy && cfg.appearance.title == Some(design::TitlePolicy::None));
                 let outline = pane_frame::focus_outline(chrome_style.resolve_outline(cfg), is_active && emphasis, frame_palette.is_modern_look());
                 chrome::render_pane_frame_base(
                     outer, is_active, outline, chrome_style.resolve_bold(cfg) || (is_active && emphasis),
@@ -729,7 +729,7 @@ impl Widget for WorkspaceWidget<'_> {
                 let bar = pane_frame::TopBar {
                     id, tmux: tmux.as_deref(), name: self.wm.agent_mail().name_for_pane(id), title: &frame_title,
                     active: is_active, lights: cfg.is_modern(),
-                    chips: !(non_legacy && cfg.appearance.title == Some(design::TitlePolicy::None)),
+                    chips: emphasis,
                 };
                 let bar_end = pane_frame::render_top_bar(outer, &bar, &frame_palette, &glyphs, buf);
                 drag_zones::render_grip(self.wm, id, outer, &frame_palette, &glyphs, buf);

@@ -75,6 +75,7 @@ fn modern_focused_title_policy_still_shows_ids_on_unfocused_panes() {
     assert!(right.contains(" #2 ") && right.contains("ACTIVE") && right.contains("beta"), "{right}");
     // Heavy outline on the focused pane, rounded on the other.
     assert!(right.starts_with('┏') && left.starts_with('╭'), "{top}");
+    println!("{}", buffer_to_snapshot_string(&buf));
     insta::assert_snapshot!("modern_focused_policy", buffer_to_snapshot_string(&buf));
 }
 
