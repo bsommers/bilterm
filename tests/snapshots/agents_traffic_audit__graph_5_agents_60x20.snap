@@ -1,0 +1,18 @@
+---
+source: tests/agents_traffic_audit.rs
+expression: "window_text(&wm, area)"
+---
+╔ AGENT TRAFFIC ═══════════════════◇═[_][□][X]═╗
+║                     ⣀⣀⡀ ◂  conversation[copy]║
+║ ⢀⣰⣴⣰⡸⠼⠜⠏⠭⠼⣾⣼⣽⣰⣀⡀ ⢀⣠⣺⣿⣿⣽ │[agent] [pair] [/]  ║
+║ ⠊⢿⡿⡿     carol⠃⣃⠿⢷⣑api⠁ │ -- alice→bob messag║
+║ dave     ⣀⣀⣀⣠⣾⣽⣗  ⠂⣽⣼⣴  │ -- bob→carol messag║
+║   ⠯⣐⣀⣀⡸⠞⠏⠃⠃alice⠼⠼⠼bob  │ -- carol→dave messa║
+║   ⠨⣾⣿⡵                  │ -- dave→erin messag║
+║   erin                  │ -- erin→alice messa║
+║  ⢠⡟                     │ -- alice→carol mess║
+║ ⢨⣾⣽⣽                    │ -- api→alice exec: ║
+║  you                    │ -- you→erin broadca║
+║                         │                    ║
+║●work ●wait ●idle ●done  │  send as me  [send]║
+╚══════════════════════════════════════════════◢

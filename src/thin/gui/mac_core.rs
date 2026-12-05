@@ -246,6 +246,18 @@ impl MacGeometry {
         std::mem::replace(&mut self.prefs.pane_size_pt, pt) != pt
     }
 
+    /// Applies a host `:font` / `:fontsize` notice (11d) like the X11 window: family, base size
+    /// and zoom. `true` if the rasterized font changed (re-measure, then [`MacGeometry::set_cell`]).
+    pub fn apply_font_notice(&mut self, f: &crate::attach::gui_layer::FontNotice) -> bool {
+        let (family, pt) = (self.prefs.family.clone(), self.prefs.pane_size_pt);
+        if !window_core::apply_font_notice(&mut self.prefs, &mut self.base_pt, &mut self.zoom, f) {
+            return false;
+        }
+        self.prefs.size_pt = self.base_pt;
+        self.prefs.pane_size_pt = self.zoom.size_pt(self.base_pt);
+        self.prefs.family != family || self.prefs.pane_size_pt != pt
+    }
+
     /// The cell under a point in window coordinates (AppKit: origin bottom-left); `None`
     /// outside the view.
     pub fn point_to_cell(&self, x: f64, y: f64) -> Option<(u16, u16)> {
@@ -313,11 +325,12 @@ pub fn gate_resize(geo: &MacGeometry, gate: &mut ResizeGate, sized: Vec<FromWind
 }
 
 /// Builds the frame the canvas paints: the composed grid at the window's cell size, the pixel
-/// surfaces, then the notice line on top (shared paint rules from [`crate::thin::gui_paint`]).
+/// surfaces and smooth-scroll hints (11d), then the notice line on top (shared paint rules from [`crate::thin::gui_paint`]).
 pub fn compose_frame(snap: &GridSnapshot, geo: &MacGeometry, defaults: GuiDefaults, surfaces: &GuiSurfaces, notice: Option<&str>, out: &mut GuiFrameSurface) {
     let (cw, ch) = geo.cell;
     grid_to_surface(snap, cw, ch, geo.font_pt(), defaults, out);
     surfaces.push_textures(cw, ch, &mut out.images);
+    surfaces.apply_scroll(out);
     if let Some(n) = notice {
         overlay_notice(out, n, defaults);
     }

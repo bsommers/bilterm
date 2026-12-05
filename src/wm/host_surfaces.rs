@@ -22,11 +22,16 @@ const VT_ID_BASE: u32 = 0x4000_0000;
 /// Nearest-neighbour downscale so `w * h * 4 <= max_bytes` (and each side <= `MAX_SURFACE_PX`),
 /// keeping the aspect ratio. Returns the input unchanged when it already fits.
 pub fn fit_rgba(w: u16, h: u16, rgba: Vec<u8>, max_bytes: usize) -> Option<(u16, u16, Vec<u8>)> {
+    fit_rgba_within(w, h, rgba, max_bytes, MAX_SURFACE_PX)
+}
+
+/// [`fit_rgba`] with an explicit side cap (the `gui_pixels` scenes use `MAX_GUI_SURFACE_PX`).
+pub fn fit_rgba_within(w: u16, h: u16, rgba: Vec<u8>, max_bytes: usize, max_side: u16) -> Option<(u16, u16, Vec<u8>)> {
     let (sw, sh) = (usize::from(w), usize::from(h));
     if sw == 0 || sh == 0 || rgba.len() < sw * sh * 4 {
         return None;
     }
-    let side_cap = usize::from(MAX_SURFACE_PX);
+    let side_cap = usize::from(max_side);
     if sw * sh * 4 <= max_bytes && sw <= side_cap && sh <= side_cap {
         let mut rgba = rgba;
         rgba.truncate(sw * sh * 4);
@@ -66,19 +71,27 @@ impl<'a> HostView<'a> {
         if !surfaces {
             return (self.compose_for(cols, rows, kind), Vec::new());
         }
+        let (frame, cands, blocked) = self.compose_collect(cols, rows, kind, false);
+        (frame, if blocked { Vec::new() } else { cands })
+    }
+
+    /// Composes and collects every pixel placement. `unblocked` (a GUI pixel client is attached,
+    /// 11d) collects them even while an overlay is up; the returned flag says whether the PR 9
+    /// hide-all rule applies to this frame (the caller drops the candidates for other clients).
+    pub fn compose_collect(&self, cols: u16, rows: u16, kind: super::host_compose::ComposeSurface, unblocked: bool) -> (ComposedFrame, Vec<Candidate<'a>>, bool) {
         let (c, r) = (cols.clamp(1, MAX_COMPOSE_COLS), rows.clamp(1, MAX_COMPOSE_ROWS));
         let area = Rect::new(0, 0, c, r);
-        let guard = tui_media_gfx::begin_collect(self.wm, area);
+        let (guard, pre_blocked) = if unblocked { tui_media_gfx::begin_collect_unblocked(self.wm, area) } else { (tui_media_gfx::begin_collect(self.wm, area), false) };
         let frame = self.compose_for(cols, rows, kind);
         let media = tui_media_gfx::take_collected();
-        let blocked = tui_media_gfx::collect_blocked();
+        let blocked = pre_blocked || tui_media_gfx::collect_blocked();
         drop(guard);
-        if blocked {
-            return (frame, Vec::new());
+        if blocked && !unblocked {
+            return (frame, Vec::new(), true);
         }
         let mut out = self.vt_graphics(area);
         out.extend(self.media_candidates(media));
-        (frame, out)
+        (frame, out, blocked)
     }
 
     fn vt_graphics(&self, viewport: Rect) -> Vec<Candidate<'a>> {

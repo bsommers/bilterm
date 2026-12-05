@@ -252,8 +252,7 @@ impl Registry {
             return c.cell.clone();
         }
         let cell = ChannelCounters::with_flags(self.flag_bits());
-        let mut meta = ChannelMeta::new(Origin::LocalPty, "overflow", None, Role::Wire);
-        meta.connection = ConnectionKey("overflow".to_string());
+        let mut meta = ChannelMeta::new(Origin::Overflow, "overflow", None, Role::Wire);
         meta.channel_id = cell.id();
         meta.connection_id = self.conn_id(&meta.connection.clone());
         meta.opened_ms = self.now_ms;
@@ -324,11 +323,16 @@ impl Registry {
                 events: d32(r.events, c.prev.events),
             };
             if gap > 1 && c.ring.filled() > 0 {
-                for _ in 0..(gap - 1).min(BUCKETS) {
-                    c.ring.push_second(Bucket::default());
+                // Clock gap (stalled loop, suspend): spread the accumulated delta evenly over the
+                // missed seconds instead of crediting it all to the newest one, so the 1 s rate and
+                // PEAK do not spike. Only the last BUCKETS seconds are kept; older shares fall off
+                // the ring (lifetime totals come from the cell, not the ring).
+                for b in spread(bucket, gap) {
+                    c.ring.push_second(b);
                 }
+            } else {
+                c.ring.push_second(bucket);
             }
-            c.ring.push_second(bucket);
             c.prev = r;
             let rates = c.ring.rates();
             c.cell.publish_rates(rates.rx_1, rates.tx_1);
@@ -380,6 +384,30 @@ impl Registry {
             enabled: self.enabled,
         }
     }
+}
+
+/// Splits `total` evenly over `gap` seconds (remainder in the newest), oldest first, keeping
+/// at most the last [`BUCKETS`] buckets.
+fn spread(total: Bucket, gap: usize) -> Vec<Bucket> {
+    let n = gap.max(1) as u64;
+    let kept = gap.clamp(1, BUCKETS);
+    let part = |v: u64, newest: bool| v / n + if newest { v % n } else { 0 };
+    let part32 = |v: u32, newest: bool| {
+        let (v, n32) = (u64::from(v), n);
+        u32::try_from(v / n32 + if newest { v % n32 } else { 0 }).unwrap_or(u32::MAX)
+    };
+    (0..kept)
+        .map(|i| {
+            let newest = i + 1 == kept;
+            Bucket {
+                rx: part(total.rx, newest),
+                tx: part(total.tx, newest),
+                msgs: part32(total.msgs, newest),
+                esc: part32(total.esc, newest),
+                events: part32(total.events, newest),
+            }
+        })
+        .collect()
 }
 
 struct Inner {
@@ -493,11 +521,23 @@ impl TrafficMeter {
         if reg.last_cfg.as_ref() == Some(cfg) {
             return;
         }
-        reg.last_cfg = Some(*cfg);
-        reg.enabled = cfg.enabled;
-        reg.classify = cfg.classify;
-        reg.oia = cfg.oia_indicator;
-        reg.label_hosts = cfg.label_hosts;
+        // Only fields that changed in the config are applied: a change to one key (for example
+        // `:traffic oia on` writing `oia_indicator`) must not clobber a runtime `:traffic
+        // disable` or the classification the open monitor window switched on.
+        let prev = reg.last_cfg.replace(*cfg);
+        let changed = |f: fn(&TrafficConfigView) -> bool| prev.as_ref().is_none_or(|p| f(p) != f(cfg));
+        if changed(|c| c.enabled) {
+            reg.enabled = cfg.enabled;
+        }
+        if changed(|c| c.classify) {
+            reg.classify = cfg.classify;
+        }
+        if changed(|c| c.oia_indicator) {
+            reg.oia = cfg.oia_indicator;
+        }
+        if changed(|c| c.label_hosts) {
+            reg.label_hosts = cfg.label_hosts;
+        }
         reg.apply_flags();
     }
 
@@ -606,6 +646,9 @@ mod tests {
         assert_eq!(s.dropped_channels, 300 - (MAX_CHANNELS as u64 - 1));
         let sum: u64 = s.channels.iter().map(|c| c.reading.rx_bytes).sum();
         assert_eq!(sum, 300, "overflow channel still counts bytes");
+        let ov = s.channels.iter().find(|c| c.meta.label == "overflow").unwrap();
+        assert_eq!(ov.meta.origin, Origin::Overflow, "not credited to a real origin");
+        assert_eq!(ov.meta.connection.as_str(), "overflow");
     }
 
     #[test]
@@ -643,5 +686,61 @@ mod tests {
         let s = m.snapshot(5);
         assert_eq!(s.channels[0].reading.rx_bytes, 0);
         assert_eq!(s.channels[0].rates.rx_1, 0);
+    }
+
+    #[test]
+    fn clock_gap_spreads_bytes_instead_of_spiking_peak() {
+        let m = TrafficMeter::new();
+        let c = m.open_channel(Origin::LocalPty, "p", Some(1), Role::Both);
+        assert!(m.sample(0));
+        c.rx(100);
+        assert!(m.sample(1000));
+        // The loop stalls for 4 s while 4000 bytes arrive: 1000 per second, not a 4000 spike.
+        c.rx(4003);
+        assert!(m.sample(5000));
+        let row = &m.snapshot(10).channels[0];
+        assert_eq!(&row.series_rx[BUCKETS - 5..], &[100, 1000, 1000, 1000, 1003]);
+        assert_eq!(row.peak_1m.0, 1003);
+        assert_eq!(row.rates.rx_1, 1003);
+        assert_eq!(row.reading.rx_bytes, 4103, "lifetime total unchanged");
+        // A gap longer than the ring keeps only the newest minute of shares.
+        c.rx(1200);
+        assert!(m.sample(125_000));
+        let row = &m.snapshot(10).channels[0];
+        assert!(row.series_rx.iter().all(|&v| v == 10), "{:?}", &row.series_rx[..3]);
+        assert_eq!(row.reading.rx_bytes, 5303);
+    }
+
+    #[test]
+    fn spread_conserves_within_ring() {
+        let b = Bucket { rx: 10, tx: 7, msgs: 5, esc: 3, events: 1 };
+        let v = spread(b, 3);
+        assert_eq!(v.len(), 3);
+        assert_eq!(v.iter().map(|x| x.rx).sum::<u64>(), 10);
+        assert_eq!(v.iter().map(|x| x.tx).sum::<u64>(), 7);
+        assert_eq!(v.iter().map(|x| x.msgs).sum::<u32>(), 5);
+        assert_eq!(v[2].rx, 4, "remainder lands in the newest second");
+        assert_eq!(spread(b, 1), vec![b]);
+    }
+
+    #[test]
+    fn apply_config_only_applies_changed_fields() {
+        let m = TrafficMeter::new();
+        let mut cfg = TrafficConfigView::default();
+        m.apply_config(&cfg);
+        m.set_enabled(false);
+        m.set_classify(true);
+        // An unrelated config key changes (`:traffic oia on` writes oia_indicator).
+        cfg.oia_indicator = true;
+        m.apply_config(&cfg);
+        let c = m.open_channel(Origin::Mcp, "m", None, Role::Wire);
+        assert!(!m.enabled(), "runtime disable survives");
+        assert_eq!(c.flags(), F_CLASSIFY | F_OIA, "classify kept, oia applied");
+        // A real change to `enabled` in the config still applies.
+        cfg.enabled = false;
+        m.apply_config(&cfg);
+        cfg.enabled = true;
+        m.apply_config(&cfg);
+        assert!(m.enabled());
     }
 }

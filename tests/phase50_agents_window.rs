@@ -1803,8 +1803,10 @@ fn edge_click_cell(wm: &WindowManager, area: Rect, a: &str, b: &str) -> (u16, u1
     let rects = snoop_rects(wm, area);
     let scene = wm.agents_graph_scene();
     let find = |k: &str| scene.nodes.iter().find(|n| n.key.as_str() == k).unwrap().clone();
-    let (na, nb) = (find(a), find(b));
-    let pair = if na.key < nb.key { (na.key.clone(), nb.key.clone()) } else { (nb.key.clone(), na.key.clone()) };
+    // Scene edges run from the smaller key to the larger one, and the curve bends to one side of
+    // that direction, so sample it in the same order the renderer and the hit-test use.
+    let (na, nb) = if find(a).key < find(b).key { (find(a), find(b)) } else { (find(b), find(a)) };
+    let pair = (na.key.clone(), nb.key.clone());
     bilterm::wm::agents_geometry::edge_curve_cells(&na, &nb, rects.graph)
         .iter()
         .map(|&(x, y)| (rects.graph.x + x as u16, rects.graph.y + y as u16))

@@ -75,7 +75,7 @@ fn only_new_message_types_use_header_version_2() {
     }
     assert_eq!(unhex(HELLO_OK_V2)[5], 1);
     for t in MsgType::ALL {
-        let want = if matches!(t, MsgType::Event | MsgType::ClientInfo | MsgType::Env | MsgType::ImageChunk | MsgType::Surfaces | MsgType::OpenUrl) { 2 } else { 1 };
+        let want = if matches!(t, MsgType::Event | MsgType::ClientInfo | MsgType::Env | MsgType::ImageChunk | MsgType::Surfaces | MsgType::OpenUrl | MsgType::GuiLayer | MsgType::FontNotice) { 2 } else { 1 };
         assert_eq!(t.min_proto(), want, "{t:?}");
     }
 }
@@ -85,6 +85,38 @@ fn msg_type_codes_v2_are_pinned() {
     assert_eq!((MsgType::Event as u8, MsgType::ClientInfo as u8, MsgType::Env as u8), (0x0a, 0x0b, 0x0c));
     assert_eq!((MsgType::ImageChunk as u8, MsgType::Surfaces as u8), (0x0d, 0x8f), "PR 9 sideband codes");
     assert_eq!(MsgType::OpenUrl as u8, 0x90, "URL-01 open_url");
+    assert_eq!((MsgType::GuiLayer as u8, MsgType::FontNotice as u8), (0x91, 0x92), "11d GUI sidebands");
+}
+
+const GUI_LAYER: &str = "4254485300029100000000b27b2274223a226775695f6c61796572222c2273637265656e5f636f6c73223a38302c2273637265656e5f726f7773223a32342c226f7665726c617973223a5b7b22636f6c223a322c22726f77223a312c22636f6c73223a31302c22726f7773223a357d5d2c227363726f6c6c223a5b7b2272656374223a7b22636f6c223a302c22726f77223a312c22636f6c73223a38302c22726f7773223a32307d2c2270686173655f6d696c6c69223a2d3235307d5d7d";
+const FONT_NOTICE: &str = "4254485300029200000000497b2274223a22666f6e745f6e6f74696365222c2266616d696c79223a2249424d20506c6578204d6f6e6f222c2273697a655f7074223a31342c227363616c655f706374223a3132357d";
+
+#[test]
+fn v2_gui_sideband_vectors_encode_and_decode_exactly() {
+    use super::gui_layer::{CellRect, ScrollHint};
+    let layer = HostMsg::GuiLayer {
+        screen_cols: 80,
+        screen_rows: 24,
+        overlays: vec![CellRect { col: 2, row: 1, cols: 10, rows: 5 }],
+        scroll: vec![ScrollHint { rect: CellRect { col: 0, row: 1, cols: 80, rows: 20 }, phase_milli: -250 }],
+    };
+    let font = HostMsg::FontNotice { family: "IBM Plex Mono".into(), size_pt: 14, scale_pct: 125 };
+    for (hex, msg) in [(GUI_LAYER, layer), (FONT_NOTICE, font)] {
+        let bytes = unhex(hex);
+        assert_eq!(msg.encode().unwrap(), bytes, "encode {msg:?}");
+        assert_eq!(bytes[5], 2, "stamped v2");
+        let (f, used) = decode_one(&bytes, MAX_ATTACH_FRAME_BYTES).unwrap().unwrap();
+        assert_eq!(used, bytes.len());
+        assert_eq!(HostMsg::decode(&f).unwrap(), msg);
+        let mut v1 = bytes.clone();
+        v1[5] = 1;
+        let (f, _) = decode_one(&v1, MAX_ATTACH_FRAME_BYTES).unwrap().unwrap();
+        assert_eq!(HostMsg::decode(&f), Err(MsgError::UnknownType(bytes[6])), "a v1 header cannot carry it");
+    }
+    // Missing lists decode as empty (forward compatible), unknown fields are ignored.
+    let p = br#"{"t":"gui_layer","screen_cols":4,"screen_rows":2,"future":1}"#;
+    let f = Frame { proto_version: 2, type_code: 0x91, flags: 0, payload: p.to_vec() };
+    assert_eq!(HostMsg::decode(&f).unwrap(), HostMsg::GuiLayer { screen_cols: 4, screen_rows: 2, overlays: vec![], scroll: vec![] });
 }
 
 #[test]

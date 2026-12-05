@@ -3,7 +3,8 @@
 //! shell, the font zoom stays in the window, and after `kill -9` of the client a relaunch paints
 //! the same screen from the same host and shell. What the window painted is read through the
 //! `BILTERM_THIN_GUI_TEXT_DUMP` seam. Skipped (visibly) when Xvfb or xdotool is missing.
-//! Pixel surfaces are plan step 11d and are not covered here.
+//! Plan step 11d: a host canvas scene is painted as a pixel surface in the window, and a host
+//! `:fontsize` reaches the window as a font notice.
 #![cfg(target_os = "linux")]
 
 mod common;
@@ -79,6 +80,13 @@ impl Rig {
         String::from_utf8_lossy(&o.stdout).into_owned()
     }
 
+    /// Runs a colon command on the host (`wm.command` over `ctl`).
+    fn host_command(&self, cmd: &str) {
+        let params = format!("{{\"command\":\"{cmd}\"}}");
+        let o = self.cmd(EXE).args(["ctl", "--daemon-name", "main", "wm.command", &params]).output().unwrap();
+        assert!(o.status.success(), "{cmd}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+
     fn host_pid(&self) -> Option<u32> {
         let raw = std::fs::read_to_string(self.rt.join("daemons/daemon-main.lock")).ok()?;
         let pid = bilterm::daemon::supervisor::DaemonLockRecord::from_json(&raw).ok()?.pid;
@@ -143,6 +151,13 @@ fn read(p: &Path) -> String {
     std::fs::read_to_string(p).unwrap_or_default()
 }
 
+/// A `key=value` field of the dump's status line.
+fn field(p: &Path, key: &str) -> Option<String> {
+    let text = read(p);
+    let line = text.lines().find(|l| l.starts_with("zoom="))?.to_string();
+    line.split(' ').find_map(|kv| kv.strip_prefix(&format!("{key}=")).map(str::to_string))
+}
+
 fn painted_cells(p: &Path) -> usize {
     read(p).split("\n--\n").next().unwrap_or_default().chars().filter(|c| !c.is_whitespace()).count()
 }
@@ -194,6 +209,15 @@ fn typed_keys_reach_the_host_zoom_stays_local_and_kill9_relaunch_paints_the_same
     assert_eq!(rig.host_pid(), Some(host), "same host");
     assert_eq!(rig.shells(), vec![shell], "same shell, no new one");
     assert!(read(&dump2).contains("zoom=100 "), "a new window starts unzoomed: the zoom was never the host's");
+
+    // 11d: a canvas scene drawn on the host is painted by the window as a pixel surface.
+    assert_eq!(field(&dump2, "surfaces").as_deref(), Some("0"), "no pixels before the scene:\n{}", read(&dump2));
+    rig.host_command(":canvas circle 12 12 6 fill");
+    wait_for("the host scene painted as a surface", || field(&dump2, "surfaces").and_then(|n| n.parse::<usize>().ok()).is_some_and(|n| n >= 1), || read(&dump2));
+    // 11d: `:fontsize` at the host is a font notice the window applies to its own font.
+    rig.host_command(":fontsize 120%");
+    wait_for("the host font notice applied", || read(&dump2).contains("zoom=120 "), || read(&dump2));
+    assert_eq!(rig.host_pid(), Some(host));
     let _ = c2.kill();
     let _ = c2.wait();
 }

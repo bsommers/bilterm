@@ -1,0 +1,25 @@
+---
+source: tests/agents_traffic_audit.rs
+expression: "window_text(&wm, area)"
+---
+╔ AGENT TRAFFIC ═══════════════════════════════════════════════════◇═[_][□][X]═╗
+║                          ⣀⣀⣀⣀⣀⣀⣀⣀        ◂  conversation      ▼ follow [copy]║
+║                  ⢀⣰⣐⣀⣰⠼⠏⠏⠃⠃⠃⠁⠂⠃⠃⠃⠏⠏⢼⣾⣼⣴  │[agent] [pair] [/] [clear]         ║
+║               ⣀⣠⣰⢾⣿⡿⡗              ⠂api  │ -- alice→bob message: status?     ║
+║           ⢀⣰⠼⠏⠃ alice                    │ -- bob→alice message: status?     ║
+║         ⣠⠸⠇                              │ -- api→alice exec: make test      ║
+║       ⢀⡺⠁                                │ -- you→bob broadcast: ls          ║
+║      ⣨⠗                                  │                                   ║
+║   ⢀⣸⣼⣗                                   │                                   ║
+║   ⠊⠿⠿⠟                                   │                                   ║
+║   ⣪bob                                   │                                   ║
+║  ⢨⡗                                      │                                   ║
+║  ⢪⠕                                      │                                   ║
+║  ⢮⡀                                      │                                   ║
+║  ⢪⡕                                      │                                   ║
+║   ⣽⣰⡀                                    │                                   ║
+║  ⠪⢿⣿⡿                                    │                                   ║
+║  you                                     │                                   ║
+║                                          │                                   ║
+║●working ●blocked ●idle ●done ●errored    │  send as me ▸ disabled: use [send]║
+╚══════════════════════════════════════════════════════════════════════════════◢

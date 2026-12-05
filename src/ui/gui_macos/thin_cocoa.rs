@@ -236,6 +236,8 @@ struct Painted {
     snap: Option<Box<GridSnapshot>>,
     notice: Option<String>,
     surfaces: GuiSurfaces,
+    /// The latest host font notice (11d), applied by the run loop (it owns the geometry).
+    font: Option<crate::attach::gui_layer::FontNotice>,
     dirty: bool,
 }
 
@@ -254,6 +256,12 @@ impl Painted {
                     let _ = self.surfaces.apply(screen_cols, screen_rows, &items);
                     self.dirty = true;
                 }
+                Ok(ToWindow::Layer(l)) => {
+                    // Validated by the session; a mismatch here just keeps the previous layer.
+                    let _ = self.surfaces.apply_layer(l.screen_cols, l.screen_rows, &l.overlays, &l.scroll);
+                    self.dirty = true;
+                }
+                Ok(ToWindow::Font(f)) => self.font = Some(f),
                 Ok(ToWindow::Notice(n)) => {
                     self.notice = n;
                     self.dirty = true;
@@ -320,6 +328,13 @@ impl Core {
             }
         };
         send_all(&self.tx, mac_core::gate_resize(&self.geo, &mut self.gate, sized, Instant::now(), live));
+        if let Some(f) = self.painted.font.take()
+            && self.geo.apply_font_notice(&f)
+        {
+            let ev = self.win.sync_font(&mut self.geo);
+            send_all(&self.tx, ev);
+            self.painted.dirty = true;
+        }
         if let Some(step) = zoom
             && self.geo.apply_zoom(step)
         {

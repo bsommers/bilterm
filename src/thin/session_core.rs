@@ -17,6 +17,7 @@ use crate::attach::client::link::{ComposeOpts, LinkError};
 use crate::attach::client::{EXIT_DETACHED, EXIT_IO, EXIT_KICKED, EXIT_REFUSED};
 use crate::attach::compose::ClientEvent;
 use crate::attach::msg::{ByeReason, ClientMsg, ErrorCode, HostMsg};
+use crate::attach::gui_layer::{CellRect, FontNotice, ScrollHint};
 use crate::attach::sideband::SurfaceItem;
 use crate::clipboard_image::ImageLimits;
 
@@ -147,6 +148,14 @@ pub trait HostSink {
     fn clipboard(&mut self, kind: &str, data_b64: &str);
     /// A `Surfaces` frame; `Err` when it was malformed (refused whole).
     fn surfaces(&mut self, screen_cols: u16, screen_rows: u16, items: &[SurfaceItem]) -> Result<(), String>;
+    /// A `GuiLayer` (overlay rects, smooth-scroll hints; 11d); `Err` when it was malformed
+    /// (refused whole). Front ends without a pixel layer ignore it.
+    fn gui_layer(&mut self, _screen_cols: u16, _screen_rows: u16, _overlays: &[CellRect], _scroll: &[ScrollHint]) -> Result<(), String> {
+        Ok(())
+    }
+    /// A validated `FontNotice` (11d): apply the host's new font locally. Front ends that do not
+    /// own a font (a terminal) ignore it.
+    fn font(&mut self, _font: &FontNotice) {}
     /// Opens a validated-by-the-caller URL here; the message is shown as a notice.
     fn open_url(&mut self, url: &str, browser: Option<&str>) -> Result<String, String> {
         crate::url_open::open_url(url, browser).map_err(|e| e.to_string())
@@ -288,6 +297,14 @@ impl LinkState {
         self.push(p.held);
     }
 
+    /// A malformed pixel frame or layer was refused: say so once per link.
+    fn note_bad_pixels(&mut self) {
+        if !self.bad_pixels_noted {
+            self.bad_pixels_noted = true;
+            self.say("ignored a malformed pixel frame from the host");
+        }
+    }
+
     /// Applies one decoded host message's effect through `sink`.
     pub fn on_applied(&mut self, applied: Applied, sink: &mut impl HostSink) -> Step {
         match applied {
@@ -302,12 +319,23 @@ impl LinkState {
             }
             Applied::Surfaces { screen_cols, screen_rows, items } => {
                 if sink.surfaces(screen_cols, screen_rows, &items).is_err() {
-                    if !self.bad_pixels_noted {
-                        self.bad_pixels_noted = true;
-                        self.say("ignored a malformed pixel frame from the host");
-                    }
+                    self.note_bad_pixels();
                 } else {
                     self.dirty = true;
+                }
+                Step::Continue
+            }
+            Applied::GuiLayer { screen_cols, screen_rows, overlays, scroll } => {
+                if sink.gui_layer(screen_cols, screen_rows, &overlays, &scroll).is_err() {
+                    self.note_bad_pixels();
+                } else {
+                    self.dirty = true;
+                }
+                Step::Continue
+            }
+            Applied::Font(f) => {
+                if f.validate().is_ok() {
+                    sink.font(&f);
                 }
                 Step::Continue
             }

@@ -143,9 +143,13 @@ impl Acc {
                 *a += *b;
             }
         }
-        self.rates.msgs_10 += r.rates.msgs_10;
-        self.rates.events_10 += r.rates.events_10;
-        self.rates.esc_10 += r.rates.esc_10;
+        // Message, event and escape rates are not split by direction: in the Direction view
+        // they belong to the rx row only, so the two rows never count them twice.
+        if do_rx {
+            self.rates.msgs_10 += r.rates.msgs_10;
+            self.rates.events_10 += r.rates.events_10;
+            self.rates.esc_10 += r.rates.esc_10;
+        }
         self.channels += 1;
         if let Some(p) = r.meta.pane {
             self.panes.insert(p);
@@ -161,7 +165,7 @@ impl Acc {
             tx_total: self.tx,
             peak_rx: self.s_rx.iter().copied().max().unwrap_or(0),
             peak_tx: self.s_tx.iter().copied().max().unwrap_or(0),
-            esc_pct: if self.rx == 0 { 0 } else { self.esc * 100 / self.rx },
+            esc_pct: esc_pct(&self.rates, self.esc, self.rx),
             events_per_s: self.rates.events_10,
             msgs_per_s: self.rates.msgs_10,
             rates: self.rates,
@@ -171,6 +175,20 @@ impl Acc {
             children: self.panes.len(),
         }
     }
+}
+
+/// Escape share of received bytes: over the last 10 s when there was recent rx (classification
+/// is typically switched on only while the window is open, so a lifetime ratio would be diluted
+/// by bytes received before that), else the lifetime ratio. Capped at 100.
+fn esc_pct(rates: &Rates, esc_total: u64, rx_total: u64) -> u64 {
+    let pct = if rates.rx_10 > 0 {
+        rates.esc_10 * 100 / rates.rx_10
+    } else if rx_total > 0 {
+        esc_total * 100 / rx_total
+    } else {
+        0
+    };
+    pct.min(100)
 }
 
 fn matches(r: &ChannelRow, f: &Filter, needle: &str, attr: &AttributionMap) -> bool {

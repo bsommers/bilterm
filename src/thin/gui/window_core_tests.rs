@@ -168,3 +168,18 @@ fn text_dump_writes_private_file_only_on_change() {
     assert!(!TextDump::default().enabled());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_host_font_notice_sets_family_base_size_and_zoom() {
+    use crate::attach::gui_layer::FontNotice;
+    let mut prefs = crate::ui::gui_font::prefs::GuiFontPrefs::from_config(&crate::config::BiltermConfig::default());
+    prefs.family.clear();
+    let (mut base, mut zoom) = (12, ClientZoom::default());
+    let f = FontNotice { family: " IBM Plex Mono ".into(), size_pt: 14, scale_pct: 120 };
+    assert!(apply_font_notice(&mut prefs, &mut base, &mut zoom, &f));
+    assert_eq!((prefs.family.as_str(), base, zoom.pct), ("IBM Plex Mono", 14, 120));
+    assert!(!apply_font_notice(&mut prefs, &mut base, &mut zoom, &f), "same notice: nothing to re-measure");
+    // Out-of-range values are clamped to the window's own bounds.
+    assert!(apply_font_notice(&mut prefs, &mut base, &mut zoom, &FontNotice { family: String::new(), size_pt: 500, scale_pct: 900 }));
+    assert_eq!((prefs.family.as_str(), base, zoom.pct), ("", 72, ClientZoom::MAX));
+}

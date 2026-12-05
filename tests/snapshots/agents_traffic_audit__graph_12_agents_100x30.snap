@@ -1,0 +1,25 @@
+---
+source: tests/agents_traffic_audit.rs
+expression: "window_text(&wm, area)"
+---
+╔ AGENT TRAFFIC ═══════════════════════════════════════════════════◇═[_][□][X]═╗
+║                                          ◂  conversation      ▼ follow [copy]║
+║  ⢠⣾⣼⣴                          ⣸⣼⣽⣐⣠⣾⣼⣴  │[agent] [pair] [/] [clear]         ║
+║ dave⡗                         ⢀you⢷⡃api  │ -- alice→bob message: status?     ║
+║  ⢪⣿⣿⣽                       ⣠⠞⠇    ⠫⣔    │ -- bob→carol message: status?     ║
+║ erin⢫⡔      ⢀⣀⡀ ⣀⣀⣰⣰⣰⣐⣀⡀ ⢀⣀⡾⠁       ⢫⡔   │ -- carol→dave message: status?    ║
+║   ⣵ ⢪⠕  ⣀⣠⣰⡸⣾⣿⣽⡗⠃⠁   ⠂⠃⢋⣯⣾⣽⡔       ⢀⣾⣼⣴  │ -- dave→erin message: status?     ║
+║  ⢨⣾⣼⡔⣠⡸⠏⠃   bob     ⢀⡸⠞alice⠏⠼⠼⠼⠼⠼⠼niaj  │ -- erin→frank message: status?    ║
+║ frank⠁            ⢀⡘⠇                 ⣽  │ -- frank→grace message: status?   ║
+║  ⠪⢿⡿⡟⠭⣐          ⣸⠇                   ⣪  │ -- grace→heidi message: status?   ║
+║ carol ⠂⠍⢴⣐⡀    ⣀⣺⠁                   ⢀⡿  │ -- heidi→ivan message: status?    ║
+║          ⠂⠋⠏⠼⠼⣾⣿⣽⡔                 ⢠⣾⣼⣽  │ -- ivan→judy message: status?     ║
+║              grace                mallory│ -- judy→mallory message: status?  ║
+║                 ⠫⣔                    ⢵  │ -- mallory→niaj message: status?  ║
+║                  ⠊⢵⡀               ⢀⣰⣰⡀  │ -- niaj→alice message: status?    ║
+║                    ⠋⠬⣐⣀⣰⣐⡀        ⢀⣪⢿⣿⡟  │ -- alice→grace message: plan      ║
+║                       ⢯⣿⡿⣵⣰⣰⣰⣰⣰⣰⠼ivan⣿⡿  │ -- api→alice exec: make test      ║
+║                      heidi         judy  │ -- you→niaj broadcast: ls         ║
+║                                          │                                   ║
+║●working ●blocked ●idle ●done ●errored    │  send as me ▸ disabled: use [send]║
+╚══════════════════════════════════════════════════════════════════════════════◢

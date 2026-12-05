@@ -31,6 +31,9 @@ pub enum Origin {
     ClipboardOs,
     /// Speech-to-text provider connection.
     Stt { host: String },
+    /// Shared channel for boundaries opened while the registry was full (mixed origins; shown as
+    /// its own `overflow` row instead of being credited to some real origin).
+    Overflow,
 }
 
 /// How far traffic travels.
@@ -107,7 +110,8 @@ impl Origin {
             | Self::RpcUnix
             | Self::Mcp
             | Self::ClipboardOs
-            | Self::TmuxLocal => Locality::Local,
+            | Self::TmuxLocal
+            | Self::Overflow => Locality::Local,
             Self::Http | Self::Sse | Self::Ws { .. } | Self::RpcTcp { remote: false } => {
                 Locality::Loopback
             }
@@ -148,6 +152,7 @@ impl Origin {
             Self::HostTty => "tty",
             Self::ClipboardOs => "clip",
             Self::Stt { .. } => "stt",
+            Self::Overflow => "overflow",
         }
     }
 
@@ -171,6 +176,7 @@ impl Origin {
             Self::HostTty => "tty".to_string(),
             Self::ClipboardOs => "clip".to_string(),
             Self::Stt { host } => format!("stt:{}", label::sanitize(host)),
+            Self::Overflow => "overflow".to_string(),
         };
         ConnectionKey(s)
     }

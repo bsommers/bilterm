@@ -133,6 +133,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         if self.info.proto < 2 || !self.info.caps.iter().any(|x| x == CAP_COMPOSE) {
             return Err(LinkError::HostTooOld { proto: self.info.proto, version: self.info.host_version.clone() });
         }
+        // `gui_pixels` (asked for and granted) carries full-size pane scenes: widen the frame cap.
+        let gui = crate::attach::gui_layer::CAP_GUI_PIXELS;
+        if c.extra_caps.iter().any(|x| x == gui) && self.info.caps.iter().any(|x| x == gui) {
+            self.reader.set_max_payload(crate::attach::limits::SurfaceLimits::GUI.frame_bytes);
+        }
         self.send(&ClientMsg::ClientInfo { info: c.info.clone() }).await?;
         if !c.env.is_empty() {
             self.send(&ClientMsg::Env { vars: c.env.clone() }).await?;
