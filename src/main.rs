@@ -103,7 +103,7 @@ async fn real_main() -> color_eyre::Result<()> {
                bilterm --in-process              (the old in-process UI that owns its terminals; config: ui_mode = \"in-process\"; Windows default)\n  \
                bilterm --remote [USER@]HOST   (thin client of HOST's host 'main' over ssh; implies --thin; env BILTERM_REMOTE_COMMAND overrides the ssh command)\n  \
                bilterm --socket PATH          (thin client of a forwarded attach socket; implies --thin; exclusive with --remote)\n  \
-               bilterm --thin-gui             (opt-in preview: GUI window as a thin client of the per-user host 'main'; Linux/X11 and macOS; font zoom Ctrl+=/Ctrl+-/Ctrl+0 (macOS: Cmd+=/Cmd+-/Cmd+0) is local to the window; -G stays the in-process GUI)\n  \
+               bilterm --thin-gui             (opt-in preview: GUI window as a thin client of the per-user host 'main'; Linux/X11 and macOS; font zoom Ctrl+=/Ctrl+-/Ctrl+0 (macOS: Cmd+=/Cmd+-/Cmd+0) is local to the window; -G and desktop launches stay the in-process GUI unless config gui_ui_mode = \"thin\"; --in-process wins)\n  \
                bilterm attach-proxy [--host NAME] [--no-start]   (stdio relay to a host's attach socket for remote thin clients; used over ssh)\n  \
                bilterm attach <HOST|SOCKET> [--ro]   (TUI client of a session host started with --headless --host-ptys --attach; detach: Ctrl-] d)\n  \
                bilterm ls / bilterm sessions\n  \
@@ -123,7 +123,7 @@ async fn real_main() -> color_eyre::Result<()> {
   \
                    --fresh                      Do not reattach to terminals kept running by the last quit; open a new workspace (config: auto_reattach = false)\n  \
                -a, --attach [SESSION]           Re-attach & restore saved/detached multi-pane window layout\n  \
-               -G, --gui                        Launch standalone native desktop GUI window (no terminal required; the default when started from an app launcher or Win+R)\n  \
+               -G, --gui                        Launch standalone native desktop GUI window (no terminal required; the default when started from an app launcher or Win+R; in-process unless config gui_ui_mode = \"thin\" picks the thin GUI)\n  \
                    --tui                        Force the terminal UI (also BILTERM_GUI=0) even when started from a desktop launcher; alone it is a bare launch (thin client on Unix, per ui_mode / --in-process)\n  \
                    --snazzy                     Enable Snazzy rich process-icon glyphs mode\n  \
                    --glass, --gui-glass         Enable translucent frosted Glass + Snazzy visual style\n  \
@@ -655,15 +655,22 @@ async fn real_main() -> color_eyre::Result<()> {
     }
 
     let _ = bilterm::launcher::normalize_desktop_working_dir();
-    // GUI thin client (PR 11, opt-in until the soak; windows on Linux/X11 and macOS). No terminal needed.
-    #[cfg(unix)]
-    if has_switch(&args, &[bilterm::thin::gui::SWITCH]) {
-        std::process::exit(bilterm::thin::gui::run(&args).await);
-    }
     // A bare `bilterm` started by the desktop (app launcher, Win+R) opens the GUI; `--tui` / BILTERM_GUI=0 opt out.
-    let gui_mode = has_switch(&args, &["-G", "--gui"])
+    let thin_gui_flag = has_switch(&args, &[bilterm::thin::THIN_GUI_SWITCH]);
+    let gui_mode = thin_gui_flag
+        || has_switch(&args, &["-G", "--gui"])
         || std::env::var("BILTERM_GUI").as_deref() == Ok("1")
         || bilterm::launcher::should_default_to_gui(bilterm::launcher::LaunchContext::detect(&args));
+    // GUI thin client (PR 11; windows on Linux/X11 and macOS): `--thin-gui`, or `gui_ui_mode = "thin"`
+    // on a bare GUI launch; `--in-process` opts out. Opt-in until the soak (plan step 11g). No terminal needed.
+    #[cfg(unix)]
+    if gui_mode && bilterm::thin::gui_selected(&args) {
+        let code = bilterm::thin::gui::run(&args).await;
+        if code != 0 && !thin_gui_flag {
+            eprintln!("bilterm: the thin GUI was selected by gui_ui_mode = \"thin\" in config.toml; start `bilterm -G --in-process` (or set gui_ui_mode = \"in-process\") for the in-process GUI");
+        }
+        std::process::exit(code);
+    }
     if !gui_mode && bilterm::launcher::ensure_terminal_or_relaunch(&args)? {
         return Ok(());
     }
