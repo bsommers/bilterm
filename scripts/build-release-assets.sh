@@ -31,6 +31,8 @@
 #
 # Output: target/release-dist/<tag>/ with versioned (`bilterm-<tag>-<triple>.tar.gz`)
 # and unversioned installer aliases (`bilterm-<triple>.tar.gz`) plus SHA256SUMS.
+# Each archive also carries icons/ (hicolor PNG sizes + SVG) and bilterm.desktop
+# (scripts/lib/release-icons.sh).
 # ==============================================================================
 
 set -euo pipefail
@@ -38,6 +40,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/release-dos.sh
 source "$REPO_ROOT/scripts/lib/release-dos.sh"
+# shellcheck source=lib/release-icons.sh
+source "$REPO_ROOT/scripts/lib/release-icons.sh"
 REPO="${BILTERM_GITHUB_REPO:-bsommers/bilterm}"
 TAG=""; UPLOAD=0; BUILD=1; DRY=0
 for a in "$@"; do
@@ -117,6 +121,7 @@ if [[ $BUILD -eq 1 ]]; then
         cp "$TGT/$triple/release/bilterm" "$DIST/$name/bilterm"
         chmod 0755 "$DIST/$name/bilterm"
         cp "$WT"/{README.md,LICENSE,CHANGELOG.md} "$DIST/$name/"
+        release_stage_icons "$WT" "$DIST/$name" linux "$TAG"
         tar -czf "$DIST/$name.tar.gz" -C "$DIST" "$name"
         alias_n="$(release_alias_name "$triple")"
         if [[ -n "$alias_n" ]]; then cp "$DIST/$name.tar.gz" "$DIST/$alias_n.tar.gz"; fi

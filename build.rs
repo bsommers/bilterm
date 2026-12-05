@@ -1,8 +1,12 @@
 //! Build metadata: full version (keeps pre-release suffixes such as `-rc7`), commit, target, rustc.
+//! Windows targets also get the app icon resource (`build_support/win_resource.rs`).
 //!
 //! Version precedence: `BILTERM_BUILD_VERSION` env (release scripts) > `git describe --tags` > Cargo.toml.
 //! Everything is derived from the repository state (no wall-clock), so rebuilding a commit is reproducible.
 use std::process::Command;
+
+#[path = "build_support/win_resource.rs"]
+mod win_resource;
 
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(cmd).args(args).output().ok()?;
@@ -53,4 +57,6 @@ fn main() {
     println!("cargo:rustc-env=BILTERM_TARGET={}", env("TARGET"));
     println!("cargo:rustc-env=BILTERM_PROFILE={}", env("PROFILE"));
     println!("cargo:rustc-env=BILTERM_FEATURES={}", features.join(","));
+
+    win_resource::embed_icon();
 }

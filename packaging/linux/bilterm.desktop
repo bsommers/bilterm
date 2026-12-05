@@ -1,0 +1,25 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Bilterm
+GenericName=Composite Terminal Multiplexer
+Comment=IBM 3270 Mainframe & Borland Turbo Vision Composite Terminal Multiplexer
+Exec=bilterm --gui
+TryExec=bilterm
+Icon=bilterm
+Terminal=false
+Categories=System;TerminalEmulator;Utility;
+Keywords=terminal;tmux;3270;borland;multiplexer;shell;ssh;
+StartupNotify=true
+StartupWMClass=bilterm
+Actions=Terminal;QuickSession;
+
+[Desktop Action Terminal]
+Name=Open in a Terminal (TUI)
+Exec=bilterm --tui
+Terminal=true
+
+[Desktop Action QuickSession]
+Name=New Persistent Session
+Exec=bilterm --tui -s main
+Terminal=true

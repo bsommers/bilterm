@@ -305,6 +305,8 @@ pub fn macos_info_plist_contents(version: &str) -> String {
            <string>APPL</string>\n\
            <key>CFBundleExecutable</key>\n\
            <string>bilterm-launcher</string>\n\
+           <key>CFBundleIconFile</key>\n\
+           <string>Bilterm</string>\n\
            <key>LSMinimumSystemVersion</key>\n\
            <string>11.0</string>\n\
            <key>NSHighResolutionCapable</key>\n\

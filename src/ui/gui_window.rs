@@ -271,6 +271,8 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
         fn BeginPaint(h_wnd: Hwnd, lp_paint: *mut PaintStruct) -> Hdc;
         fn EndPaint(h_wnd: Hwnd, lp_paint: *const PaintStruct) -> i32;
         fn LoadCursorW(h_instance: Hinstance, lp_cursor_name: *const u16) -> Hcursor;
+        fn LoadImageW(h_inst: Hinstance, name: *const u16, kind: u32, cx: i32, cy: i32, flags: u32) -> *mut core::ffi::c_void;
+        fn GetSystemMetrics(index: i32) -> i32;
         fn GetKeyState(n_virt_key: i32) -> i16;
     }
 
@@ -455,6 +457,18 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
         }
     }
 
+    // Window/taskbar (big) and title-bar (small) icons from the `bilterm.ico` resource that
+    // build.rs links into the exe; null (the default icon) when it was built without one.
+    const IMAGE_ICON: u32 = 1;
+    const LR_SHARED: u32 = 0x8000;
+    const SM_CXICON: i32 = 11;
+    const SM_CYICON: i32 = 12;
+    const SM_CXSMICON: i32 = 49;
+    const SM_CYSMICON: i32 = 50;
+    let app_icon = |cx: i32, cy: i32| unsafe {
+        let id = crate::ui::app_icon::WIN_ICON_RESOURCE_ID as usize as *const u16; // MAKEINTRESOURCEW
+        LoadImageW(GetModuleHandleW(null()), id, IMAGE_ICON, GetSystemMetrics(cx), GetSystemMetrics(cy), LR_SHARED)
+    };
     let class_name: Vec<u16> = "BiltermGuiWindowClass\0".encode_utf16().collect();
     let title_str = format!(
         "Bilterm v{} — IBM 3270 x Borland Turbo Vision [Native ClearType GUI]\0",
@@ -470,12 +484,12 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
         cb_cls_extra: 0,
         cb_wnd_extra: 0,
         h_instance,
-        h_icon: null_mut(),
+        h_icon: app_icon(SM_CXICON, SM_CYICON),
         h_cursor: unsafe { LoadCursorW(null_mut(), IDC_ARROW) },
         hbr_background: null_mut(),
         lpsz_menu_name: null(),
         lpsz_class_name: class_name.as_ptr(),
-        h_icon_sm: null_mut(),
+        h_icon_sm: app_icon(SM_CXSMICON, SM_CYSMICON),
     };
     unsafe {
         RegisterClassExW(&wc);
