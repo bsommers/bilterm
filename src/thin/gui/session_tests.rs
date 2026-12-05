@@ -17,6 +17,8 @@ use crate::vt::snapshot::GridSnapshot;
 enum Got {
     Win(ToWindow),
     Clip(String),
+    Layer(GuiLayerUpdate),
+    Font(FontNotice),
 }
 
 struct FakeSink(mpsc::UnboundedSender<Got>);
@@ -27,6 +29,12 @@ impl WindowSink for FakeSink {
     }
     fn set_clipboard(&mut self, text: &str) {
         let _ = self.0.send(Got::Clip(text.into()));
+    }
+    fn gui_layer(&mut self, layer: GuiLayerUpdate) {
+        let _ = self.0.send(Got::Layer(layer));
+    }
+    fn font(&mut self, font: FontNotice) {
+        let _ = self.0.send(Got::Font(font));
     }
 }
 
@@ -171,6 +179,37 @@ async fn a_valid_surface_frame_reaches_the_window_and_a_bad_one_becomes_a_notice
     assert!(matches!(n, Got::Win(ToWindow::Notice(Some(t))) if t.contains("malformed pixel frame")));
     win.send(FromWindow::Closed).unwrap();
     assert_eq!(task.await.unwrap().code, EXIT_DETACHED);
+}
+
+#[tokio::test]
+async fn gui_layer_and_font_notice_reach_the_window_sink_validated() {
+    let dir = tempfile::tempdir().unwrap();
+    let (link, host) = fake_host().await;
+    let (task, win, mut got) = start(dir.path(), link);
+    let rect = |col, cols| CellRect { col, row: 0, cols, rows: 1 };
+    let layer = |overlays: Vec<CellRect>| HostMsg::GuiLayer { screen_cols: 10, screen_rows: 2, overlays, scroll: vec![ScrollHint { rect: rect(0, 10), phase_milli: 300 }] };
+    host.to_client.send(layer(vec![rect(2, 3)])).unwrap();
+    let Got::Layer(l) = next_win(&mut got, |g| matches!(g, Got::Layer(_))).await else { unreachable!() };
+    assert_eq!((l.overlays, l.scroll[0].phase_milli), (vec![rect(2, 3)], 300));
+    // A rect off the screen is refused whole and noted once.
+    host.to_client.send(layer(vec![rect(8, 5)])).unwrap();
+    let n = next_win(&mut got, |g| matches!(g, Got::Win(ToWindow::Notice(Some(_))) | Got::Layer(_))).await;
+    assert!(matches!(n, Got::Win(ToWindow::Notice(Some(t))) if t.contains("malformed pixel frame")));
+    // A font notice with a control character never reaches the window; a valid one does.
+    host.to_client.send(HostMsg::FontNotice { family: "Evil\x1b[2J".into(), size_pt: 12, scale_pct: 100 }).unwrap();
+    host.to_client.send(HostMsg::FontNotice { family: "IBM Plex Mono".into(), size_pt: 14, scale_pct: 125 }).unwrap();
+    let Got::Font(f) = next_win(&mut got, |g| matches!(g, Got::Font(_))).await else { unreachable!() };
+    assert_eq!(f, FontNotice { family: "IBM Plex Mono".into(), size_pt: 14, scale_pct: 125 });
+    win.send(FromWindow::Closed).unwrap();
+    assert_eq!(task.await.unwrap().code, EXIT_DETACHED);
+}
+
+#[test]
+fn a_gui_window_offers_the_11d_sideband_caps() {
+    let caps = super::super::gui_caps();
+    for c in [CAP_GUI_PIXELS, CAP_FONT_NOTICE, crate::attach::sideband::CAP_SURFACES] {
+        assert!(caps.iter().any(|x| x == c), "{c} in {caps:?}");
+    }
 }
 
 #[tokio::test]

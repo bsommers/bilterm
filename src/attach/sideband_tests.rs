@@ -98,6 +98,46 @@ fn surface_validation_enforces_geometry_counts_and_sizes() {
     assert_eq!(exact.decode_rgba().unwrap().map(|v| v.len()), Some(16));
 }
 
+#[test]
+fn gui_pixels_caps_accept_a_4k_2x_pane_and_reject_past_the_boundary() {
+    let g = SurfaceLimits::GUI;
+    let at = |id: u32, px_w: u16, px_h: u16| SurfaceItem { id, rev: 1, col: 0, row: 0, cols: 80, rows: 24, px_w, px_h, data_b64: None };
+    let full_4k = at(1, 3840, 2160);
+    assert!(validate_surfaces(80, 24, std::slice::from_ref(&full_4k)).is_err(), "base caps refuse it");
+    assert!(validate_surfaces_with(80, 24, std::slice::from_ref(&full_4k), &g).is_ok(), "GUI caps take a 4K-at-2x pane");
+    // Exactly the byte cap (4096x2048x4 = 32 MiB) passes; one more row or one more column fails.
+    assert!(validate_surfaces_with(80, 24, &[at(1, 4096, 2048)], &g).is_ok());
+    assert!(validate_surfaces_with(80, 24, &[at(1, 4096, 2049)], &g).is_err(), "bytes over the cap");
+    assert!(validate_surfaces_with(80, 24, &[at(1, MAX_GUI_SURFACE_PX + 1, 1)], &g).is_err(), "side over the cap");
+    // Total referenced bytes: two full surfaces are fine, a third is refused.
+    let two = [at(1, 4096, 2048), at(2, 4096, 2048)];
+    assert!(validate_surfaces_with(80, 24, &two, &g).is_ok());
+    assert!(validate_surfaces_with(80, 24, &[at(1, 4096, 2048), at(2, 4096, 2048), at(3, 1, 1)], &g).is_err(), "held total");
+    // Carried bytes per frame: one full surface, not two.
+    let carried = |id| SurfaceItem { data_b64: Some(String::new()), ..at(id, 4096, 2048) };
+    assert!(validate_surfaces_with(80, 24, &[carried(1), two[1].clone()], &g).is_ok());
+    assert!(validate_surfaces_with(80, 24, &[carried(1), carried(2)], &g).is_err(), "frame size");
+    // Decoding: a 600x600 pane (1.4 MB) only under the GUI caps.
+    let mid = SurfaceItem { data_b64: Some(base64_encode(&vec![7u8; 600 * 600 * 4])), ..at(1, 600, 600) };
+    assert!(mid.decode_rgba().is_err());
+    assert_eq!(mid.decode_rgba_with(&g).unwrap().map(|v| v.len()), Some(600 * 600 * 4));
+}
+
+#[test]
+fn gui_sync_carries_full_size_scenes_that_base_clients_never_get() {
+    let t = Instant::now();
+    let px = 2048u16; // 16 MiB: past the base per-surface cap and its 4 MiB burst
+    let big = SurfaceSet { cols: 80, rows: 24, items: vec![HostSurface { id: 1, rev: 1, col: 0, row: 0, cols: 80, rows: 24, px_w: px, px_h: px, rgba: Arc::new(vec![9; usize::from(px) * usize::from(px) * 4]) }] };
+    assert!(SurfaceSync::new().next(Some(&big), t).is_none(), "base: left out, never sent invalid");
+    let m = SurfaceSync::with_limits(SurfaceLimits::GUI).next(Some(&big), t).unwrap();
+    assert!(items_of(&m)[0].data_b64.is_some());
+    let HostMsg::Surfaces { screen_cols, screen_rows, items } = &m else { unreachable!() };
+    assert!(validate_surfaces_with(*screen_cols, *screen_rows, items, &SurfaceLimits::GUI).is_ok());
+    assert!(validate_surfaces(*screen_cols, *screen_rows, items).is_err(), "a base client would refuse it");
+    let len = m.encode_with_max(SurfaceLimits::GUI.frame_bytes).unwrap().len();
+    assert!(len > MAX_ATTACH_FRAME_BYTES && len < SurfaceLimits::GUI.frame_bytes, "{len}");
+}
+
 // ---- per-client diff ------------------------------------------------------------------------
 
 #[test]

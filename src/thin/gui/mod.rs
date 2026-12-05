@@ -39,6 +39,10 @@ pub enum ToWindow {
     /// Window title, already stripped of control characters.
     Title(String),
     Bell,
+    /// Overlay rects and smooth-scroll hints (11d, validated): `GuiSurfaces::apply_layer`.
+    Layer(session::GuiLayerUpdate),
+    /// The host's `:font` / `:fontsize` changed (11d, validated): apply it to this window.
+    Font(crate::attach::gui_layer::FontNotice),
     /// The session ended: close the window.
     Quit,
 }
@@ -87,9 +91,12 @@ pub fn gui_client_info(cell_px: (u16, u16)) -> ClientInfo {
     }
 }
 
-/// Capabilities a GUI client offers beside `compose`: pixels, image paste and URL opening.
+/// Capabilities a GUI client offers beside `compose`: pixels (with the 11d GUI pixel layer and
+/// font notice), image paste and URL opening.
 pub fn gui_caps() -> Vec<String> {
-    [CAP_SURFACES, CAP_IMAGE_UPLOAD, CAP_OPEN_URL].iter().map(|c| (*c).to_string()).collect()
+    let mut caps: Vec<String> = [CAP_SURFACES, CAP_IMAGE_UPLOAD, CAP_OPEN_URL].iter().map(|c| (*c).to_string()).collect();
+    caps.extend(session::gui_sideband_caps());
+    caps
 }
 
 /// Entry point for `bilterm --thin-gui`: returns the process exit code.
@@ -172,6 +179,12 @@ impl session::WindowSink for ChannelSink {
     fn send(&mut self, m: ToWindow) {
         let _ = self.tx.send(m);
         self.waker.wake();
+    }
+    fn gui_layer(&mut self, layer: session::GuiLayerUpdate) {
+        self.send(ToWindow::Layer(layer));
+    }
+    fn font(&mut self, font: crate::attach::gui_layer::FontNotice) {
+        self.send(ToWindow::Font(font));
     }
 }
 

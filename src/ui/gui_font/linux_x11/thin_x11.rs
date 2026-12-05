@@ -10,6 +10,9 @@
 //!   client-local (plan decision 4): `Ctrl+=`/`Ctrl+-`/`Ctrl+0` and `Ctrl+wheel` change this
 //!   window's font only, then report the new cell size and grid to the host.
 //! - DPI-ready: fonts are rasterized at the display's `Xft.dpi` (96 when unset).
+//! - 11d: pixel surfaces (host-rendered scenes and agents textures at this window's cell px) are
+//!   clipped per cell under the host's overlay rects, smooth-scrolling rows are offset, and a host
+//!   `:font` / `:fontsize` (`FontNotice`) is applied to this window's font.
 
 use std::ffi::{CStr, CString};
 use std::os::fd::AsRawFd;
@@ -250,6 +253,16 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
                     let _ = surfaces.apply(screen_cols, screen_rows, &items);
                     dirty = true;
                 }
+                Ok(ToWindow::Layer(l)) => {
+                    let _ = surfaces.apply_layer(l.screen_cols, l.screen_rows, &l.overlays, &l.scroll);
+                    dirty = true;
+                }
+                Ok(ToWindow::Font(f)) => {
+                    if window_core::apply_font_notice(&mut geo.prefs, &mut geo.base_pt, &mut geo.zoom, &f) {
+                        geo.sync_font(&api, dpy, win, &mut canvas, &tx);
+                        dirty = true;
+                    }
+                }
                 Ok(ToWindow::Notice(n)) => {
                     notice = n;
                     dirty = true;
@@ -273,12 +286,14 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
             let (cw, ch) = geo.cell;
             grid_to_surface(s, cw, ch, geo.prefs.size_pt, defaults, &mut surface);
             surfaces.push_textures(cw, ch, &mut surface.images);
+            surfaces.apply_scroll(&mut surface);
             if let Some(n) = notice.as_deref() {
                 overlay_notice(&mut surface, n, defaults);
             }
             canvas.present_frame(&surface, defaults.bg, geo.win.0, geo.win.1);
             if dump.enabled() {
-                dump.record(s, &format!("--\nzoom={} cell={}x{} dpi={}\n", geo.zoom.pct, cw, ch, geo.dpi));
+                let family = if geo.prefs.family.is_empty() { "-" } else { geo.prefs.family.as_str() };
+                dump.record(s, &format!("--\nzoom={} cell={}x{} dpi={} pt={} surfaces={} family={family}\n", geo.zoom.pct, cw, ch, geo.dpi, geo.base_pt, surface.images.len()));
             }
             stats.frames += 1;
             stats.paint.push(t.elapsed());

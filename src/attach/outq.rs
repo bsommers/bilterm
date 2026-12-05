@@ -9,22 +9,37 @@ use std::time::Duration;
 
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 
-use super::limits::{OUT_QUEUE_BYTES, OUT_QUEUE_FRAMES};
+use super::limits::{SurfaceLimits, OUT_QUEUE_FRAMES};
 use super::msg::HostMsg;
 
 /// Control replies (`Pong`, `Error`) may exceed the screen-data window by this factor before the
 /// peer is treated as a flooder that never reads.
 const HARD_FRAME_FACTOR: usize = 8;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct OutQueue {
     q: VecDeque<Vec<u8>>,
     /// Bytes of the front chunk already written.
     off: usize,
     bytes: usize,
+    /// Frame payload cap and queued-bytes bound of this connection.
+    max_frame: usize,
+    max_bytes: usize,
+}
+
+impl Default for OutQueue {
+    fn default() -> Self {
+        Self::with_limits(&SurfaceLimits::BASE)
+    }
 }
 
 impl OutQueue {
+    /// A queue sized for the connection's negotiated caps (a `gui_pixels` connection carries
+    /// larger `Surfaces` frames).
+    pub fn with_limits(lim: &SurfaceLimits) -> Self {
+        Self { q: VecDeque::new(), off: 0, bytes: 0, max_frame: lim.frame_bytes, max_bytes: lim.out_queue_bytes }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.q.is_empty()
     }
@@ -39,9 +54,9 @@ impl OutQueue {
     }
 
     /// Encodes and queues `msg`. `false` means the hard bound is exceeded (caller must drop the
-    /// client); an unencodable message (over the 4 MiB frame cap) is skipped and logged.
+    /// client); an unencodable message (over the frame cap) is skipped and logged.
     pub fn push(&mut self, msg: &HostMsg) -> bool {
-        match msg.encode() {
+        match msg.encode_with_max(self.max_frame) {
             Ok(b) => self.push_bytes(b),
             Err(e) => {
                 tracing::warn!(error = %e, "attach: dropping unencodable host message");
@@ -51,7 +66,7 @@ impl OutQueue {
     }
 
     fn push_bytes(&mut self, b: Vec<u8>) -> bool {
-        if self.q.len() >= OUT_QUEUE_FRAMES * HARD_FRAME_FACTOR || self.bytes + b.len() > OUT_QUEUE_BYTES {
+        if self.q.len() >= OUT_QUEUE_FRAMES * HARD_FRAME_FACTOR || self.bytes + b.len() > self.max_bytes {
             return false;
         }
         self.bytes += b.len();
@@ -130,5 +145,18 @@ mod tests {
             assert!(ok <= OUT_QUEUE_FRAMES * HARD_FRAME_FACTOR);
         }
         assert_eq!(ok, OUT_QUEUE_FRAMES * HARD_FRAME_FACTOR);
+    }
+
+    #[test]
+    fn gui_queue_carries_frames_past_the_base_cap() {
+        use crate::attach::sideband::SurfaceItem;
+        let item = |b64: usize| SurfaceItem { id: 1, rev: 1, col: 0, row: 0, cols: 1, rows: 1, px_w: 1, px_h: 1, data_b64: Some("A".repeat(b64)) };
+        let big = HostMsg::Surfaces { screen_cols: 1, screen_rows: 1, items: vec![item(6 << 20)] };
+        let mut base = OutQueue::default();
+        assert!(base.push(&big) && base.is_empty(), "over 4 MiB: skipped, not queued");
+        let mut gui = OutQueue::with_limits(&SurfaceLimits::GUI);
+        assert!(gui.push(&big) && gui.len() == 1);
+        let over = HostMsg::Surfaces { screen_cols: 1, screen_rows: 1, items: vec![item(SurfaceLimits::GUI.frame_bytes)] };
+        assert!(gui.push(&over) && gui.len() == 1, "over the GUI frame cap: skipped too");
     }
 }

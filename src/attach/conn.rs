@@ -14,6 +14,7 @@ use tokio::time::timeout;
 
 use super::compose::{ComposeSink, CAP_COMPOSE, SCREEN_SESSION};
 use super::frame::{Direction, Frame, FrameError, FrameReader, HANDSHAKE_MAX_PAYLOAD};
+use super::gui_layer::{CAP_FONT_NOTICE, CAP_GUI_PIXELS};
 use super::handshake::{negotiate_with, HOST_PROTO_MAX, HOST_PROTO_MIN};
 use super::hub::AttachHub;
 use super::input::{HostRequest, InputError, RequestSink, TokenBucket, decode_input_b64};
@@ -198,6 +199,8 @@ struct Negotiated {
     surfaces: bool,
     /// `compose` plus both sides listed `image_upload` (client-side image paste).
     image_upload: bool,
+    /// `surfaces` plus both sides listed `gui_pixels` (11d GUI pixel scenes and `GuiLayer`).
+    gui_pixels: bool,
 }
 
 async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(io: &mut Io<S>, slot: &ClientSlot, host: &HostInfo) -> Result<Negotiated, ConnEnd> {
@@ -235,8 +238,11 @@ async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(io: &mut Io<S>, slot: &Cli
     let compose = proto >= 2 && host.compose.is_some() && host.hub.is_some() && caps.iter().any(|c| c == CAP_COMPOSE);
     let surfaces = compose && caps.iter().any(|c| c == CAP_SURFACES);
     let image_upload = compose && caps.iter().any(|c| c == CAP_IMAGE_UPLOAD);
+    let gui_pixels = surfaces && caps.iter().any(|c| c == CAP_GUI_PIXELS);
+    // `font_notice` is routed by the plane from the registry's caps (GUI `@screen` clients only).
+    let font_notice = compose && caps.iter().any(|c| c == CAP_FONT_NOTICE);
     slot.registry().lock().set_hello(slot.id(), client_kind, client_name, caps);
-    let mut host_caps: Vec<String> = host.caps.iter().filter(|c| ![CAP_COMPOSE, CAP_SURFACES, CAP_IMAGE_UPLOAD].contains(&c.as_str())).cloned().collect();
+    let mut host_caps: Vec<String> = host.caps.iter().filter(|c| ![CAP_COMPOSE, CAP_SURFACES, CAP_IMAGE_UPLOAD, CAP_GUI_PIXELS, CAP_FONT_NOTICE].contains(&c.as_str())).cloned().collect();
     if compose {
         host_caps.push(CAP_COMPOSE.to_string());
     }
@@ -245,6 +251,12 @@ async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(io: &mut Io<S>, slot: &Cli
     }
     if image_upload {
         host_caps.push(CAP_IMAGE_UPLOAD.to_string());
+    }
+    if gui_pixels {
+        host_caps.push(CAP_GUI_PIXELS.to_string());
+    }
+    if font_notice {
+        host_caps.push(CAP_FONT_NOTICE.to_string());
     }
     let ok = HostMsg::HelloOk {
         proto,
@@ -256,7 +268,7 @@ async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(io: &mut Io<S>, slot: &Cli
         sessions: Vec::new(),
         client_id: slot.id(),
     };
-    if io.send(&ok).await { Ok(Negotiated { compose, surfaces, image_upload }) } else { Err(ConnEnd::WriteFailed) }
+    if io.send(&ok).await { Ok(Negotiated { compose, surfaces, image_upload, gui_pixels }) } else { Err(ConnEnd::WriteFailed) }
 }
 
 fn refuse(reason: String) -> HostMsg {
@@ -306,7 +318,7 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
     let Io { stream, rx, cfg } = io;
     let cfg = *cfg;
     let (mut rd, mut wr) = tokio::io::split(stream);
-    let mut out = OutQueue::default();
+    let mut out = OutQueue::with_limits(&super::limits::SurfaceLimits::for_gui_pixels(neg.gui_pixels));
     let mut errors = 0u32;
     let mut limits = Limits {
         input: TokenBucket::new(cfg.input_rate, cfg.input_burst),
@@ -317,6 +329,7 @@ async fn control_loop<S: AsyncRead + AsyncWrite + Unpin>(
         paste_total: 0,
         surfaces: neg.surfaces,
         image_upload: neg.image_upload,
+        gui_pixels: neg.gui_pixels,
         upload: UploadState::default(),
         upload_bucket: upload_bucket(),
     };
@@ -469,6 +482,8 @@ pub(super) struct Limits {
     /// `surfaces` / `image_upload` were negotiated.
     pub(super) surfaces: bool,
     pub(super) image_upload: bool,
+    /// `gui_pixels` was negotiated (a `@screen` attach also gets the GUI layer).
+    pub(super) gui_pixels: bool,
     /// The image upload being assembled and its byte-rate bucket.
     pub(super) upload: UploadState,
     pub(super) upload_bucket: TokenBucket,
@@ -523,7 +538,8 @@ fn handle(
                             if screen { ClientSession::new_screen(role).with_client(slot.id()) } else { ClientSession::new(role, pane_filter.as_deref()) },
                             j.guard,
                         );
-                        if screen && limits.surfaces { c.with_surfaces() } else { c }
+                        let c = if screen && limits.surfaces { c.with_surfaces() } else { c };
+                        if screen && limits.gui_pixels { c.with_gui_pixels(slot.id()) } else { c }
                     },
                     frames: j.frames,
                     replies: j.replies,

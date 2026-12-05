@@ -41,15 +41,20 @@ pub struct SurfaceItem {
 }
 
 impl SurfaceItem {
-    /// Bounds-checks one item against the screen it is placed on.
+    /// Bounds-checks one item against the screen it is placed on (base caps).
     pub fn validate(&self, screen_cols: u16, screen_rows: u16) -> Result<(), MsgError> {
-        let dims_ok = (1..=MAX_SURFACE_PX).contains(&self.px_w) && (1..=MAX_SURFACE_PX).contains(&self.px_h);
+        self.validate_with(screen_cols, screen_rows, &SurfaceLimits::BASE)
+    }
+
+    /// [`SurfaceItem::validate`] under the connection's negotiated caps.
+    pub fn validate_with(&self, screen_cols: u16, screen_rows: u16, lim: &SurfaceLimits) -> Result<(), MsgError> {
+        let dims_ok = (1..=lim.surface_px).contains(&self.px_w) && (1..=lim.surface_px).contains(&self.px_h);
         let raw = usize::from(self.px_w) * usize::from(self.px_h) * 4;
         let rect_ok = self.cols >= 1
             && self.rows >= 1
             && u32::from(self.col) + u32::from(self.cols) <= u32::from(screen_cols)
             && u32::from(self.row) + u32::from(self.rows) <= u32::from(screen_rows);
-        if !dims_ok || raw > MAX_SURFACE_RGBA_BYTES || !rect_ok {
+        if !dims_ok || raw > lim.surface_bytes || !rect_ok {
             return Err(MsgError::Invalid("surface geometry"));
         }
         if self.data_b64.as_ref().is_some_and(|d| d.len() > raw.div_ceil(3) * 4) {
@@ -58,11 +63,17 @@ impl SurfaceItem {
         Ok(())
     }
 
-    /// The decoded pixels when this item carries them. The length must match the declared size.
+    /// The decoded pixels when this item carries them (base caps). The length must match the
+    /// declared size.
     pub fn decode_rgba(&self) -> Result<Option<Vec<u8>>, MsgError> {
+        self.decode_rgba_with(&SurfaceLimits::BASE)
+    }
+
+    /// [`SurfaceItem::decode_rgba`] under the connection's negotiated caps.
+    pub fn decode_rgba_with(&self, lim: &SurfaceLimits) -> Result<Option<Vec<u8>>, MsgError> {
         let Some(d) = &self.data_b64 else { return Ok(None) };
         let raw = usize::from(self.px_w) * usize::from(self.px_h) * 4;
-        let bytes = decode_b64_capped(d, raw.min(MAX_SURFACE_RGBA_BYTES)).map_err(|_| MsgError::Invalid("surface data"))?;
+        let bytes = decode_b64_capped(d, raw.min(lim.surface_bytes)).map_err(|_| MsgError::Invalid("surface data"))?;
         if bytes.len() != raw {
             return Err(MsgError::Invalid("surface data length"));
         }
@@ -70,23 +81,35 @@ impl SurfaceItem {
     }
 }
 
-/// Validates a whole `Surfaces` payload (count, each item, unique ids, total carried bytes).
+/// Validates a whole `Surfaces` payload (count, each item, unique ids, total carried bytes)
+/// under the base caps.
 pub fn validate_surfaces(screen_cols: u16, screen_rows: u16, items: &[SurfaceItem]) -> Result<(), MsgError> {
+    validate_surfaces_with(screen_cols, screen_rows, items, &SurfaceLimits::BASE)
+}
+
+/// [`validate_surfaces`] under the connection's negotiated caps (a `gui_pixels` client passes
+/// [`SurfaceLimits::GUI`]); also bounds the pixel bytes the whole list references.
+pub fn validate_surfaces_with(screen_cols: u16, screen_rows: u16, items: &[SurfaceItem], lim: &SurfaceLimits) -> Result<(), MsgError> {
     if items.len() > MAX_SURFACES {
         return Err(MsgError::Invalid("surface count"));
     }
-    let mut carried = 0usize;
+    let (mut carried, mut held) = (0usize, 0usize);
     for (i, it) in items.iter().enumerate() {
-        it.validate(screen_cols, screen_rows)?;
+        it.validate_with(screen_cols, screen_rows, lim)?;
         if items[..i].iter().any(|o| o.id == it.id) {
             return Err(MsgError::Invalid("surface duplicate id"));
         }
+        let len = usize::from(it.px_w) * usize::from(it.px_h) * 4;
+        held += len;
         if it.data_b64.is_some() {
-            carried += usize::from(it.px_w) * usize::from(it.px_h) * 4;
+            carried += len;
         }
     }
-    if carried > MAX_SURFACES_FRAME_RAW_BYTES {
+    if carried > lim.frame_raw_bytes {
         return Err(MsgError::Invalid("surface frame size"));
+    }
+    if held > lim.held_bytes {
+        return Err(MsgError::Invalid("surface total size"));
     }
     Ok(())
 }
@@ -150,6 +173,7 @@ pub struct SurfaceSync {
     last: Vec<Meta>,
     last_screen: (u16, u16),
     bucket: TokenBucket,
+    lim: SurfaceLimits,
 }
 
 impl Default for SurfaceSync {
@@ -160,7 +184,12 @@ impl Default for SurfaceSync {
 
 impl SurfaceSync {
     pub fn new() -> Self {
-        Self { sent: BTreeMap::new(), last: Vec::new(), last_screen: (0, 0), bucket: TokenBucket::new(SURFACE_BYTES_PER_SEC, SURFACE_BURST_BYTES) }
+        Self::with_limits(SurfaceLimits::BASE)
+    }
+
+    /// A sync under the connection's negotiated caps (per-frame bytes, held bytes, byte rate).
+    pub fn with_limits(lim: SurfaceLimits) -> Self {
+        Self { sent: BTreeMap::new(), last: Vec::new(), last_screen: (0, 0), bucket: TokenBucket::new(lim.bytes_per_sec, lim.burst_bytes), lim }
     }
 
     /// Forgets what the client holds (its queued frames were dropped): the next `next` resends.
@@ -178,16 +207,22 @@ impl SurfaceSync {
         let set = set.unwrap_or(&none);
         let mut items = Vec::new();
         let mut new_sent = BTreeMap::new();
-        let mut raw = 0usize;
+        let (mut raw, mut placed) = (0usize, 0usize);
         for s in set.items.iter().take(MAX_SURFACES) {
             let held = self.sent.get(&s.id).copied();
             let len = s.rgba.len();
-            let carry = held != Some(s.rev) && raw + len <= MAX_SURFACES_FRAME_RAW_BYTES && self.bucket.try_take(len, now);
+            // Items past the caps are left out (never sent invalid): one surface, and the total
+            // the client would hold.
+            if len > self.lim.surface_bytes || s.px_w > self.lim.surface_px || s.px_h > self.lim.surface_px || placed + len > self.lim.held_bytes {
+                continue;
+            }
+            let carry = held != Some(s.rev) && raw + len <= self.lim.frame_raw_bytes && self.bucket.try_take(len, now);
             let rev = if carry { s.rev } else if let Some(h) = held { h } else { continue };
             let data_b64 = carry.then(|| {
                 raw += len;
                 crate::ui::pixel_canvas::base64_encode(&s.rgba)
             });
+            placed += len;
             new_sent.insert(s.id, rev);
             items.push(SurfaceItem { id: s.id, rev, col: s.col, row: s.row, cols: s.cols, rows: s.rows, px_w: s.px_w, px_h: s.px_h, data_b64 });
         }
@@ -207,9 +242,15 @@ impl SurfaceSync {
 /// Host-side tracker that turns each tick's candidate placements into a [`SurfaceSet`] and
 /// applies the per-surface media rate limit (`SURFACE_MIN_INTERVAL` between pixel changes of one
 /// surface whose geometry is unchanged) so a video canvas cannot flood the wire.
-#[derive(Default)]
 pub struct SurfaceTracker {
     prev: BTreeMap<u32, (HostSurface, Instant, u64)>,
+    lim: SurfaceLimits,
+}
+
+impl Default for SurfaceTracker {
+    fn default() -> Self {
+        Self::with_limits(SurfaceLimits::BASE)
+    }
 }
 
 /// Lazily produces `(px_w, px_h, rgba)` for a candidate (only called when its pixels changed).
@@ -229,6 +270,12 @@ pub struct Candidate<'a> {
 }
 
 impl SurfaceTracker {
+    /// A tracker whose candidates may be as large as `lim` allows (the GUI pixel scenes, served
+    /// only to `gui_pixels` clients, use [`SurfaceLimits::GUI`]).
+    pub fn with_limits(lim: SurfaceLimits) -> Self {
+        Self { prev: BTreeMap::new(), lim }
+    }
+
     pub fn clear(&mut self) {
         self.prev.clear();
     }
@@ -252,7 +299,7 @@ impl SurfaceTracker {
                 }
                 _ => {
                     let Some((w, h, rgba)) = (c.pixels)() else { continue };
-                    if w == 0 || h == 0 || w > MAX_SURFACE_PX || h > MAX_SURFACE_PX || rgba.len() != usize::from(w) * usize::from(h) * 4 || rgba.len() > MAX_SURFACE_RGBA_BYTES {
+                    if w == 0 || h == 0 || w > self.lim.surface_px || h > self.lim.surface_px || rgba.len() != usize::from(w) * usize::from(h) * 4 || rgba.len() > self.lim.surface_bytes {
                         continue;
                     }
                     HostSurface { id: c.id, rev: pixel_rev(w, h, &rgba), col: c.col, row: c.row, cols: c.cols, rows: c.rows, px_w: w, px_h: h, rgba: Arc::new(rgba) }

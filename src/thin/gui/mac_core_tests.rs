@@ -152,3 +152,18 @@ fn composed_frame_paints_cells_at_the_window_cell_size_with_the_notice_on_top() 
     assert!(out.glyphs.iter().any(|r| r.row == 2), "notice glyphs on the bottom row");
     assert!(out.glyphs.iter().any(|r| (r.col, r.row) == (0, 0)), "cells above the notice stay");
 }
+
+#[test]
+fn host_font_notice_sets_family_size_and_zoom_like_the_x11_window() {
+    use crate::attach::gui_layer::FontNotice;
+    let mut g = geo((900.0, 360.0), 2.0);
+    let n = FontNotice { family: " Fira Code ".into(), size_pt: 16, scale_pct: 150 };
+    assert!(g.apply_font_notice(&n));
+    assert_eq!(g.font_prefs().family, "Fira Code");
+    assert_eq!(g.zoom.pct, 150);
+    assert_eq!(g.font_pt(), ClientZoom::from_pct(150).size_pt(16));
+    assert!(!g.apply_font_notice(&n), "the same notice changes nothing");
+    assert!(g.apply_font_notice(&FontNotice { family: String::new(), size_pt: 500, scale_pct: 100 }));
+    assert_eq!(g.font_pt(), 72, "size clamps to the window_core range");
+    assert!(g.font_prefs().family.is_empty());
+}
