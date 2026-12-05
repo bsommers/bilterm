@@ -3,20 +3,23 @@
 //! publishes the host compositor's frame as the `@screen` virtual pane. Runs inside `host_tick`
 //! only; in-process UI mode never builds this state.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
 
 use super::rpc::AutomationControlPlane;
-use crate::attach::compose::{validate_env, ClientEvent, ClientInfo, ComposeRequest};
+use crate::attach::compose::{validate_env, ClientEvent, ClientInfo, ComposeRequest, InfoSurface};
 use crate::attach::diff::PaneFrame;
+use crate::attach::hub::ScreenSet;
 use crate::attach::limits::{MAX_ATTACH_CLIENTS, MAX_PASTE_TOTAL_BYTES};
 use crate::attach::msg::{ErrorCode, Role};
 use crate::attach::screen_grid::cells_to_snapshot;
 use crate::attach::sideband::{SurfaceSet, SurfaceTracker, CAP_SURFACES};
 use crate::input::keyenv::KeyEnv;
+use crate::wm::host_compose::ComposeSurface;
 
 /// Requests applied per tick (the sink holds `COMPOSE_QUEUE_FRAMES`; this bounds one tick of work).
 const MAX_PER_TICK: usize = 512;
@@ -38,6 +41,8 @@ struct ClientCtx {
     paste: PasteBuf,
     /// Browser ids the client reported (`ClientInfo.browsers`, `URL-01`).
     browsers: Vec<String>,
+    /// `ClientInfo.surface` is `gui`: served the GUI screen variant (11c).
+    gui: bool,
 }
 
 /// Last published screen, to bump the grid generation only when a cell changes.
@@ -46,12 +51,27 @@ struct Shown {
     rows: u16,
     cells: Vec<Cell>,
     title: String,
+    frame: Arc<PaneFrame>,
+}
+
+/// Index of a surface kind in `ComposeState::shown`.
+fn kind_slot(kind: ComposeSurface) -> usize {
+    match kind {
+        ComposeSurface::Tui => 0,
+        ComposeSurface::Gui => 1,
+    }
 }
 
 pub(super) struct ComposeState {
     rx: tokio::sync::mpsc::Receiver<ComposeRequest>,
     clients: BTreeMap<u64, ClientCtx>,
-    shown: Option<Shown>,
+    /// Last published screen per surface kind (`kind_slot`): at most one compose per kind per tick.
+    shown: [Option<Shown>; 2],
+    /// GUI `@screen` clients in the last publish.
+    gui_clients: Arc<BTreeSet<u64>>,
+    /// Composes run so far (tests bound it: one per distinct attached surface kind per tick).
+    composes: u64,
+    /// Shared by both variants so a client switching variant never sees its generation go back.
     generation: u64,
     /// Pixel surfaces: the tracker (rate limit, change detection) and the set last published.
     surfaces: SurfaceTracker,
@@ -72,7 +92,7 @@ impl ComposeState {
 impl AutomationControlPlane {
     /// Installs the receiving end of the compose request queue (`attach::host::start_attach`).
     pub fn set_compose_requests(&mut self, rx: tokio::sync::mpsc::Receiver<ComposeRequest>) {
-        self.compose = Some(ComposeState { rx, clients: BTreeMap::new(), shown: None, generation: 0, surfaces: SurfaceTracker::default(), published_surfaces: None, end_requested: false });
+        self.compose = Some(ComposeState { rx, clients: BTreeMap::new(), shown: [None, None], gui_clients: Arc::default(), composes: 0, generation: 0, surfaces: SurfaceTracker::default(), published_surfaces: None, end_requested: false });
     }
 
     fn client_is_rw(&self, client: u64) -> bool {
@@ -224,12 +244,13 @@ impl AutomationControlPlane {
         }
     }
 
-    fn hub_size(&self) -> Option<(u16, u16)> {
-        self.attach_hub.as_ref().and_then(|h| h.applied_size())
+    /// Composes run since the compose queue was installed (one per surface kind per publish tick).
+    pub fn compose_count(&self) -> u64 {
+        self.compose.as_ref().map_or(0, |c| c.composes)
     }
 
-    fn screen_clients(&self) -> usize {
-        self.wm.attach_registry().map_or(0, |r| r.lock().screen_clients())
+    fn hub_size(&self) -> Option<(u16, u16)> {
+        self.attach_hub.as_ref().and_then(|h| h.applied_size())
     }
 
     /// Composes and publishes the `@screen` frame when `@screen` clients are attached; free
@@ -245,33 +266,73 @@ impl AutomationControlPlane {
 
     fn compose_publish_inner(&mut self, hub: &crate::attach::hub::AttachHub, st: &mut ComposeState) -> bool {
         crate::attach::sideband::set_upload_limits(self.wm.config().clipboard.images.settings().limits);
-        if self.screen_clients() == 0 {
+        let ids = self.wm.attach_registry().map(|r| r.lock().screen_client_ids()).unwrap_or_default();
+        if ids.is_empty() {
             if st.published_surfaces.take().is_some() {
                 hub.publish_surfaces(None);
             }
             st.surfaces.clear();
-            if st.shown.take().is_some() {
+            let had = st.shown.iter_mut().fold(false, |any, s| s.take().is_some() | any);
+            if had {
+                st.gui_clients = Arc::default();
                 hub.publish_screen(None);
             }
             return false;
         }
         let want_surfaces = self.wm.attach_registry().is_some_and(|r| r.lock().screen_clients_with_cap(CAP_SURFACES) > 0);
+        // Decision 3 of the GUI spike: compose once per distinct client surface kind.
+        let gui_ids: BTreeSet<u64> = ids.iter().copied().filter(|id| st.clients.get(id).is_some_and(|c| c.gui)).collect();
+        let mut kinds = Vec::with_capacity(2);
+        if ids.len() > gui_ids.len() {
+            kinds.push(ComposeSurface::Tui);
+        }
+        if !gui_ids.is_empty() {
+            kinds.push(ComposeSurface::Gui);
+        }
         // No rw client owns a size yet (only `ro` attached): show the host's own viewport.
         let (cols, rows) = match hub.applied_size() {
             Some(sz) => sz,
             None => {
                 let (c, r) = (self.viewport.width.max(1), self.viewport.height.max(1));
-                if st.shown.as_ref().is_none_or(|s| (s.cols, s.rows) != (c, r)) {
+                if st.shown.iter().flatten().next().is_none_or(|s| (s.cols, s.rows) != (c, r)) {
                     let _ = self.wm.resize_all(Rect::new(0, 0, c, r));
                 }
                 (c, r)
             }
         };
         self.wm.set_tui_cell_grid_mode(true);
-        let view = self.wm.host_view();
-        let (f, cands) = view.compose_with_surfaces(cols, rows, want_surfaces);
+        let mut next_surfaces = None;
+        let mut screens_changed = false;
+        for (i, kind) in kinds.iter().copied().enumerate() {
+            // Pixel placements do not depend on the variant: collect them on the first compose only.
+            let with_surfaces = want_surfaces && i == 0;
+            let view = self.wm.host_view();
+            let (f, cands) = view.compose_with_surfaces_for(cols, rows, with_surfaces, kind);
+            st.composes += 1;
+            if with_surfaces {
+                next_surfaces = Some(st.surfaces.build(f.cols, f.rows, cands, Instant::now()));
+            }
+            let slot = &mut st.shown[kind_slot(kind)];
+            let same = slot.as_ref().is_some_and(|s| s.cols == f.cols && s.rows == f.rows && s.title == f.title && s.cells == f.cells);
+            if same {
+                continue;
+            }
+            st.generation = st.generation.wrapping_add(1);
+            let snap = cells_to_snapshot(f.cols, f.rows, &f.cells, st.generation);
+            let frame = Arc::new(PaneFrame::with_title(snap, &f.title));
+            *slot = Some(Shown { cols: f.cols, rows: f.rows, cells: f.cells, title: f.title, frame });
+            screens_changed = true;
+        }
+        for kind in [ComposeSurface::Tui, ComposeSurface::Gui] {
+            if !kinds.contains(&kind) && st.shown[kind_slot(kind)].take().is_some() {
+                screens_changed = true;
+            }
+        }
+        if *st.gui_clients != gui_ids {
+            st.gui_clients = Arc::new(gui_ids);
+            screens_changed = true;
+        }
         let mut published = false;
-        let next_surfaces = want_surfaces.then(|| st.surfaces.build(f.cols, f.rows, cands, Instant::now()));
         if !SurfaceSet::same_placements(next_surfaces.as_ref(), st.published_surfaces.as_ref()) {
             hub.publish_surfaces(next_surfaces.clone());
             published = true;
@@ -280,15 +341,12 @@ impl AutomationControlPlane {
             st.surfaces.clear();
         }
         st.published_surfaces = next_surfaces;
-        let same = st.shown.as_ref().is_some_and(|s| s.cols == f.cols && s.rows == f.rows && s.title == f.title && s.cells == f.cells);
-        if same {
-            return published;
+        if screens_changed {
+            let frame = |k: ComposeSurface| st.shown[kind_slot(k)].as_ref().map(|s| s.frame.clone());
+            hub.publish_screens(ScreenSet { tui: frame(ComposeSurface::Tui), gui: frame(ComposeSurface::Gui), gui_clients: st.gui_clients.clone() });
+            published = true;
         }
-        st.generation = st.generation.wrapping_add(1);
-        let snap = cells_to_snapshot(f.cols, f.rows, &f.cells, st.generation);
-        hub.publish_screen(Some(PaneFrame::with_title(snap, &f.title)));
-        st.shown = Some(Shown { cols: f.cols, rows: f.rows, cells: f.cells, title: f.title });
-        true
+        published
     }
 }
 
@@ -312,6 +370,7 @@ fn apply_info(c: &mut ClientCtx, info: &ClientInfo) {
         c.key_env = Some(k);
     }
     c.browsers = info.browsers.clone();
+    c.gui = info.surface == InfoSurface::Gui;
 }
 
 /// Adds one chunk; returns the whole paste when its last chunk arrived (`None` while pending,

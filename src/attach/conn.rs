@@ -520,7 +520,7 @@ fn handle(
                 Some(j) => Step::Attached(Box::new(Streaming {
                     conn: {
                         let c = ConnStream::new(
-                            if screen { ClientSession::new_screen(role) } else { ClientSession::new(role, pane_filter.as_deref()) },
+                            if screen { ClientSession::new_screen(role).with_client(slot.id()) } else { ClientSession::new(role, pane_filter.as_deref()) },
                             j.guard,
                         );
                         if screen && limits.surfaces { c.with_surfaces() } else { c }
