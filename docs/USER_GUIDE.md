@@ -107,6 +107,21 @@ Bilterm ships its own instructions for AI coding agents: how to inspect panes, r
 - Refused, with a status message and nothing written to the pane: a read-only pane (`:lock on`), a password prompt (`!ECHO LOCK`), and a shell pane that is busy running a command. With `all`, refused panes are listed in the result and the others still get the line.
 
 
+## Window frames: ids on every pane, the focused pane marked
+
+When two or more windows are on screen, every window's title bar shows its identifiers, focused or not, after the drag grip:
+
+```
+┌⠿ #1 shell-1 ─ alpha (Z:1/2) ─[_][□][X]─┐╔⠿ #2 claude-2 ═ ● ACTIVE ═ beta (Z:2/2) ═[_][□][X]═╗
+```
+
+- `#N` is the window id. It is the number `:focus N`, `Alt+N`, RPC/MCP `pane_id` and `window_id`, and the `yN` level of `:coords` all use (bilterm windows hold one pane, so the pane id and window id are the same number).
+- `%M` follows when the window is bridged to a tmux pane (`TMUX %M`).
+- The agent-mail name (`:agent name`, `bilterm agent ...` selectors) follows when the pane has one.
+- The focused window has a heavier outline (double on Legacy, heavy on modern looks), a bold border, its id chip filled in the border colour, and a `● ACTIVE` chip in the theme's accent colour. Other windows keep a single or rounded, dimmer frame. The marker follows the glyph pack (`♦` CP437, `*` ASCII).
+- On a narrow window the title is cut first (ending in `…`), then the word `ACTIVE`, then the mail name; the `#N` id and the focus marker stay.
+- `:chrome title focused` hides the title text on unfocused windows but keeps their ids. `:chrome title none` (and `--minimal`) hides the ids, the `ACTIVE` chip and the heavy outline as well. `:window outline` styles other than single, rounded and double are kept as chosen on the focused window too.
+
 ## Dragging windows: the grip and the drop zones
 
 Every window title bar carries a drag handle at its left end, before the title: `⠿` (Unicode), `≡` (CP437), `=` (ASCII). It changes glyph and goes bold + reversed when the pointer rests on it. Press and drag it in the Tiled layout (Alt+drag floats the window instead).
