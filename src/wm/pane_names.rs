@@ -216,7 +216,7 @@ impl WindowManager {
     /// every action, on the poll tick and before mailbox commands.
     pub fn sync_pane_names(&mut self) {
         for id in self.agent_mail.indexed_panes() {
-            if !self.panes.get(&id).is_some_and(|p| !p.empty_placeholder) {
+            if self.panes.get(&id).is_none_or(|p| p.empty_placeholder) {
                 self.agent_mail.forget_pane(id);
             }
         }
