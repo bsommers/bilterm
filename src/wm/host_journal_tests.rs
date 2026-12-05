@@ -187,3 +187,28 @@ fn a_journal_that_crashed_the_restore_is_never_retried() {
     assert_eq!(s.recover(&mut WindowManager::new_headless(24, 80)), Recovery::Fresh, "marker cleared: next start is a plain fresh start");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// ccecho: `cc` + Enter followed by a host kill -9 inside the flush interval used to leave the
+/// draft "cc" in the journal; recovery restored it and the next typing ran "ccecho ...". A
+/// submit must reach the journal on the next tick, not after the interval.
+#[test]
+fn submit_flushes_the_journal_at_once_so_no_stale_draft_survives() {
+    let (s, root) = store("submit");
+    let mut s = s.with_interval(Duration::from_secs(3600));
+    let mut wm = workspace();
+    let id = wm.active_pane_id();
+    wm.active_pane_mut().prompt_mut().set_text("cc");
+    let t0 = Instant::now();
+    assert!(s.tick(&wm, t0), "first tick writes");
+    let draft = |s: &HostJournalStore| {
+        let (j, _) = s.load().unwrap();
+        j.session.panes.iter().find(|p| p.id == id).unwrap().prompt_input.clone()
+    };
+    assert_eq!(draft(&s), "cc");
+
+    assert_eq!(wm.active_pane_mut().submit_prompt().unwrap(), "cc");
+    assert!(!s.flush_if_due(&wm, t0), "the interval alone would keep the stale draft");
+    assert!(s.tick(&wm, t0), "a submit flushes without waiting for the interval");
+    assert_eq!(draft(&s), "", "the journal no longer holds the submitted draft");
+    let _ = std::fs::remove_dir_all(&root);
+}

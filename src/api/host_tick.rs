@@ -99,7 +99,7 @@ impl AutomationControlPlane {
             p.maybe_write(state, Instant::now());
         }
         if let Some(j) = self.host_journal.as_mut() {
-            j.flush_if_due(&self.wm, Instant::now());
+            j.tick(&self.wm, Instant::now());
         }
         changed
     }

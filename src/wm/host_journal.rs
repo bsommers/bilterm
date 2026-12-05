@@ -132,6 +132,8 @@ pub struct HostJournalStore {
     interval: Duration,
     last_flush: Option<Instant>,
     last_hash: Option<u64>,
+    /// `crate::pane::submit_sequence()` as of the last [`Self::tick`].
+    last_submit_seq: Option<u64>,
 }
 
 impl HostJournalStore {
@@ -145,7 +147,7 @@ impl HostJournalStore {
     fn at(path: PathBuf, name: &str) -> Self {
         let mut r = path.clone().into_os_string();
         r.push(".restoring");
-        Self { path, restoring: PathBuf::from(r), host_name: name.to_string(), interval: HOST_JOURNAL_INTERVAL, last_flush: None, last_hash: None }
+        Self { path, restoring: PathBuf::from(r), host_name: name.to_string(), interval: HOST_JOURNAL_INTERVAL, last_flush: None, last_hash: None, last_submit_seq: None }
     }
 
     /// Overrides the flush spacing (tests).
@@ -225,6 +227,20 @@ impl HostJournalStore {
             self.flush_now(wm);
         }
         rec
+    }
+
+    /// Host-tick entry: flushes at once when a command was submitted since the last tick (so the
+    /// submitted prompt draft never outlives the submit in the journal; a crash right after
+    /// `cc` + Enter must not restore "cc"), otherwise on the interval. True when a write happened.
+    pub fn tick(&mut self, wm: &WindowManager, now: Instant) -> bool {
+        let seq = crate::pane::submit_sequence();
+        let submitted = self.last_submit_seq.is_some_and(|s| s != seq);
+        self.last_submit_seq = Some(seq);
+        if submitted {
+            self.last_flush = Some(now);
+            return self.flush_inner(wm);
+        }
+        self.flush_if_due(wm, now)
     }
 
     /// Flushes when the interval elapsed and the workspace changed. True when a write happened.
