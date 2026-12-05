@@ -295,6 +295,16 @@ impl AgentMailRegistry {
         self.pane_names.get(&pane_id).map(String::as_str)
     }
 
+    /// The name worth showing in a window frame next to the `#id` chip: explicit names and
+    /// detected kinds (`claude-2`, `ssh-buildbox-3`), but not a plain `shell-<n>` default, which
+    /// adds nothing to `#<n>` and would crowd out the title and the mail envelope.
+    pub fn frame_name_for_pane(&self, pane_id: PaneId) -> Option<&str> {
+        let name = self.name_for_pane(pane_id)?;
+        let plain_default = self.is_auto(pane_id)
+            && name.strip_prefix("shell-").is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()));
+        (!plain_default).then_some(name)
+    }
+
     pub fn pane_for_name(&self, name: &str) -> Option<PaneId> {
         self.names.get(name).copied()
     }

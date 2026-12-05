@@ -281,3 +281,15 @@ fn mail_traffic_is_drawn_from_the_real_sender() {
     .unwrap();
     assert_eq!(w.traffic().iter().last().unwrap().from, TrafficEndpoint::User);
 }
+
+#[test]
+fn frames_show_only_informative_names() {
+    let mut w = wm();
+    w.apply(Action::SplitVertical).unwrap();
+    assert_eq!(w.agent_mail().frame_name_for_pane(1), None, "plain shell default adds nothing to #1");
+    w.pane_mut(2).unwrap().prompt_mut().running_command = Some("claude".into());
+    w.upgrade_auto_pane_names(Instant::now());
+    assert_eq!(w.agent_mail().frame_name_for_pane(2), Some("claude-2"));
+    run(&mut w, ":agent name 1 shell-9");
+    assert_eq!(w.agent_mail().frame_name_for_pane(1), Some("shell-9"), "explicit names always show");
+}
