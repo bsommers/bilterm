@@ -9,6 +9,7 @@ use super::limits::{KICK_DEADLINE, LAG_DEADLINE};
 use super::msg::{ByeReason, HostMsg};
 use super::outq::OutQueue;
 use super::session::ClientSession;
+use super::gui_layer::GuiLayerSync;
 use super::sideband::SurfaceSync;
 
 /// How a streaming step ended.
@@ -31,16 +32,25 @@ pub struct ConnStream {
     resynced: bool,
     /// Present when the client negotiated `surfaces` and attached to `@screen`.
     surfaces: Option<SurfaceSync>,
+    /// Present when the client also negotiated `gui_pixels` (11d): its client id and layer state.
+    gui: Option<(u64, GuiLayerSync)>,
 }
 
 impl ConnStream {
     pub fn new(session: ClientSession, guard: LeaveGuard) -> Self {
-        Self { session, _guard: guard, announced: None, have_frames: false, stalled_since: None, resynced: false, surfaces: None }
+        Self { session, _guard: guard, announced: None, have_frames: false, stalled_since: None, resynced: false, surfaces: None, gui: None }
     }
 
     /// Serves pixel `Surfaces` to this client (negotiated `surfaces` capability).
     pub fn with_surfaces(mut self) -> Self {
         self.surfaces = Some(SurfaceSync::new());
+        self
+    }
+
+    /// Serves the 11d GUI pixel layer to client `id` (negotiated `gui_pixels`): its surfaces come
+    /// from the per-cell-px set while the host serves it there, and it gets `GuiLayer`.
+    pub fn with_gui_pixels(mut self, id: u64) -> Self {
+        self.gui = Some((id, GuiLayerSync::default()));
         self
     }
 
@@ -82,7 +92,16 @@ impl ConnStream {
             if pump.kick {
                 return StreamEnd::Kick(ByeReason::LaggedResyncFailed);
             }
-            if let Some(m) = self.surfaces.as_mut().and_then(|s| s.next(published.surfaces.as_deref(), std::time::Instant::now()))
+            // The layer goes first, so a surface it un-hides is clipped from its first paint.
+            let gui_set = published.gui_pixels.as_deref();
+            if let Some(m) = self.gui.as_mut().and_then(|(id, g)| g.next(gui_set, *id))
+                && !out.push(&m)
+            {
+                return StreamEnd::Overflow;
+            }
+            let own = self.gui.as_ref().and_then(|(id, _)| gui_set.and_then(|g| g.set_for(*id)));
+            let set = own.or(published.surfaces.as_deref());
+            if let Some(m) = self.surfaces.as_mut().and_then(|s| s.next(set, std::time::Instant::now()))
                 && !out.push(&m)
             {
                 return StreamEnd::Overflow;
@@ -110,6 +129,9 @@ impl ConnStream {
                 self.session.discard_unsent();
                 if let Some(s) = self.surfaces.as_mut() {
                     s.reset();
+                }
+                if let Some((_, g)) = self.gui.as_mut() {
+                    g.reset();
                 }
             }
         }

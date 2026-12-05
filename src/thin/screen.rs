@@ -26,6 +26,10 @@ pub enum Applied {
     Surfaces { screen_cols: u16, screen_rows: u16, items: Vec<crate::attach::sideband::SurfaceItem> },
     /// Host `OpenUrl`: the user clicked a URL; open it here (after [`crate::url_open::validate_open_url`]).
     OpenUrl { url: String, browser: Option<String> },
+    /// Host overlay rects and smooth-scroll hints (`gui_pixels`, 11d); not yet validated.
+    GuiLayer { screen_cols: u16, screen_rows: u16, overlays: Vec<crate::attach::gui_layer::CellRect>, scroll: Vec<crate::attach::gui_layer::ScrollHint> },
+    /// Host `:font` / `:fontsize` changed (`font_notice`, 11d); not yet validated.
+    Font(crate::attach::gui_layer::FontNotice),
 }
 
 #[derive(Default)]
@@ -101,6 +105,8 @@ impl Screen {
             HostMsg::Error { code, message } => Applied::HostError(code, message),
             HostMsg::Surfaces { screen_cols, screen_rows, items } => Applied::Surfaces { screen_cols, screen_rows, items },
             HostMsg::OpenUrl { url, browser } => Applied::OpenUrl { url, browser },
+            HostMsg::GuiLayer { screen_cols, screen_rows, overlays, scroll } => Applied::GuiLayer { screen_cols, screen_rows, overlays, scroll },
+            HostMsg::FontNotice { family, size_pt, scale_pct } => Applied::Font(crate::attach::gui_layer::FontNotice { family, size_pt, scale_pct }),
             _ => Applied::Nothing,
         })
     }

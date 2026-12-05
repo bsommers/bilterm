@@ -66,19 +66,27 @@ impl<'a> HostView<'a> {
         if !surfaces {
             return (self.compose_for(cols, rows, kind), Vec::new());
         }
+        let (frame, cands, blocked) = self.compose_collect(cols, rows, kind, false);
+        (frame, if blocked { Vec::new() } else { cands })
+    }
+
+    /// Composes and collects every pixel placement. `unblocked` (a GUI pixel client is attached,
+    /// 11d) collects them even while an overlay is up; the returned flag says whether the PR 9
+    /// hide-all rule applies to this frame (the caller drops the candidates for other clients).
+    pub fn compose_collect(&self, cols: u16, rows: u16, kind: super::host_compose::ComposeSurface, unblocked: bool) -> (ComposedFrame, Vec<Candidate<'a>>, bool) {
         let (c, r) = (cols.clamp(1, MAX_COMPOSE_COLS), rows.clamp(1, MAX_COMPOSE_ROWS));
         let area = Rect::new(0, 0, c, r);
-        let guard = tui_media_gfx::begin_collect(self.wm, area);
+        let (guard, pre_blocked) = if unblocked { tui_media_gfx::begin_collect_unblocked(self.wm, area) } else { (tui_media_gfx::begin_collect(self.wm, area), false) };
         let frame = self.compose_for(cols, rows, kind);
         let media = tui_media_gfx::take_collected();
-        let blocked = tui_media_gfx::collect_blocked();
+        let blocked = pre_blocked || tui_media_gfx::collect_blocked();
         drop(guard);
-        if blocked {
-            return (frame, Vec::new());
+        if blocked && !unblocked {
+            return (frame, Vec::new(), true);
         }
         let mut out = self.vt_graphics(area);
         out.extend(self.media_candidates(media));
-        (frame, out)
+        (frame, out, blocked)
     }
 
     fn vt_graphics(&self, viewport: Rect) -> Vec<Candidate<'a>> {

@@ -17,6 +17,7 @@ use crate::attach::client::{EXIT_DETACHED, EXIT_IO, EXIT_PROTOCOL};
 use crate::attach::compose::SCREEN_PANE;
 use crate::attach::limits::{MAX_ATTACH_COLS, MAX_ATTACH_ROWS, MAX_CLIPBOARD_BYTES};
 use crate::attach::msg::ClientMsg;
+use crate::attach::gui_layer::{validate_gui_layer, CellRect, FontNotice, ScrollHint, CAP_FONT_NOTICE, CAP_GUI_PIXELS};
 use crate::attach::sideband::{validate_surfaces, SurfaceItem, CAP_IMAGE_UPLOAD};
 use crate::clipboard_image::ImageLimits;
 use crate::thin::connect::{Connector, ThinLink};
@@ -32,6 +33,26 @@ pub trait WindowSink {
     fn set_clipboard(&mut self, text: &str) {
         crate::clipboard::set_system_clipboard(text);
     }
+    /// The host's overlay rects and smooth-scroll hints (11d, validated). The window applies them
+    /// with [`crate::thin::gui_paint::GuiSurfaces::apply_layer`]. Default: dropped.
+    fn gui_layer(&mut self, _layer: GuiLayerUpdate) {}
+    /// The host font changed (`:font` / `:fontsize`, validated): the window applies it locally and
+    /// reports its new cell size with `FromWindow::CellPx`. Default: dropped.
+    fn font(&mut self, _font: FontNotice) {}
+}
+
+/// One validated `GuiLayer` for the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuiLayerUpdate {
+    pub screen_cols: u16,
+    pub screen_rows: u16,
+    pub overlays: Vec<CellRect>,
+    pub scroll: Vec<ScrollHint>,
+}
+
+/// The 11d capabilities a GUI client offers (`gui_pixels` needs `surfaces`); part of `gui_caps`.
+pub fn gui_sideband_caps() -> Vec<String> {
+    [CAP_GUI_PIXELS, CAP_FONT_NOTICE].iter().map(|c| (*c).to_string()).collect()
 }
 
 /// Where to reconnect to and how to introduce ourselves.
@@ -104,6 +125,14 @@ impl<S: WindowSink> HostSink for GuiSink<'_, S> {
         validate_surfaces(screen_cols, screen_rows, items).map_err(|e| e.to_string())?;
         self.io.sink.send(ToWindow::Surfaces { screen_cols, screen_rows, items: items.to_vec() });
         Ok(())
+    }
+    fn gui_layer(&mut self, screen_cols: u16, screen_rows: u16, overlays: &[CellRect], scroll: &[ScrollHint]) -> Result<(), String> {
+        validate_gui_layer(screen_cols, screen_rows, overlays, scroll).map_err(|e| e.to_string())?;
+        self.io.sink.gui_layer(GuiLayerUpdate { screen_cols, screen_rows, overlays: overlays.to_vec(), scroll: scroll.to_vec() });
+        Ok(())
+    }
+    fn font(&mut self, font: &FontNotice) {
+        self.io.sink.font(font.clone());
     }
 }
 

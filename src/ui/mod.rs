@@ -202,7 +202,9 @@ impl Widget for CompositePaneWidget<'_> {
                         }
                     }
                 }
-                if tui_true_pixel {
+                // A host compose for a GUI client (11c/11d) collects the placement as well: the
+                // cells are blank there, the client paints the pixels.
+                if tui_true_pixel || (is_gui && tui_media_gfx::collecting() && !self.pane.is_prompt_visible()) {
                     tui_media_gfx::record_placement(self.pane.id(), false, body, Some((page_bg, page_fg)));
                 }
             } else {
@@ -231,7 +233,7 @@ impl Widget for CompositePaneWidget<'_> {
                         }
                     }
                 }
-                if tui_true_pixel {
+                if tui_true_pixel || (is_gui && tui_media_gfx::collecting() && !self.pane.is_prompt_visible()) {
                     tui_media_gfx::record_placement(self.pane.id(), true, body, None);
                 }
             } else {

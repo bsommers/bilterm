@@ -14,6 +14,7 @@ use super::diff::PaneFrame;
 use super::limits::MAX_ATTACH_CLIENTS;
 use super::msg::{ErrorCode, HostMsg};
 use super::session::HostFrames;
+use super::gui_layer::GuiPixelSet;
 use super::sideband::SurfaceSet;
 use super::size_owner::{ClientId, Role as SizeRole, SizeError, SizeOwner};
 
@@ -33,6 +34,8 @@ pub struct Published {
     pub gui_clients: Arc<BTreeSet<ClientId>>,
     /// Pixel placements over the composed screen for `surfaces` clients (`None` = none).
     pub surfaces: Option<Arc<SurfaceSet>>,
+    /// GUI pixel layer for `gui_pixels` clients (11d): per-cell-px surfaces, overlays, scroll.
+    pub gui_pixels: Option<Arc<GuiPixelSet>>,
     pub owner: Option<ClientId>,
     /// Size the host currently runs at (the size owner's), if any client has set one.
     pub size: Option<(u16, u16)>,
@@ -221,27 +224,33 @@ impl AttachHub {
         st.pending_apply.take()
     }
 
-    fn emit(&self, frames: Arc<HostFrames>, screens: ScreenSet, surfaces: Option<Arc<SurfaceSet>>) {
+    /// Publishes the current state with `change` applied (owner and size are always refreshed).
+    fn emit(&self, change: impl FnOnce(&mut Published)) {
         let (owner, size) = {
             let st = self.lock();
             (st.owner.owner(), st.owner.applied_size())
         };
-        let ScreenSet { tui, gui, gui_clients } = screens;
-        self.tx.send_replace(Arc::new(Published { frames, screen: tui, gui_screen: gui, gui_clients, surfaces, owner, size }));
-    }
-
-    fn current_screens(cur: &Published) -> ScreenSet {
-        ScreenSet { tui: cur.screen.clone(), gui: cur.gui_screen.clone(), gui_clients: cur.gui_clients.clone() }
+        let mut next = {
+            let cur = self.tx.borrow();
+            Published {
+                frames: cur.frames.clone(),
+                screen: cur.screen.clone(),
+                gui_screen: cur.gui_screen.clone(),
+                gui_clients: cur.gui_clients.clone(),
+                surfaces: cur.surfaces.clone(),
+                gui_pixels: cur.gui_pixels.clone(),
+                owner,
+                size,
+            }
+        };
+        change(&mut next);
+        self.tx.send_replace(Arc::new(next));
     }
 
     /// Plane side: publishes this tick's frames together with the current owner and size. The
     /// last composed screens (if any) are kept.
     pub fn publish(&self, frames: HostFrames) {
-        let (screens, surfaces) = {
-            let cur = self.tx.borrow();
-            (Self::current_screens(&cur), cur.surfaces.clone())
-        };
-        self.emit(Arc::new(frames), screens, surfaces);
+        self.emit(|p| p.frames = Arc::new(frames));
     }
 
     /// Plane side: publishes (or clears) the composed TUI screen served to `@screen` clients and
@@ -252,19 +261,21 @@ impl AttachHub {
 
     /// Plane side: publishes both composed screen variants (11c); frames and surfaces are kept.
     pub fn publish_screens(&self, screens: ScreenSet) {
-        let (frames, surfaces) = {
-            let cur = self.tx.borrow();
-            (cur.frames.clone(), cur.surfaces.clone())
-        };
-        self.emit(frames, screens, surfaces);
+        let ScreenSet { tui, gui, gui_clients } = screens;
+        self.emit(|p| {
+            p.screen = tui;
+            p.gui_screen = gui;
+            p.gui_clients = gui_clients;
+        });
     }
 
     /// Plane side: publishes (or clears) the pixel placements served to `surfaces` clients.
     pub fn publish_surfaces(&self, surfaces: Option<SurfaceSet>) {
-        let (frames, screens) = {
-            let cur = self.tx.borrow();
-            (cur.frames.clone(), Self::current_screens(&cur))
-        };
-        self.emit(frames, screens, surfaces.map(Arc::new));
+        self.emit(|p| p.surfaces = surfaces.map(Arc::new));
+    }
+
+    /// Plane side: publishes (or clears) the GUI pixel layer served to `gui_pixels` clients (11d).
+    pub fn publish_gui_pixels(&self, gui: Option<GuiPixelSet>) {
+        self.emit(|p| p.gui_pixels = gui.map(Arc::new));
     }
 }

@@ -143,6 +143,17 @@ impl ClientZoom {
     }
 }
 
+/// Applies a host `FontNotice` (11d, decision 4) to the window's font state: family (empty: the
+/// default), base size and zoom. `true` when anything changed (re-measure the font then).
+pub fn apply_font_notice(prefs: &mut crate::ui::gui_font::prefs::GuiFontPrefs, base_pt: &mut u16, zoom: &mut ClientZoom, f: &crate::attach::gui_layer::FontNotice) -> bool {
+    let (family, pt, z) = (f.family.trim().to_string(), f.size_pt.clamp(6, 72), ClientZoom::from_pct(f.scale_pct));
+    let changed = (prefs.family.as_str(), *base_pt, *zoom) != (family.as_str(), pt, z);
+    prefs.family = family;
+    *base_pt = pt;
+    *zoom = z;
+    changed
+}
+
 /// Default logical DPI when the display says nothing (X11's and Windows' 96).
 pub const DEFAULT_DPI: u32 = 96;
 

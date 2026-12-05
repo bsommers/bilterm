@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
 
+use super::host_gui_pixels::{font_notice_clients, GuiPixelState, GuiPlan};
 use super::rpc::AutomationControlPlane;
 use crate::attach::compose::{validate_env, ClientEvent, ClientInfo, ComposeRequest, InfoSurface};
 use crate::attach::diff::PaneFrame;
@@ -43,6 +44,8 @@ struct ClientCtx {
     browsers: Vec<String>,
     /// `ClientInfo.surface` is `gui`: served the GUI screen variant (11c).
     gui: bool,
+    /// `ClientInfo` cell size in px (GUI pixel scenes are rendered at it, 11d).
+    cell_px: (u16, u16),
 }
 
 /// Last published screen, to bump the grid generation only when a cell changes.
@@ -76,6 +79,8 @@ pub(super) struct ComposeState {
     /// Pixel surfaces: the tracker (rate limit, change detection) and the set last published.
     surfaces: SurfaceTracker,
     published_surfaces: Option<SurfaceSet>,
+    /// GUI pixel sidebands (11d): per-cell-px trackers, the published set, the font notice.
+    gui_px: GuiPixelState,
     /// `:quit --end` ran: the daemon loop ends the host (and every terminal) after this tick.
     end_requested: bool,
 }
@@ -92,7 +97,7 @@ impl ComposeState {
 impl AutomationControlPlane {
     /// Installs the receiving end of the compose request queue (`attach::host::start_attach`).
     pub fn set_compose_requests(&mut self, rx: tokio::sync::mpsc::Receiver<ComposeRequest>) {
-        self.compose = Some(ComposeState { rx, clients: BTreeMap::new(), shown: [None, None], gui_clients: Arc::default(), composes: 0, generation: 0, surfaces: SurfaceTracker::default(), published_surfaces: None, end_requested: false });
+        self.compose = Some(ComposeState { rx, clients: BTreeMap::new(), shown: [None, None], gui_clients: Arc::default(), composes: 0, generation: 0, surfaces: SurfaceTracker::default(), published_surfaces: None, gui_px: GuiPixelState::default(), end_requested: false });
     }
 
     fn client_is_rw(&self, client: u64) -> bool {
@@ -244,6 +249,15 @@ impl AutomationControlPlane {
         }
     }
 
+    /// Sends `FontNotice` to the GUI `font_notice` clients when `:font` / `:fontsize` changed the
+    /// host font (decision 4: the client applies it to its own window).
+    fn forward_font_notice(&mut self, hub: &crate::attach::hub::AttachHub, st: &mut ComposeState) {
+        let Some(f) = st.gui_px.font_change(&self.wm) else { return };
+        for id in font_notice_clients(&self.wm, st.gui_clients.iter().copied()) {
+            hub.send_to(id, crate::attach::msg::HostMsg::FontNotice { family: f.family.clone(), size_pt: f.size_pt, scale_pct: f.scale_pct });
+        }
+    }
+
     /// Composes run since the compose queue was installed (one per surface kind per publish tick).
     pub fn compose_count(&self) -> u64 {
         self.compose.as_ref().map_or(0, |c| c.composes)
@@ -259,6 +273,7 @@ impl AutomationControlPlane {
     pub(super) fn compose_publish(&mut self) -> bool {
         let (Some(hub), Some(mut st)) = (self.attach_hub.clone(), self.compose.take()) else { return false };
         let published = self.compose_publish_inner(&hub, &mut st);
+        self.forward_font_notice(&hub, &mut st);
         self.compose = Some(st);
         self.forward_notices();
         published
@@ -272,6 +287,7 @@ impl AutomationControlPlane {
                 hub.publish_surfaces(None);
             }
             st.surfaces.clear();
+            st.gui_px.publish(hub, None);
             let had = st.shown.iter_mut().fold(false, |any, s| s.take().is_some() | any);
             if had {
                 st.gui_clients = Arc::default();
@@ -301,16 +317,29 @@ impl AutomationControlPlane {
             }
         };
         self.wm.set_tui_cell_grid_mode(true);
+        // 11d: GUI clients that paint host-rendered pixels at their own cell px.
+        let gui_px: BTreeMap<u64, (u16, u16)> = gui_ids.iter().map(|id| (*id, st.clients.get(id).map_or((0, 0), |c| c.cell_px))).collect();
+        let plan = if want_surfaces { GuiPlan::for_clients(&self.wm, &gui_px) } else { GuiPlan::default() };
+        let unblocked = !plan.clients.is_empty();
+        let now = Instant::now();
         let mut next_surfaces = None;
+        let mut all_surfaces = None;
+        let mut gui_own = None;
         let mut screens_changed = false;
         for (i, kind) in kinds.iter().copied().enumerate() {
             // Pixel placements do not depend on the variant: collect them on the first compose only.
             let with_surfaces = want_surfaces && i == 0;
             let view = self.wm.host_view();
-            let (f, cands) = view.compose_with_surfaces_for(cols, rows, with_surfaces, kind);
+            let (mut f, cands, blocked) = if with_surfaces { view.compose_collect(cols, rows, kind, unblocked) } else { (view.compose_for(cols, rows, kind), Vec::new(), false) };
             st.composes += 1;
             if with_surfaces {
-                next_surfaces = Some(st.surfaces.build(f.cols, f.rows, cands, Instant::now()));
+                let all = st.surfaces.build(f.cols, f.rows, cands, now);
+                // Clients without per-cell occlusion keep the PR 9 rule: an overlay hides every surface.
+                next_surfaces = Some(if blocked { SurfaceSet { cols: all.cols, rows: all.rows, items: Vec::new() } } else { all.clone() });
+                all_surfaces = Some(all);
+            }
+            if kind == ComposeSurface::Gui && unblocked {
+                gui_own = Some((st.gui_px.build(&view, &plan, &mut f.cells, f.cols, f.rows, now), f.cols, f.rows));
             }
             let slot = &mut st.shown[kind_slot(kind)];
             let same = slot.as_ref().is_some_and(|s| s.cols == f.cols && s.rows == f.rows && s.title == f.title && s.cells == f.cells);
@@ -332,7 +361,8 @@ impl AutomationControlPlane {
             st.gui_clients = Arc::new(gui_ids);
             screens_changed = true;
         }
-        let mut published = false;
+        let gui_set = gui_own.and_then(|(own, c, r)| GuiPixelState::assemble(&plan, &self.wm.host_view(), all_surfaces.as_ref(), own, c, r));
+        let mut published = st.gui_px.publish(hub, gui_set);
         if !SurfaceSet::same_placements(next_surfaces.as_ref(), st.published_surfaces.as_ref()) {
             hub.publish_surfaces(next_surfaces.clone());
             published = true;
@@ -371,6 +401,7 @@ fn apply_info(c: &mut ClientCtx, info: &ClientInfo) {
     }
     c.browsers = info.browsers.clone();
     c.gui = info.surface == InfoSurface::Gui;
+    c.cell_px = (info.cell_px_w, info.cell_px_h);
 }
 
 /// Adds one chunk; returns the whole paste when its last chunk arrived (`None` while pending,

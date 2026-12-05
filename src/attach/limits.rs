@@ -55,6 +55,15 @@ pub const MAX_SURFACE_RGBA_BYTES: usize = 1024 * 1024;
 pub const MAX_SURFACE_PX: u16 = 2048;
 /// Raw pixel bytes carried by one `Surfaces` frame (base64 adds a third; stays well under `MAX_ATTACH_FRAME_BYTES`).
 pub const MAX_SURFACES_FRAME_RAW_BYTES: usize = 2 * 1024 * 1024;
+/// Most overlay rects and smooth-scroll hints in one `GuiLayer` (11d). Past the overlay cap the
+/// host sends one whole-screen rect instead (hides all pane pixels, the PR 9 rule).
+pub const MAX_GUI_OVERLAYS: usize = 32;
+pub const MAX_GUI_SCROLL_HINTS: usize = 64;
+/// Most distinct client cell sizes the host renders GUI pixel scenes for per tick (11d); clients
+/// past it get the shared surfaces only.
+pub const MAX_GUI_PX_VARIANTS: usize = 4;
+/// Max bytes of the family name in a `FontNotice`.
+pub const MAX_FONT_FAMILY_BYTES: usize = 128;
 /// Shortest interval between pixel re-sends of one surface whose geometry is unchanged (media canvases).
 pub const SURFACE_MIN_INTERVAL: Duration = Duration::from_millis(100);
 /// Sustained surface pixel bytes per second per client, and the burst on top.

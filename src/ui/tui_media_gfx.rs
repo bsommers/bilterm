@@ -161,6 +161,17 @@ pub fn begin_collect(wm: &WindowManager, viewport: Rect) -> CollectGuard {
     CollectGuard
 }
 
+/// [`begin_collect`] for a pass that also serves GUI pixel clients (11d), which hide pixels per
+/// cell under the overlay rects themselves: placements are collected even while an overlay is up.
+/// Returns whether the PR 9 rule (hide every placement) applies to this frame.
+pub fn begin_collect_unblocked(wm: &WindowManager, viewport: Rect) -> (CollectGuard, bool) {
+    let blocked = has_blocking_overlay(wm, viewport);
+    COLLECTING.with(|f| f.set(true));
+    FRAME_BLOCKED.with(|f| f.set(false));
+    FRAME_PLACEMENTS.with(|p| p.borrow_mut().clear());
+    (CollectGuard, blocked)
+}
+
 /// `true` during a collecting host compose pass and while no overlay hides pixel placements.
 pub fn collecting() -> bool {
     COLLECTING.with(std::cell::Cell::get) && !FRAME_BLOCKED.with(std::cell::Cell::get)

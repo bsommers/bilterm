@@ -81,14 +81,18 @@ pub enum MsgType {
     Surfaces = 0x8f,
     /// v2 (`open_url`): open a URL the user clicked, on the client's machine (`URL-01`).
     OpenUrl = 0x90,
+    /// v2 (`gui_pixels`): overlay rects and smooth-scroll hints for a GUI client (11d).
+    GuiLayer = 0x91,
+    /// v2 (`font_notice`): the host's `:font` / `:fontsize` changed; the GUI client applies it.
+    FontNotice = 0x92,
 }
 
 impl MsgType {
-    pub const ALL: [MsgType; 29] = [
+    pub const ALL: [MsgType; 31] = [
         Self::Hello, Self::Attach, Self::Detach, Self::Input, Self::Act, Self::Resize, Self::Ack,
         Self::Ping, Self::ClipboardReply, Self::Event, Self::ClientInfo, Self::Env, Self::ImageChunk, Self::HelloOk, Self::Refuse, Self::Layout, Self::Snapshot,
         Self::Delta, Self::Scrollback, Self::Bell, Self::Title, Self::Exit, Self::ClipboardSet,
-        Self::Resized, Self::Error, Self::Pong, Self::Bye, Self::Surfaces, Self::OpenUrl,
+        Self::Resized, Self::Error, Self::Pong, Self::Bye, Self::Surfaces, Self::OpenUrl, Self::GuiLayer, Self::FontNotice,
     ];
 
     /// `None` for codes this build does not know (the caller answers `unknown_message`).
@@ -100,7 +104,7 @@ impl MsgType {
     /// stamped with.
     pub const fn min_proto(self) -> u16 {
         match self {
-            Self::Event | Self::ClientInfo | Self::Env | Self::ImageChunk | Self::Surfaces | Self::OpenUrl => 2,
+            Self::Event | Self::ClientInfo | Self::Env | Self::ImageChunk | Self::Surfaces | Self::OpenUrl | Self::GuiLayer | Self::FontNotice => 2,
             _ => ATTACH_PROTO_V1,
         }
     }

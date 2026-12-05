@@ -12,6 +12,7 @@ use ratatui::style::Modifier;
 
 use super::screen::Screen;
 use crate::attach::client::ui::paint;
+use crate::attach::gui_layer::{is_top_layer, validate_gui_layer, CellRect, ScrollHint};
 use crate::attach::sideband::{validate_surfaces, SurfaceItem};
 use crate::ui::renderer::{ratatui_color_to_rgba, GuiFrameSurface, GuiGlyphRun, GuiImageTexture, GuiQuadPrimitive};
 use crate::vt::snapshot::GridSnapshot;
@@ -52,11 +53,14 @@ struct Placement {
 
 /// Client-side copy of the host's pixel surfaces, drawn as GPU textures instead of Kitty escapes.
 /// Same rules as the TUI [`super::surfaces::SurfaceView`]: a malformed frame is refused whole,
-/// only listed ids stay cached (bounded by the per-frame caps).
+/// only listed ids stay cached (bounded by the per-frame caps). With the 11d `GuiLayer` it also
+/// hides pane pixels per cell under the host's overlay rects and offsets smooth-scrolling rows.
 #[derive(Default)]
 pub struct GuiSurfaces {
     cache: BTreeMap<u32, Pixels>,
     placed: Vec<Placement>,
+    overlays: Vec<CellRect>,
+    scroll: Vec<ScrollHint>,
 }
 
 impl GuiSurfaces {
@@ -79,6 +83,41 @@ impl GuiSurfaces {
         Ok(())
     }
 
+    /// Applies one `GuiLayer` (the complete current one). A malformed one is refused whole and
+    /// the previous layer stays.
+    pub fn apply_layer(&mut self, screen_cols: u16, screen_rows: u16, overlays: &[CellRect], scroll: &[ScrollHint]) -> Result<(), String> {
+        validate_gui_layer(screen_cols, screen_rows, overlays, scroll).map_err(|e| e.to_string())?;
+        self.overlays = overlays.to_vec();
+        self.scroll = scroll.to_vec();
+        Ok(())
+    }
+
+    fn in_overlay(&self, col: u16, row: u16) -> bool {
+        self.overlays.iter().any(|o| o.contains(col, row))
+    }
+
+    /// Shifts the quads and glyphs of smooth-scrolling pane rows by their sub-cell phase (the
+    /// in-process GUI's `subcell_offset_px`); cells under an overlay stay put.
+    pub fn apply_scroll(&self, surface: &mut GuiFrameSurface) {
+        if self.scroll.is_empty() {
+            return;
+        }
+        let (cw, ch) = (f32::from(surface.cell_width_px.max(1)), surface.cell_height_px.max(1));
+        let offset = |col: u16, row: u16| -> f32 {
+            if self.in_overlay(col, row) {
+                return 0.0;
+            }
+            self.scroll.iter().find(|s| s.rect.contains(col, row)).map_or(0.0, |s| f32::from(s.phase_milli) * f32::from(ch) / 1000.0)
+        };
+        for q in &mut surface.quads {
+            let (col, row) = ((q.x_px / cw).floor() as u16, (q.y_px / f32::from(ch)).floor() as u16);
+            q.y_px += offset(col, row);
+        }
+        for g in &mut surface.glyphs {
+            g.y_px += offset(g.col, g.row);
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.placed.len()
     }
@@ -89,10 +128,16 @@ impl GuiSurfaces {
 
     /// Pushes one texture per placement at its cell rect scaled to `(cw, ch)` pixels per cell.
     /// The pixels are cloned per frame (the canvas API owns its textures); see the spike report.
+    /// Pane pixels under an overlay rect are made transparent cell by cell (top-layer ids, the
+    /// agents textures, are drawn inside an overlay and are never clipped).
     pub fn push_textures(&self, cw: u16, ch: u16, out: &mut Vec<GuiImageTexture>) {
         for p in &self.placed {
             let Some(px) = self.cache.get(&p.id) else { continue };
             let (col, row, cols, rows) = p.rect;
+            let rgba_bytes = if is_top_layer(p.id) { px.rgba.clone() } else { clip_under(px, p.rect, &self.overlays) };
+            if rgba_bytes.chunks_exact(4).all(|c| c[3] == 0) && !px.rgba.chunks_exact(4).all(|c| c[3] == 0) {
+                continue; // wholly under overlays
+            }
             out.push(GuiImageTexture {
                 id: p.id,
                 x_px: u32::from(col) * u32::from(cw),
@@ -101,10 +146,36 @@ impl GuiSurfaces {
                 height_px: u32::from(rows) * u32::from(ch),
                 pixel_width: px.w,
                 pixel_height: px.h,
-                rgba_bytes: px.rgba.clone(),
+                rgba_bytes,
             });
         }
     }
+}
+
+/// `px` (placed over the cell rect `rect`) with the pixels under every overlay cell made fully
+/// transparent (the canvases copy only pixels with alpha > 0).
+fn clip_under(px: &Pixels, rect: (u16, u16, u16, u16), overlays: &[CellRect]) -> Vec<u8> {
+    let mut out = px.rgba.clone();
+    let (col, row, cols, rows) = rect;
+    let (w, h) = (u32::from(px.w), u32::from(px.h));
+    let (cols32, rows32) = (u32::from(cols.max(1)), u32::from(rows.max(1)));
+    for o in overlays {
+        let (c0, c1) = (o.col.max(col), (u32::from(o.col) + u32::from(o.cols)).min(u32::from(col) + u32::from(cols)));
+        let (r0, r1) = (o.row.max(row), (u32::from(o.row) + u32::from(o.rows)).min(u32::from(row) + u32::from(rows)));
+        if u32::from(c0) >= c1 || u32::from(r0) >= r1 {
+            continue;
+        }
+        let x0 = u32::from(c0 - col) * w / cols32;
+        let x1 = ((c1 - u32::from(col)) * w).div_ceil(cols32).min(w);
+        let y0 = u32::from(r0 - row) * h / rows32;
+        let y1 = ((r1 - u32::from(row)) * h).div_ceil(rows32).min(h);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                out[((y * w + x) * 4 + 3) as usize] = 0;
+            }
+        }
+    }
+    out
 }
 
 /// Converts a decoded composed grid into quads and glyph runs at `(cw, ch)` pixels per cell. The
@@ -173,6 +244,7 @@ pub fn prepare_frame(screen: &mut Screen, surfaces: &GuiSurfaces, cw: u16, ch: u
     let Some(snap) = screen.snapshot() else { return false };
     grid_to_surface(snap, cw, ch, font_pt, defaults, surface);
     surfaces.push_textures(surface.cell_width_px, surface.cell_height_px, &mut surface.images);
+    surfaces.apply_scroll(surface);
     true
 }
 
