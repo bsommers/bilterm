@@ -25,7 +25,7 @@ use crate::attach::sideband::{SurfaceItem, CAP_IMAGE_UPLOAD, CAP_OPEN_URL, CAP_S
 use crate::vt::snapshot::GridSnapshot;
 
 /// Switch selecting the GUI thin client (opt-in until the soak; plan decision 6).
-pub const SWITCH: &str = "--thin-gui";
+pub const SWITCH: &str = super::THIN_GUI_SWITCH;
 
 /// Session -> window.
 #[derive(Debug)]
