@@ -103,6 +103,7 @@ async fn real_main() -> color_eyre::Result<()> {
                bilterm --in-process              (the old in-process UI that owns its terminals; config: ui_mode = \"in-process\"; Windows default)\n  \
                bilterm --remote [USER@]HOST   (thin client of HOST's host 'main' over ssh; implies --thin; env BILTERM_REMOTE_COMMAND overrides the ssh command)\n  \
                bilterm --socket PATH          (thin client of a forwarded attach socket; implies --thin; exclusive with --remote)\n  \
+               bilterm --thin-gui             (opt-in preview: GUI window as a thin client of the per-user host 'main'; Linux/X11 for now; font zoom Ctrl+=/Ctrl+-/Ctrl+0 is local to the window; -G stays the in-process GUI)\n  \
                bilterm attach-proxy [--host NAME] [--no-start]   (stdio relay to a host's attach socket for remote thin clients; used over ssh)\n  \
                bilterm attach <HOST|SOCKET> [--ro]   (TUI client of a session host started with --headless --host-ptys --attach; detach: Ctrl-] d)\n  \
                bilterm ls / bilterm sessions\n  \

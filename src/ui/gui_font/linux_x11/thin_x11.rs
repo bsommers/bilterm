@@ -1,21 +1,33 @@
-//! X11 window of the GUI thin client (`bilterm --thin-gui`, plan PR 11): the in-process GUI's
-//! window and Xft canvas, fed by the session over channels ([`crate::thin::gui`]) instead of a
-//! local `WindowManager`. It sends input as crossterm events (cell-granular) and its geometry,
-//! and paints whatever composed grid, surfaces and notice the session last sent. Fonts come from
-//! the client's own config ([`GuiFontPrefs::from_config`]; client-owned in thin mode).
+//! X11 window of the GUI thin client (`bilterm --thin-gui`, plan PR 11, productionized in 11e):
+//! the in-process GUI's window and Xft canvas, fed by the session over channels
+//! ([`crate::thin::gui`]) instead of a local `WindowManager`. It sends input as crossterm events
+//! (cell-granular) and its geometry, and paints whatever composed grid, surfaces and notice the
+//! session last sent.
+//!
+//! - Event-driven: the thread blocks in one `poll` on the X connection fd and the session's wake
+//!   pipe ([`window_core::wait_readable`]); nothing runs while nothing happens.
+//! - Fonts come from the client's own config ([`GuiFontPrefs::from_config`]) and the zoom is
+//!   client-local (plan decision 4): `Ctrl+=`/`Ctrl+-`/`Ctrl+0` and `Ctrl+wheel` change this
+//!   window's font only, then report the new cell size and grid to the host.
+//! - DPI-ready: fonts are rasterized at the display's `Xft.dpi` (96 when unset).
 
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
+use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::thin::gui::window_core::{self, ClientZoom, TextDump, ZoomStep};
 use crate::thin::gui::{FromWindow, ToWindow, WindowEnds};
 use crate::thin::gui_paint::{grid_to_surface, overlay_notice, GuiDefaults, GuiSurfaces};
 use crate::vt::snapshot::GridSnapshot;
+
+type FromTx = tokio::sync::mpsc::UnboundedSender<FromWindow>;
 
 /// Input-to-paint samples and per-frame paint cost, printed on exit with `BILTERM_GUI_SPIKE_STATS=1`.
 #[derive(Default)]
 struct Stats {
     frames: usize,
+    wakes: usize,
     paint: Vec<Duration>,
     input_to_paint: Vec<Duration>,
 }
@@ -33,30 +45,87 @@ impl Stats {
         let (p50, p95) = (pct(&mut self.paint, 50), pct(&mut self.paint, 95));
         let (i50, i95) = (pct(&mut self.input_to_paint, 50), pct(&mut self.input_to_paint, 95));
         eprintln!(
-            "gui-thin: frames={} paint(prep+present) p50={p50:.2?} p95={p95:.2?} key->painted n={} p50={i50:.2?} p95={i95:.2?}",
+            "gui-thin: frames={} wakes={} paint(prep+present) p50={p50:.2?} p95={p95:.2?} key->painted n={} p50={i50:.2?} p95={i95:.2?}",
             self.frames,
+            self.wakes,
             self.input_to_paint.len()
         );
     }
 }
 
-fn grid_for(win_w: u32, win_h: u32, cw: u16, ch: u16) -> (u16, u16) {
-    let c = (win_w / u32::from(cw.max(1))).clamp(20, 500) as u16;
-    let r = (win_h / u32::from(ch.max(1))).clamp(6, 200) as u16;
-    (c, r)
+/// Symbols the thin window needs beyond [`X11Api`] (looked up in the same libX11).
+struct ThinSyms {
+    connection_number: unsafe extern "C" fn(*mut c_void) -> c_int,
+    get_default: Option<unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> *mut c_char>,
+}
+
+impl ThinSyms {
+    fn load(api: &X11Api) -> Option<Self> {
+        Some(Self {
+            connection_number: unsafe { load_sym(api._lib_x11, b"XConnectionNumber\0") }?,
+            get_default: unsafe { load_sym(api._lib_x11, b"XGetDefault\0") },
+        })
+    }
+
+    /// The display's `Xft.dpi` resource, else 96.
+    fn dpi(&self, dpy: *mut c_void) -> u32 {
+        let Some(get) = self.get_default else { return window_core::DEFAULT_DPI };
+        let raw = unsafe { get(dpy, c"Xft".as_ptr(), c"dpi".as_ptr()) };
+        if raw.is_null() {
+            return window_core::DEFAULT_DPI;
+        }
+        window_core::parse_xft_dpi(&unsafe { CStr::from_ptr(raw) }.to_string_lossy()).unwrap_or(window_core::DEFAULT_DPI)
+    }
+}
+
+/// The window's font and geometry state.
+struct Geometry {
+    prefs: GuiFontPrefs,
+    base_pt: u16,
+    zoom: ClientZoom,
+    dpi: u32,
+    win: (u32, u32),
+    cell: (u16, u16),
+    grid: (u16, u16),
+}
+
+impl Geometry {
+    fn send_size(&self, tx: &FromTx) {
+        let _ = tx.send(FromWindow::Resize { cols: self.grid.0, rows: self.grid.1, px_w: self.win.0, px_h: self.win.1 });
+    }
+
+    /// Re-measures the font at the current zoom; on a new cell size tells the session (cell px
+    /// for pixel surfaces, then the new grid) and republishes the size hints.
+    fn sync_font(&mut self, api: &X11Api, dpy: *mut c_void, win: c_ulong, canvas: &mut X11GuiCanvas, tx: &FromTx) -> bool {
+        self.prefs.size_pt = self.zoom.size_pt(self.base_pt);
+        let (cw, ch, _) = canvas.sync_font_at_dpi(&self.prefs, self.dpi);
+        if (cw, ch) == self.cell {
+            return false;
+        }
+        self.cell = (cw, ch);
+        publish_size_hints(api, dpy, win, cw, ch, self.win.0, self.win.1);
+        let _ = tx.send(FromWindow::CellPx(cw, ch));
+        let g = window_core::grid_for(self.win.0, self.win.1, cw, ch);
+        if g != self.grid {
+            self.grid = g;
+            self.send_size(tx);
+        }
+        true
+    }
 }
 
 pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Result<()> {
     let gui = |m: &str| crate::error::BiltermError::GuiUnavailable(m.into());
     let api = X11Api::load().ok_or_else(|| gui("libX11 could not be loaded"))?;
+    let syms = ThinSyms::load(&api).ok_or_else(|| gui("libX11 lacks XConnectionNumber"))?;
     let dpy = unsafe { (api.x_open_display)(null()) };
     if dpy.is_null() {
         return Err(gui("cannot open the X display (DISPLAY unset or unreachable)"));
     }
-    let font_prefs = GuiFontPrefs::from_config(&cfg);
+    let display_fd = unsafe { (syms.connection_number)(dpy) };
     let defaults = GuiDefaults::from_config(&cfg);
     let root = unsafe { (api.x_default_root_window)(dpy) };
-    let (mut win_w, mut win_h) = DEFAULT_WINDOW_PX;
+    let (win_w, win_h) = DEFAULT_WINDOW_PX;
     let win = unsafe { (api.x_create_simple_window)(dpy, root, 80, 60, win_w, win_h, 0, 0, 0) };
     let mut wm_delete = unsafe { (api.x_intern_atom)(dpy, c"WM_DELETE_WINDOW".as_ptr(), 0) };
     let title = CString::new("bilterm").unwrap_or_default();
@@ -66,13 +135,16 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
         (api.x_select_input)(dpy, win, KEY_PRESS_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK);
         (api.x_map_window)(dpy, win);
     }
-    let mut canvas = X11GuiCanvas::new(&api, dpy, win, &font_prefs);
-    let (mut cw, mut ch) = (canvas.cell_width_px, canvas.cell_height_px);
-    publish_size_hints(&api, dpy, win, cw, ch, win_w, win_h);
-    let mut grid = grid_for(win_w, win_h, cw, ch);
+    let prefs = GuiFontPrefs::from_config(&cfg);
+    let mut canvas = X11GuiCanvas::new(&api, dpy, win, &prefs);
+    let zoom = ClientZoom::from_pct(cfg.font_scale_pct);
+    let mut geo = Geometry { base_pt: prefs.size_pt, prefs, zoom, dpi: syms.dpi(dpy), win: (win_w, win_h), cell: (0, 0), grid: (0, 0) };
     let tx = ends.tx.clone();
-    let _ = tx.send(FromWindow::CellPx(cw, ch));
-    let _ = tx.send(FromWindow::Resize { cols: grid.0, rows: grid.1, px_w: win_w, px_h: win_h });
+    if !geo.sync_font(&api, dpy, win, &mut canvas, &tx) {
+        let _ = tx.send(FromWindow::CellPx(geo.cell.0, geo.cell.1));
+    }
+    geo.grid = window_core::grid_for(geo.win.0, geo.win.1, geo.cell.0, geo.cell.1);
+    geo.send_size(&tx);
     let send_input = |ev: Event| {
         let _ = tx.send(FromWindow::Input(ev));
     };
@@ -80,19 +152,26 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
     let mut snap: Option<Box<GridSnapshot>> = None;
     let mut notice: Option<String> = None;
     let mut surfaces = GuiSurfaces::default();
-    let mut surface = GuiFrameSurface::new(cw, ch);
+    let mut surface = GuiFrameSurface::new(geo.cell.0, geo.cell.1);
     let mut stats = Stats::default();
+    let mut dump = TextDump::from_env();
     let mut pending_input: Option<Instant> = None;
     let (mut dirty, mut left_down, mut last_motion) = (true, false, None::<(u16, u16)>);
     'run: loop {
+        let mut zoom: Option<ZoomStep> = None;
         while unsafe { (api.x_pending)(dpy) } > 0 {
             let mut xev = XEvent { pad: [0; 24] };
             unsafe { (api.x_next_event)(dpy, &mut xev) };
-            let vp = Rect::new(0, 0, grid.0, grid.1);
+            let (cw, ch) = geo.cell;
+            let vp = Rect::new(0, 0, geo.grid.0, geo.grid.1);
             match unsafe { xev.type_ } {
                 KEY_PRESS => {
                     let mut kev = unsafe { xev.key };
                     if let Some(k) = translate_x11_key_event(&api, &mut kev) {
+                        if let Some(step) = window_core::zoom_key(&k) {
+                            zoom = Some(step);
+                            continue;
+                        }
                         pending_input.get_or_insert_with(Instant::now);
                         send_input(Event::Key(k));
                     }
@@ -102,6 +181,13 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
                     let (column, row) = pixel_to_cell_coords(bev.x, bev.y, cw, ch, vp);
                     let modifiers = modifiers_from_x11_state(bev.state);
                     let down = unsafe { xev.type_ } == BUTTON_PRESS;
+                    if down
+                        && matches!(bev.button, 4 | 5)
+                        && let Some(step) = window_core::zoom_wheel(modifiers, bev.button == 4)
+                    {
+                        zoom = Some(step);
+                        continue;
+                    }
                     let kind = match (bev.button, down) {
                         (1, true) => { left_down = true; MouseEventKind::Down(MouseButton::Left) }
                         (1, false) => { left_down = false; MouseEventKind::Up(MouseButton::Left) }
@@ -126,12 +212,12 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
                 CONFIGURE_NOTIFY => {
                     let cev = unsafe { xev.configure };
                     let (nw, nh) = (cev.width.max(0) as u32, cev.height.max(0) as u32);
-                    if (nw, nh) != (win_w, win_h) && !is_below_min(nw, nh, cw, ch) {
-                        (win_w, win_h) = (nw, nh);
-                        let g = grid_for(win_w, win_h, cw, ch);
-                        if g != grid {
-                            grid = g;
-                            let _ = tx.send(FromWindow::Resize { cols: grid.0, rows: grid.1, px_w: win_w, px_h: win_h });
+                    if (nw, nh) != geo.win && !is_below_min(nw, nh, cw, ch) {
+                        geo.win = (nw, nh);
+                        let g = window_core::grid_for(nw, nh, cw, ch);
+                        if g != geo.grid {
+                            geo.grid = g;
+                            geo.send_size(&tx);
                         }
                         dirty = true;
                     }
@@ -146,6 +232,12 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
                 }
                 _ => {}
             }
+        }
+        if let Some(step) = zoom
+            && geo.zoom.apply(step)
+        {
+            geo.sync_font(&api, dpy, win, &mut canvas, &tx);
+            dirty = true;
         }
         loop {
             match ends.rx.try_recv() {
@@ -178,20 +270,16 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
         }
         if dirty && let Some(s) = snap.as_deref() {
             let t = Instant::now();
-            let (ncw, nch, _) = canvas.sync_font(&font_prefs);
-            if (ncw, nch) != (cw, ch) {
-                (cw, ch) = (ncw, nch);
-                publish_size_hints(&api, dpy, win, cw, ch, win_w, win_h);
-                let _ = tx.send(FromWindow::CellPx(cw, ch));
-                grid = grid_for(win_w, win_h, cw, ch);
-                let _ = tx.send(FromWindow::Resize { cols: grid.0, rows: grid.1, px_w: win_w, px_h: win_h });
-            }
-            grid_to_surface(s, cw, ch, cfg.font_size_pt, defaults, &mut surface);
+            let (cw, ch) = geo.cell;
+            grid_to_surface(s, cw, ch, geo.prefs.size_pt, defaults, &mut surface);
             surfaces.push_textures(cw, ch, &mut surface.images);
             if let Some(n) = notice.as_deref() {
                 overlay_notice(&mut surface, n, defaults);
             }
-            canvas.present_frame(&surface, defaults.bg, win_w, win_h);
+            canvas.present_frame(&surface, defaults.bg, geo.win.0, geo.win.1);
+            if dump.enabled() {
+                dump.record(s, &format!("--\nzoom={} cell={}x{} dpi={}\n", geo.zoom.pct, cw, ch, geo.dpi));
+            }
             stats.frames += 1;
             stats.paint.push(t.elapsed());
             if let Some(at) = pending_input.take() {
@@ -199,7 +287,16 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
             }
             dirty = false;
         }
-        std::thread::sleep(Duration::from_millis(4));
+        // Block until X or the session has something; Xlib may already hold queued events
+        // (XPending also flushes our output, so the server has every request before we sleep).
+        if unsafe { (api.x_pending)(dpy) } > 0 {
+            continue;
+        }
+        let ready = window_core::wait_readable(display_fd, ends.wake.as_raw_fd(), -1);
+        stats.wakes += 1;
+        if ready.wake && ends.wake.drain() {
+            break 'run; // the session is gone
+        }
     }
     drop(canvas);
     unsafe {
