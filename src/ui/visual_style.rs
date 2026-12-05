@@ -444,7 +444,7 @@ pub fn apply_visual_style_mode(cfg: &mut BiltermConfig, mode_opt: Option<&str>) 
     visual_style_label(cfg)
 }
 
-/// Formats a clean, non-retro window header pill when `cfg.is_modern()` is active.
+/// Formats the modern window title text (the `● ● ●` lights and the `#id` chip are drawn by `pane_frame`).
 pub fn format_modern_window_title(
     wm: &WindowManager,
     pane: &CompositePane,
@@ -475,13 +475,13 @@ pub fn format_modern_window_title(
         let spark = wm
             .drawer()
             .sparkline_for(id, pane.vt().total_bytes_processed());
-        format!("● ● ●  {id} · {icon} {} {spark}{state_glyph}{lock_tag}{liq}", pane.title())
+        format!("{icon} {} {spark}{state_glyph}{lock_tag}{liq}", pane.title())
     } else {
-        format!("● ● ●  {id} · {}{state_glyph}{lock_tag}{liq}", pane.title())
+        format!("{}{state_glyph}{lock_tag}{liq}", pane.title())
     }
 }
 
-/// Formats a rich Navigator-inspired window title bar string when `cfg.snazzy_mode` is active.
+/// Formats a rich Navigator-inspired window title (`cfg.snazzy_mode`); the `#id` chip is drawn by `pane_frame`.
 pub fn format_snazzy_window_title(
     wm: &WindowManager,
     pane: &CompositePane,
@@ -509,7 +509,7 @@ pub fn format_snazzy_window_title(
     };
     let glass_tag = if wm.config().glass_mode { " 💎" } else { "" };
     format!(
-        "▐ #{id} {icon} {} {spinner} {spark}{lock_tag}{glass_tag} ({z_badge}) ▌",
+        "▐ {icon} {} {spinner} {spark}{lock_tag}{glass_tag} ({z_badge}) ▌",
         pane.title()
     )
 }
