@@ -131,7 +131,7 @@ impl Plan {
 }
 
 /// Fits the top bar into `avail` columns by priority: focus marker, id, mail name, `ACTIVE` word,
-/// lights, then as much of the title as fits (at least two columns, else none).
+/// then as much of the title as fits (at least two columns, else none), then the modern lights.
 pub fn plan(avail: u16, bar: &TopBar, marker: &str) -> Plan {
     let mut p = Plan { lights: false, id: false, name: false, status: Status::None, title: None };
     let fits = |p: &Plan| p.width(bar, marker) <= avail;
@@ -154,9 +154,6 @@ pub fn plan(avail: u16, bar: &TopBar, marker: &str) -> Plan {
             try_step(&mut p, &|p| p.status = Status::Full);
         }
     }
-    if bar.lights {
-        try_step(&mut p, &|p| p.lights = true);
-    }
     if !bar.title.is_empty() {
         let used = p.width(bar, marker);
         let sep = u16::from(used > 0);
@@ -167,6 +164,11 @@ pub fn plan(avail: u16, bar: &TopBar, marker: &str) -> Plan {
                 p.title = Some(t);
             }
         }
+    }
+    // The lights are decoration: drawn only when nothing else had to give way for them.
+    let uncut = p.title.as_deref().is_none_or(|t| t == bar.title);
+    if bar.lights && uncut {
+        try_step(&mut p, &|p| p.lights = true);
     }
     p
 }
