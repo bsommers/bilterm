@@ -16,19 +16,19 @@ expression: "overlay(linux_tui(), KeyProfileName::Auto, true)"
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
 │                                                ││                       │║                       ║
-│                                                ││                       │║                       ║
 │         ╔  WINDOW [focus] · ? pin · Esc exit  ═══════════════════════════════[_][□][X]═╗         ║
-│         ║q/Esc/Enter Exit          6           Pane 6        x           Close         ║         ║
-│         ║r           resize mode   7           Pane 7        d           Drawer        ║         ║
-│         ║m           move mode     8           Pane 8        D           Drawer focus  ║         ║
-│         ║f           focus mode    9           Pane 9        c/[         Copy          ║         ║
-│         ║h/Left      Focus left    n/Tab       Deck          a           Agents        ║         ║
-│         ║j/Down      Focus down    p/BackTab   Deck back     /           Find          ║         ║
-│         ║k/Up        Focus up      z           Zoom          :           Palette       ║         ║
-│         ║l/Right     Focus right   s           Stack         W           Browser       ║         ║
-│         ║1           Pane 1        t           Tile          <           Resize left   ║         ║
-│         ║2           Pane 2        b           Tabs          >           Resize right  ║         ║
-│         ║3           Pane 3        Space       Layout        J           Move down     ║         ║
-│         ║4           Pane 4        -/"         SplitH        K           Move up       ║         ║
-│3270-OIA│║5           Pane 5        |/%         SplitV                                  ║ADY │ INP║
+│         ║q/Esc/Enter Exit          7           Pane 7        D           Drawer focus  ║         ║
+│         ║r           resize mode   8           Pane 8        c/[         Copy          ║         ║
+│         ║m           move mode     9           Pane 9        a           Agents        ║         ║
+│         ║f           focus mode    n/Tab       Deck          _           Tray          ║         ║
+│         ║h/Left      Focus left    p/BackTab   Deck back     +           Tray          ║         ║
+│         ║j/Down      Focus down    z           Zoom          T           Tray          ║         ║
+│         ║k/Up        Focus up      s           Stack         /           Find          ║         ║
+│         ║l/Right     Focus right   t           Tile          :           Palette       ║         ║
+│         ║1           Pane 1        b           Tabs          W           Browser       ║         ║
+│         ║2           Pane 2        Space       Layout        <           Resize left   ║         ║
+│         ║3           Pane 3        -/"         SplitH        >           Resize right  ║         ║
+│         ║4           Pane 4        |/%         SplitV        J           Move down     ║         ║
+│         ║5           Pane 5        x           Close         K           Move up       ║         ║
+│3270-OIA│║6           Pane 6        d           Drawer                                  ║ADY │ INP║
 └─────────╚══════════════════════════════════════════════════════════════════════════════◢═════════◢
