@@ -47,6 +47,7 @@ pub mod rpc_tmux;
 pub mod rpc_media;
 pub mod rpc_window;
 pub mod rpc_session_map;
+pub mod rpc_group_view;
 pub mod rpc_traffic;
 pub mod rpc_tray;
 pub mod rpc_coords;

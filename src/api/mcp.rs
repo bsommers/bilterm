@@ -89,7 +89,7 @@ impl AutomationControlPlane {
                     "bilterm_canvas" => Some("canvas.command"),
                     "bilterm_find" => Some(Self::find_method_for_kind(&args).unwrap_or("")),
                     "bilterm_session_find" => Some(Self::session_find_method(&args).unwrap_or("")),
-                    "bilterm_agents_list" => Some("agents.list"),
+                    "bilterm_agents_list" => Some(Self::agents_list_method(&args).unwrap_or("")),
                     "bilterm_agents_demo" => Some("agents.demo"),
                     "bilterm_session_map" => Some("session.map"),
                     "bilterm_remote_link" => Some("remote.link"),
@@ -136,6 +136,8 @@ impl AutomationControlPlane {
                             Err("invalid 'action' parameter: list, check, explain, profile, window_mode or menu_open".to_string())
                         } else if tool_name == "bilterm_tmux" {
                             Err("invalid 'action' parameter: list, refresh, new_window, split, new_session, attach, detach, kill_session, kill_window, rename_session, rename_window, select_window or manager".to_string())
+                        } else if tool_name == "bilterm_agents_list" {
+                            Err("invalid 'view' parameter: tree".to_string())
                         } else if tool_name == "bilterm_traffic" {
                             Err("missing or invalid 'action' parameter: snapshot, history, window, reset, or config".to_string())
                         } else if tool_name == "bilterm_session_find" {
@@ -275,6 +277,9 @@ impl AutomationControlPlane {
                 &[
                     ("op", "string", "Optional operation: open, close, toggle, dismiss, blur, select, jump, zoom, pin, unpin, scale, filter, dock, float, move, resize, rect, size or scroll (absent or list reads the state)"),
                     ("args", "string", "Space-separated arguments, for example `down` or `110`"),
+                    ("view", "string", "Optional read view: `tree` returns the GROUPS tree (sessions with windows and status rollups) instead of the list state"),
+                    ("root", "string", "With view tree: limit to a node (session:<name>, pane:<session>#<id> or a session name)"),
+                    ("depth", "integer", "With view tree: 0 = sessions only, 1 = windows too (default 1)"),
                 ],
             ),
             Self::mcp_tool_schema(
@@ -712,6 +717,17 @@ impl AutomationControlPlane {
             "refresh" | "new_window" | "split" | "new_session" | "attach" | "detach" | "kill_session"
             | "kill_window" | "rename_session" | "rename_window" | "select_window" | "manager" => Some("tmux.op"),
             _ => None,
+        }
+    }
+
+    /// `bilterm_agents_list` `view` argument -> RPC method: absent reads `agents.list`, `tree` reads
+    /// `groupview.tree`; `None` for an unknown view.
+    fn agents_list_method(args: &JsonValue) -> Option<&'static str> {
+        match args.get("view") {
+            None | Some(JsonValue::Null) => Some("agents.list"),
+            Some(JsonValue::String(v)) if v.is_empty() => Some("agents.list"),
+            Some(JsonValue::String(v)) if v == "tree" => Some("groupview.tree"),
+            Some(_) => None,
         }
     }
 

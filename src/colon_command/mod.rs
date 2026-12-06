@@ -40,6 +40,8 @@ mod parse_script;
 mod parse_focus;
 mod parse_traffic;
 mod parse_tray;
+mod parse_group_view;
+mod execute_group_view;
 mod parse_coords;
 mod parse_context;
 mod parse_agent_queue;

@@ -46,7 +46,7 @@ pub fn loc_tag(l: Option<Locality>) -> &'static str {
     }
 }
 
-fn put(buf: &mut Buffer, clip: Rect, x: u16, y: u16, text: &str, style: Style) {
+pub(crate) fn put(buf: &mut Buffer, clip: Rect, x: u16, y: u16, text: &str, style: Style) {
     let mut cx = x;
     let end = clip.x.saturating_add(clip.width);
     if y < clip.y || y >= clip.y.saturating_add(clip.height) {
@@ -71,7 +71,7 @@ fn put(buf: &mut Buffer, clip: Rect, x: u16, y: u16, text: &str, style: Style) {
     }
 }
 
-fn fill(buf: &mut Buffer, clip: Rect, r: Rect, style: Style) {
+pub(crate) fn fill(buf: &mut Buffer, clip: Rect, r: Rect, style: Style) {
     let r = r.intersection(clip);
     for y in r.y..r.y + r.height {
         for x in r.x..r.x + r.width {

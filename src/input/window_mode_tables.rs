@@ -15,6 +15,7 @@ use crate::wm::WorkspaceLayoutMode;
 use crate::wm::agents_list_cmd::AgentsListOp;
 use crate::wm::find_cmd::{FindKind, FindOp};
 use crate::wm::tray::TrayOp;
+use crate::wm::group_view::op::GroupViewOp;
 
 /// Which Window-mode sub-mode a row belongs to (mirrors [`WinSub`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -109,6 +110,7 @@ pub static WINDOW_MODE_BINDINGS: &[(WinScope, KeyModifiers, KeyCode, Action)] = 
     (WinScope::Focus, N, KeyCode::Char('_'), Action::Tray(TrayOp::Minimize { target: None })),
     (WinScope::Focus, N, KeyCode::Char('+'), Action::Tray(TrayOp::RestoreLast)),
     (WinScope::Focus, N, KeyCode::Char('T'), Action::Tray(TrayOp::Focus)),
+    (WinScope::Focus, N, KeyCode::Char('G'), Action::GroupView(GroupViewOp::Toggle)),
     (
         WinScope::Focus,
         N,

@@ -96,7 +96,7 @@ fn fingerprint(wm: &mut WindowManager) -> String {
 fn hands_control_away(a: &Action) -> bool {
     matches!(
         a,
-        Action::CopyModeToggle | Action::PaletteToggle | Action::Find(_) | Action::DrawerFocus | Action::AgentsList(_)
+        Action::CopyModeToggle | Action::PaletteToggle | Action::Find(_) | Action::DrawerFocus | Action::AgentsList(_) | Action::GroupView(_)
     )
 }
 

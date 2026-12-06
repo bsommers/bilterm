@@ -360,6 +360,7 @@ pub(crate) fn has_blocking_overlay(wm: &WindowManager, probe: Rect) -> bool {
         || wm.agents_list_rect(probe).is_some()
         || wm.clipboard_window_rect(probe).is_some()
         || wm.traffic_monitor_rect(probe).is_some()
+        || wm.group_view_rect(probe).is_some()
         || wm.fonts_window_rect(probe).is_some()
         || wm.command_window_rect(probe).is_some()
         || wm.daemon_window_rect(probe).is_some()

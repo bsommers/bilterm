@@ -536,6 +536,24 @@ The recorded exceptions, each with its reason:
 5. **Dismiss and page**: the mouse twin of `dismiss` is the minimize badge, and the mouse twin of `page` is the wheel (`scroll`).
 6. **`:agents list status` and the bare forms** (`:agents`, `:agents ls`, `:agents status`, `:agents list`): these read the agent data and open the window. They have no separate key; the window's toggle is `Ctrl+Alt+N` or leader `A`.
 
+## GROUPS window
+
+`:groupview` (alias `:groups`) opens the GROUPS window: a floating, dockable, pinnable tree of the agent grouping. The first release (milestone AV, phase AV0) shows the implicit tree **session -> window** with a status rollup per session, built from the same `AgentState` the AGENTS list uses. Live sessions list their windows (the active session is expanded by default); a saved-only session shows no windows and no counts. The window holds view state only (selection, expansion, rect, dock); it never owns group data, and later phases (AV1..AV6) take the tree from the group store, add graph mode, organizing, fan-out and the ontology browser.
+
+Badges are ASCII: `[!<attention> B<blocked> W<working> E<errored> D<done>]` with zero counts omitted; the worst-state order is errored, blocked, done, working, idle. A wide window (62 inner columns or more) shows a detail pane for the selected node.
+
+| Capability | Mouse | Key (GUI and TUI) | Colon | RPC, HTTP, `bilterm ctl` | MCP |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Open, close, toggle | badge `[X]` closes (no menu entry yet) | Window mode `G` (leader `w` enters Window mode and `G` ends it), `q` closes | `:groupview open`, `close`, `toggle`, `focus`, `dismiss`, `blur` | `wm.command ":groupview toggle"` | `bilterm_colon_command` |
+| Select, step, page, first, last | click a row; wheel scrolls | `Up` / `k`, `Down` / `j`, `PageUp`, `PageDown`, `Home`, `End` | `:groupview select <node>`, `step <+-n>`, `page <+-n>`, `first`, `last`, `scroll <+-n>` | `wm.command` | `bilterm_colon_command` |
+| Expand, collapse, fold | click the `v` / `>` marker | `Right` / `l`, `Left` / `h`, `Space`; `*` expands all, `-` collapses all | `:groupview expand [node]`, `collapse [node]`, `fold [node]`, `expand-all`, `collapse-all` | `wm.command` | `bilterm_colon_command` |
+| Open a window | click the selected row again | `Enter` (focuses the window and hands the keyboard back; a session row folds) | `:groupview activate` | `wm.command` | `bilterm_colon_command` |
+| Pin, dock, float | pin and dock badges | `P`, `D` | `:groupview pin`, `unpin`, `dock`, `float` | `wm.command` | `bilterm_colon_command` |
+| Move, resize, rect, size | drag the title or an edge | `Shift`+arrows, `Alt`+arrows | `:groupview move`, `resize`, `rect`, `size auto` | `wm.command` | `bilterm_colon_command` |
+| Read the tree | the window itself | the window itself | `:groupview show [depth]` | `groupview.tree` (`root`, `depth` 0 or 1) | `bilterm_agents_list` with `view: "tree"` |
+
+A node is written `session:<name>`, `pane:<session>#<id>`, `#<id>` (a window of the active session) or a bare session name. `groupview.tree`, `:groupview show` and the MCP read use one builder, so they return byte-identical JSON. Recorded exceptions: there is no global chord (every `Ctrl+Alt+<letter>` that survives terminals is taken, `Ctrl+Alt+Y` is the video canvas, and the leader keyspace is full), so the key is Window mode `G`; `:groupview mode tree` is the only mode until graph and ontology modes arrive; the window has no panel scale setting (it is always drawn at 100%).
+
 ## GUI rendering
 
 In GUI mode (`--gui`) the same scene is drawn with vector graphics instead of cells, with no new dependency:

@@ -8,6 +8,8 @@ pub mod chord;
 pub mod client_event;
 pub mod clipboard_window;
 pub mod clipboard_window_keys;
+pub mod group_view_keys;
+pub mod group_view_mouse;
 pub mod traffic_monitor;
 pub mod tray_keys;
 pub mod tray_mouse;

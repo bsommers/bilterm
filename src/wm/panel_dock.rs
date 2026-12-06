@@ -25,6 +25,8 @@ pub enum DockPanel {
     Clipboard,
     /// The TRAFFIC MONITOR window (Phase 64).
     Traffic,
+    /// The GROUPS window (milestone AV).
+    Groups,
 }
 
 /// Workspace width from which the strip sits on the right (narrower: at the bottom).
@@ -88,6 +90,9 @@ impl WindowManager {
         if self.traffic_monitor.visible && self.traffic_monitor.docked {
             v.push(DockPanel::Traffic);
         }
+        if self.group_view.visible && self.group_view.docked {
+            v.push(DockPanel::Groups);
+        }
         v
     }
 
@@ -98,6 +103,7 @@ impl WindowManager {
             DockPanel::SessionMap => PanelTarget::SessionMap,
             DockPanel::Clipboard => PanelTarget::Clipboard,
             DockPanel::Traffic => PanelTarget::Traffic,
+            DockPanel::Groups => PanelTarget::GroupView,
         }
     }
 
@@ -248,6 +254,7 @@ impl WindowManager {
             DockPanel::SessionMap => (self.session_map.active, &mut self.session_map.docked),
             DockPanel::Clipboard => (self.clipboard_window.active, &mut self.clipboard_window.docked),
             DockPanel::Traffic => (self.traffic_monitor.visible, &mut self.traffic_monitor.docked),
+            DockPanel::Groups => (self.group_view.visible, &mut self.group_view.docked),
         };
         let want = on && active;
         if *flag == want {
@@ -264,6 +271,7 @@ impl WindowManager {
                 DockPanel::SessionMap => self.session_map.docked = false,
                 DockPanel::Clipboard => self.clipboard_window.docked = false,
                 DockPanel::Traffic => self.traffic_monitor.docked = false,
+                DockPanel::Groups => self.group_view.docked = false,
             }
             self.dock_status(NO_ROOM);
             return false;

@@ -28,6 +28,7 @@ pub const RPC_METHODS: &[&str] = &[
     "wm.command",
     "agents.list",
     "agents.demo",
+    "groupview.tree",
     "session.map",
     "events.poll",
     "playbook.run",

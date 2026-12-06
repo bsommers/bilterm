@@ -1,0 +1,20 @@
+---
+source: tests/group_view_surfaces.rs
+expression: out
+---
+
+
+    ╔  GROUPS [tree]  ═══════════════════════════════════════════════════════[o][□][×]═╗
+    ║session: default [!1 B1 W1]                                                       ║
+    ║v default (active)                [!1 B1 W1] |Node: #2 PANE #2                    ║
+    ║  #1 PANE #1  working                        |kind: window                        ║
+    ║  #2 PANE #2  blocked !                      |session: default                    ║
+    ║  #3 PANE #3  idle                           |state: blocked                      ║
+    ║                                             |focused: no                         ║
+    ║                                             |                                    ║
+    ║                                             |                                    ║
+    ║                                             |                                    ║
+    ║                                             |                                    ║
+    ║                                             |                                    ║
+    ║Enter:open Space:fold */-:all j/k:move P/D:pin/dock Esc:pane q:close              ║
+    ╚══════════════════════════════════════════════════════════════════════════════════◢

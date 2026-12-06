@@ -51,6 +51,7 @@ pub(super) fn dispatch_side_window_key(wm: &mut WindowManager, key: KeyEvent) ->
         KeyboardOwner::CommandWindow => super::command_window_keys::handle_command_window_key(wm, key),
         KeyboardOwner::Clipboard => super::clipboard_window_keys::handle_clipboard_window_key(wm, key),
         KeyboardOwner::TrafficMonitor => super::traffic_monitor_keys::handle_traffic_monitor_key(wm, key),
+        KeyboardOwner::GroupView => super::group_view_keys::handle_group_view_key(wm, key),
         KeyboardOwner::Fonts => super::fonts_window_keys::handle_fonts_window_key(wm, key),
         KeyboardOwner::Daemon => wm.daemon_window_key(key).then_some(AppAction::Handled),
         KeyboardOwner::ScriptStudio => super::script_studio_keys::handle_script_studio_key(wm, key),
