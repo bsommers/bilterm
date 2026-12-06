@@ -292,20 +292,22 @@ fn the_gui_surface_carries_the_tray_texture_only_while_the_tray_has_items() {
 }
 
 #[test]
-fn a_modal_over_the_strip_clips_the_tray_texture() {
+fn a_window_over_the_strip_clips_the_tray_texture() {
     use bilterm::ui::tray_gui::TRAY_TEXTURE_ID;
     isolated(|| {
         let mut wm = fixture(3, true);
         colon(&mut wm, ":window minimize 3");
         let ws = ws_of(&wm);
         let strip = wm.tray_strip_rect(ws).unwrap();
-        wm.apply(Action::HelpToggle).unwrap();
-        let modal = wm.active_modal_rect(ws).expect("help modal is open");
-        assert!(modal.y <= strip.y && strip.y < modal.y + modal.height, "the modal covers the strip row: {modal:?} {strip:?}");
+        // A floating window is drawn after the strip, so it hides the strip pixels under it.
+        wm.apply(Action::GroupView(bilterm::wm::group_view::op::GroupViewOp::Open)).unwrap();
+        wm.apply(Action::GroupView(bilterm::wm::group_view::op::GroupViewOp::SetRect { x: 10, y: 20, w: 60, h: 40 })).unwrap();
+        let modal = wm.group_view_rect(ws).expect("window is open");
+        assert!(modal.y <= strip.y && strip.y < modal.y + modal.height, "the window covers the strip row: {modal:?} {strip:?}");
         let imgs = gui_images(&mut wm);
         let t = imgs.iter().find(|t| t.id == TRAY_TEXTURE_ID).expect("strip part outside the modal stays");
         let inside = u32::from(modal.x.max(strip.x) - strip.x) * 9 + 1;
-        assert_eq!(alpha_at(t, inside, 0), 0, "pixels under the modal are transparent");
+        assert_eq!(alpha_at(t, inside, 0), 0, "pixels under the window are transparent");
         assert_eq!(alpha_at(t, 0, 0), 255, "label pixels outside it stay");
     });
 }
