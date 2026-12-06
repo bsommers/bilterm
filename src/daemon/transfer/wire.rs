@@ -39,6 +39,9 @@ pub struct SessionBundle {
     pub zoomed_pane: Option<PaneId>,
     pub layout_mode: WorkspaceLayoutMode,
     pub window_order: Vec<PaneId>,
+    /// Minimized windows (`TR1`); older senders omit it.
+    #[serde(default)]
+    pub tray: crate::wm::tray::TrayState,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

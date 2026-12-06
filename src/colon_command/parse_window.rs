@@ -18,6 +18,7 @@ pub fn parse_window_manage_command(parts: &[&str]) -> Option<Result<ColonCommand
         } else {
             return Some(Err("Usage: :window list | :pane list".to_string()));
         })),
+"minimize" | "min" | "restore" | "shade" => Some(super::parse_tray::parse_window_verb(sub, &parts[1..])),
         "move" => Some(parse_window_move(&parts[1..])),
         "rename" | "renname" | "name" => Some(parse_window_rename(&parts[1..])),
         "reorder" | "order" => Some(parse_window_reorder(&parts[1..])),

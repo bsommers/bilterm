@@ -238,6 +238,7 @@ impl WindowManager {
             self.park_live_panes_before_reset()
         };
         self.panes = new_panes;
+        self.window_manage.tray = Default::default();
         self.split_tree = SplitTree::new(1);
         self.z_stack = ZStack::new(1);
         self.layout_mode = WorkspaceLayoutMode::Tiled;

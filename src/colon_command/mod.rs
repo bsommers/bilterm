@@ -39,6 +39,7 @@ pub mod parse_media;
 mod parse_script;
 mod parse_focus;
 mod parse_traffic;
+mod parse_tray;
 mod parse_coords;
 mod parse_context;
 mod parse_agent_queue;

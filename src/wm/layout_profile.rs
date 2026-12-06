@@ -686,6 +686,7 @@ impl WindowManager {
             saved.window_order.iter().copied().filter(|id| self.panes.contains_key(id)).collect();
         self.restore_quick_terminal(saved.quick_terminal.as_ref());
         self.next_pane_id = max_id + 1;
+        self.apply_saved_tray(&saved.tray);
         self.clear_agents_demo();
         let vp = ratatui::layout::Rect::new(0, 0, self.default_size.1, self.default_size.0);
         let _ = self.resize_all(vp);

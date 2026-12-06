@@ -144,6 +144,11 @@ impl WindowManager {
                 zoomed_pane,
                 layout_mode,
                 window_order,
+                tray: if self.config.history_session == *n {
+                    self.window_manage.tray.clone()
+                } else {
+                    self.window_manage.background_sessions.get(n).map(|b| b.tray.clone()).unwrap_or_default()
+                },
             });
         }
         Ok(staged)
@@ -285,6 +290,7 @@ impl WindowManager {
                 parked_seq: super::window_manage::next_park_seq(),
                 window_order: s.window_order.clone(),
                 quick_terminal: None,
+                tray: s.tray.clone(),
             };
             let name = match if takeover { Ok(s.name.clone()) } else { self.free_session_name(&s.name) } {
                 Ok(n) => n,

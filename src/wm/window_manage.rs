@@ -146,6 +146,8 @@ pub struct BackgroundSessionState {
     pub window_order: Vec<PaneId>,
     /// This session's quick terminal while parked (`None` under `scope = "global"` or when never swapped).
     pub quick_terminal: Option<crate::wm::quick_terminal::QuickTerminal>,
+    /// Minimized windows of this session (`TR1`).
+    pub tray: crate::wm::tray::TrayState,
 }
 
 /// Monotonic stamp for [`BackgroundSessionState::parked_seq`].
@@ -193,6 +195,8 @@ pub struct WindowManageState {
     pub ended_sessions: BTreeSet<String>,
     /// Explicit window order of the active session (empty = legacy split-tree leaf order).
     pub window_order: Vec<PaneId>,
+    /// Minimized windows of the active session (`TR1`).
+    pub tray: crate::wm::tray::TrayState,
 }
 
 impl std::fmt::Debug for WindowManageState {
@@ -525,6 +529,7 @@ impl WindowManager {
                     parked_seq: next_park_seq(),
                     window_order: Vec::new(),
                     quick_terminal: None,
+                    tray: Default::default(),
                 }
             });
 
@@ -826,6 +831,7 @@ impl WindowManager {
                 ("kind", JsonValue::String(pane.window_kind().as_str().to_string())),
                 ("focused", JsonValue::Bool(id == active)),
                 ("zoomed", JsonValue::Bool(zoomed == Some(id))),
+                ("minimized", JsonValue::Bool(self.is_minimized(id))),
                 ("session", JsonValue::String(cur_session.clone())),
                 ("rows", JsonValue::Number(i64::from(rows))),
                 ("cols", JsonValue::Number(i64::from(cols))),

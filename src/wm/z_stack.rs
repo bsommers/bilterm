@@ -161,6 +161,21 @@ impl ZStack {
         self.geometries.get(&pane_id).is_some_and(|g| g.minimized)
     }
 
+    /// Takes `pane_id` out of the z order but keeps its floating geometry (tray minimize);
+    /// returns its former index.
+    pub fn detach(&mut self, pane_id: PaneId) -> Option<usize> {
+        let pos = self.order.iter().position(|&id| id == pane_id)?;
+        self.order.remove(pos);
+        Some(pos)
+    }
+
+    /// Puts `pane_id` back into the z order at `index` (clamped); a no-op when already present.
+    pub fn attach_at(&mut self, pane_id: PaneId, index: usize) {
+        if !self.order.contains(&pane_id) {
+            self.order.insert(index.min(self.order.len()), pane_id);
+        }
+    }
+
     /// Pushes a newly created `PaneId` to the top of the z-order stack.
     pub fn push(&mut self, pane_id: PaneId) {
         self.order.retain(|&id| id != pane_id);

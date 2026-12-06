@@ -356,8 +356,8 @@ impl WindowManager {
                         name: s.clone(),
                         format_version: crate::wm::session::SESSION_FORMAT_VERSION,
                         layout_mode: bg.layout_mode,
-                        split_tree: bg.split_tree.clone(),
-                        z_order: bg.z_stack.order().to_vec(),
+                        split_tree: crate::wm::tray::persist::full_view(&bg.split_tree, &bg.z_stack, &bg.tray).0,
+                        z_order: crate::wm::tray::persist::full_view(&bg.split_tree, &bg.z_stack, &bg.tray).1.order().to_vec(),
                         z_geometries: BTreeMap::new(),
                         zoomed_pane: bg.zoomed_pane,
                         detached: false,
@@ -366,6 +366,7 @@ impl WindowManager {
                         empty_session: bg_empty,
                         window_order: bg.ordered_window_ids(),
                         quick_terminal: None,
+                        tray: bg.tray.saved_items(),
                     };
                     snapshot_before.insert(s.clone(), snap);
                 }
@@ -462,6 +463,7 @@ impl WindowManager {
             pane_chrome: std::mem::take(&mut self.pane_chrome),
             parked_seq: super::next_park_seq(),
             quick_terminal: self.take_quick_terminal_for_park(),
+            tray: std::mem::take(&mut self.window_manage.tray),
         };
         self.window_manage
             .background_sessions
@@ -491,6 +493,7 @@ impl WindowManager {
         if let Some(qt) = bg.quick_terminal {
             self.quick_terminal = qt;
         }
+        self.window_manage.tray = bg.tray;
         self.config.history_session = name.to_string();
         self.config.active_layout_profile = name.to_string();
         true

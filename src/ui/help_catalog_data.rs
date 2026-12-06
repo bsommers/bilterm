@@ -45,6 +45,7 @@ pub const HELP_LINES: &[(&str, &str)] = &[
     (":mcp derez <node> --confirm", "Terminate a session subtree (requires --confirm)"),
     (":mcp checkpoint", "Persist atomic WorkspaceJournal checkpoint to disk"),
     (":web [status|open|external [url]|port <N>|stop]", "Web UI surface: status, open in browser, open a URL in the system browser, set port, stop server"),
+    (":window minimize|restore|shade [id], :tray [list|focus|restore n|close n|move n to]", "Minimize tray: minimize to a strip, restore where it was (Window mode _ + T; tray focused: Left/Right Enter 1-9 x Esc); [tray] enabled|edge|always"),
     (":wmode [on|off|toggle|focus|resize|move]", "Sticky Window mode: keyboard-only focus, zoom, split, close (Esc exits)"),
     (":menu open [category]", "Open the menu bar from the keyboard"),
     (":keys [list|check|explain <chord>|profile [name]]", "Inspect the per-OS key profile, conflicts and chords"),

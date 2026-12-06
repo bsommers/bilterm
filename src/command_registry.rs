@@ -132,6 +132,9 @@ pub(crate) const EXTRA: &[(&str, &str, &str)] = &[
     (":yank-ring", ":clipboard", "Alias of :clipboard."),
     (":pane", ":window", "Alias of :window (manage or style the active window/pane)."),
     (":kill-pane", ":close", "Alias of :close (close the active pane)."),
+    (":tray", "", "Minimize tray strip: :tray list|focus|blur|next|prev|first|last|toggle|restore [n]|close [n]|move <n> <to> (see :window minimize|restore|shade)."),
+    (":min", ":window", "Alias of :window minimize (send the focused window to the tray)."),
+    (":minimize", ":window", "Alias of :window minimize (send the focused window to the tray)."),
     (":traffic", "", "TRAFFIC MONITOR window: bytes per connection, session, window, pane (Agent Traffic is :agents traffic)."),
     (":swarm", "", "Worktree swarm DAG orchestrator: :swarm status | load <plan.toml> | clear | run | spawn | verify | diff | merge | clean."),
     (":context", "", "Shared context bus: :context set <k> <v> | get <k> | list [prefix] | clear <k>."),
@@ -405,6 +408,19 @@ pub(crate) const PALETTE_EXCLUSIONS: &[(&str, &str)] = &[
     (":voice start", "entity-id"),
     (":voice stop", "reachable-via-picker"),
     (":voice cancel", "reachable-via-picker"),
+    (":tray", "reachable-via-picker"),
+    (":tray list", "reachable-via-picker"),
+    (":tray focus", "reachable-via-picker"),
+    (":tray blur", "reachable-via-picker"),
+    (":tray next", "reachable-via-picker"),
+    (":tray prev", "reachable-via-picker"),
+    (":tray first", "reachable-via-picker"),
+    (":tray last", "reachable-via-picker"),
+    (":tray toggle", "reachable-via-picker"),
+    (":tray restore", "reachable-via-picker"),
+    (":tray close", "reachable-via-picker"),
+    (":tray move", "entity-id"),
+    (":tray minimize", "reachable-via-picker"),
     (":traffic pin", "reachable-via-picker"),
     (":traffic unpin", "reachable-via-picker"),
     (":traffic dock", "reachable-via-picker"),
@@ -626,7 +642,7 @@ mod tests {
     }
 
     /// Parser arm heads that are not Tab-completion rows (short spellings kept for muscle memory).
-    const PARSER_ONLY_ALIASES: &[&str] = &["?", "a", "cb", "d", "h", "lightcycles", "p", "sb", "sp", "vi", "vs"];
+    const PARSER_ONLY_ALIASES: &[&str] = &["?", "a", "cb", "d", "h", "lightcycles", "min", "minimize", "p", "sb", "sp", "vi", "vs"];
 
     #[test]
     fn parser_heads_are_known_best_effort() {

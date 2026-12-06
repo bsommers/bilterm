@@ -86,7 +86,7 @@ pub fn agent_json(wm: &WindowManager, id: PaneId, hub: Option<&OutputHub>) -> Op
         ("width", num(geom.and_then(|g| g.width))),
         ("height", num(geom.and_then(|g| g.height))),
         ("zIndex", JsonValue::Number(z_index)),
-        ("isMinimized", JsonValue::Bool(geom.is_some_and(|g| g.minimized))),
+        ("isMinimized", JsonValue::Bool(geom.is_some_and(|g| g.minimized) || wm.is_minimized(id))),
     ]);
     let started = server_start_ms() as i64;
     let last_seq = hub.map_or(0, |h| h.last_seq(id));

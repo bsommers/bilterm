@@ -42,7 +42,7 @@ pub struct DockLayout {
     pub slots: Vec<(DockPanel, Rect)>,
 }
 
-fn subtract_edge(area: Rect, edge: DrawerEdge, r: Rect) -> Rect {
+pub(crate) fn subtract_edge(area: Rect, edge: DrawerEdge, r: Rect) -> Rect {
     match edge {
         DrawerEdge::Left => Rect::new(area.x + r.width, area.y, area.width.saturating_sub(r.width).max(1), area.height),
         DrawerEdge::Right => Rect::new(area.x, area.y, area.width.saturating_sub(r.width).max(1), area.height),
@@ -123,7 +123,7 @@ impl WindowManager {
         {
             area = subtract_edge(area, self.mcp_console.edge, mr);
         }
-        area
+        self.carve_tray(area)
     }
 
     /// Strip and slots for `area` (real cells, drawer and MCP already removed); `None` when no panel

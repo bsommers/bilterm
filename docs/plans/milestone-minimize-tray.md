@@ -1,6 +1,6 @@
 # Milestone: minimize tray inside the session window - design and implementation plan
 
-Status: PLAN (not started). Date: 2026-12-05. Phase prefix: `TR`.
+Status: TR1 DONE (see As built below); TR2..TR4 not started. Date: 2026-12-05. Phase prefix: `TR`.
 Index: [`milestones-index.md`](milestones-index.md). Consumers: quick terminal (`QT3`), browser window (`BW4`
 above-layer items), drag research (`DW2`).
 
@@ -209,3 +209,12 @@ Every phase: tests first; headless; `scripts/verify.sh` PASS; ARCH-R04; parity t
    "top"` and `always = true` available.
 3. **Keep the old collapse as `:window shade`.** Recommended yes.
 4. **Utility side windows in the tray.** Recommended later (TR4), not v1.
+
+## As built: TR1
+
+- Layout: minimized windows leave the split tree (sole root leaf stays as hidden anchor) and the z order (float geometry kept); `LeafSlot` (path, direction, ratio, side, anchor) restores the exact tree, falling back to the anchor leaf then to splitting the focused window. Property tests in `src/wm/tray/slot.rs`.
+- Tray state lives in `WindowManageState.tray` (no `wm/mod.rs` field), parked in `BackgroundSessionState.tray`, carried in `SessionBundle.tray` (serde default).
+- Session files store the full view (minimized windows put back) plus `tray = [{pane_id, seq}]`; load re-minimizes in order, so older builds show every window. Disabled tray on load shows all windows.
+- Defaults relied on: tray on only for explicit modern appearance profiles (`[tray] enabled` unset), bottom edge, shown only when non-empty; the old collapse is `:window shade`; utility side windows not in the tray.
+- Chips show the 1-based tray position (digits 1-9 restore by position). Not in TR1 (left to TR2): badges, right-click menu, drag reorder, `MinimizeOthers`/`RestoreAll`, old `minimized` geometry migration, drawer preview/navigator hooks. Keyboard/colon reorder (`:tray move`) is included.
+- GUI: the TUI strip is painted by the GUI cell renderer; `tray_gui.rs` adds `chip_rects_px`/`draw_tray_vector` (not yet pushed as a texture by the renderer).

@@ -461,6 +461,7 @@ impl WindowManager {
         {
             area = subtract_dock_rect(area, self.mcp_console.edge, mr);
         }
+        area = self.carve_tray(area);
         self.subtract_docked_panels(area)
     }
 

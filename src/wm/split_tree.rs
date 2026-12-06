@@ -42,6 +42,16 @@ impl SplitTree {
         &self.root
     }
 
+    /// Mutable root for in-crate structural edits that keep the tree valid (tray restore slots).
+    pub(crate) fn root_mut(&mut self) -> &mut SplitNode {
+        &mut self.root
+    }
+
+    /// `true` when `pane` is a leaf of the tree.
+    pub fn contains(&self, pane: PaneId) -> bool {
+        Self::contains_pane(&self.root, pane)
+    }
+
     /// Splits the leaf matching `target_pane` in `direction`, placing `new_pane` in the second child.
     pub fn split_leaf(
         &mut self,

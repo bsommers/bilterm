@@ -126,6 +126,9 @@ pub struct SavedWorkspaceSession {
     /// The session's quick terminal preset and cwd (`QT1`); absent when default and unused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_terminal: Option<crate::wm::quick_terminal::SavedQuickTerminal>,
+    /// Minimized windows (`TR1`); `split_tree`/`z_order` hold the full view with them in place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tray: Vec<crate::wm::tray::persist::SavedTrayItem>,
 }
 
 impl WindowManager {
@@ -473,13 +476,14 @@ impl WindowManager {
             })
             .collect();
         let empty = self.is_session_empty();
+        let (saved_tree, saved_z) = self.tray_saved_layout();
         SavedWorkspaceSession {
             name: name.to_string(),
             format_version: SESSION_FORMAT_VERSION,
             layout_mode: self.layout_mode,
             // An empty session has no windows to lay out; restore recreates the placeholder as pane 1.
-            split_tree: if empty { SplitTree::new(1) } else { self.split_tree.clone() },
-            z_order: if empty { vec![1] } else { self.z_stack.order().to_vec() },
+            split_tree: if empty { SplitTree::new(1) } else { saved_tree },
+            z_order: if empty { vec![1] } else { saved_z },
             z_geometries: if empty {
                 BTreeMap::new()
             } else {
@@ -496,6 +500,7 @@ impl WindowManager {
             empty_session: empty,
             window_order: if empty { Vec::new() } else { self.ordered_pane_ids() },
             quick_terminal: self.quick_terminal_saved(),
+            tray: self.window_manage.tray.saved_items(),
         }
     }
 

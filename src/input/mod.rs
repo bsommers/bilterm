@@ -9,6 +9,8 @@ pub mod client_event;
 pub mod clipboard_window;
 pub mod clipboard_window_keys;
 pub mod traffic_monitor;
+pub mod tray_keys;
+pub mod tray_mouse;
 pub mod traffic_monitor_keys;
 pub mod command_window;
 pub mod command_window_keys;

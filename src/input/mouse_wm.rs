@@ -397,12 +397,19 @@ pub(super) fn handle_wm_frame_border_mouse_down(
     if row == outer.y {
         match detect_title_bar_badge_click(wm, outer, col) {
             Some(0) => {
-                wm.toggle_minimize_pane(hit_id);
+                let target = Some(crate::wm::tray::TrayTarget::Window(hit_id));
+                let op = if wm.tray_enabled() {
+                    crate::wm::tray::TrayOp::Minimize { target }
+                } else {
+                    crate::wm::tray::TrayOp::Shade { target }
+                };
+                let _ = wm.apply(crate::action::Action::Tray(op));
                 return Ok(Some(AppAction::Handled));
             }
             Some(1) => {
                 if wm.z_stack().is_minimized(hit_id) {
-                    wm.toggle_minimize_pane(hit_id);
+                    let target = Some(crate::wm::tray::TrayTarget::Window(hit_id));
+                    let _ = wm.apply(crate::action::Action::Tray(crate::wm::tray::TrayOp::Shade { target }));
                 } else {
                     wm.focus_and_raise(hit_id);
                     wm.toggle_zoom();

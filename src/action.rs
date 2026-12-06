@@ -230,6 +230,8 @@ pub enum Action {
     ClipboardWindow(crate::wm::clipboard_window::ClipboardWindowOp),
     /// `:traffic ...` - TRAFFIC MONITOR window (`TMON-03`, Phase 64).
     TrafficMonitor(crate::wm::traffic_monitor::TrafficMonitorOp),
+    /// `:window minimize|restore|shade` / `:tray ...` - the minimize tray (`TR1`).
+    Tray(crate::wm::tray::TrayOp),
     /// `:focus cycle [prev]|pane|<window>` (`Ctrl+Alt+O`) - keyboard ownership of the side windows (`FOCUS-01`).
     KeyboardFocus(crate::wm::keyboard_focus::FocusOp),
     /// `:coords ...` - hierarchical `D:(W,S,Y,P)` coordinates: show, badge style, locate, copy (`COORD-04`, Phase 71).
@@ -599,6 +601,7 @@ impl Action {
             Self::ClipboardWindow(op) => op.colon_form(),
             Self::QuickTerminal(op) => op.colon_form(),
             Self::TrafficMonitor(op) => op.colon_form(),
+            Self::Tray(op) => op.colon_form(),
             Self::RemoteTmux(op) => op.colon_form(),
             Self::KeyboardFocus(op) => op.colon_form(),
             Self::Coords(op) => crate::colon_command::coords_colon_form(op),

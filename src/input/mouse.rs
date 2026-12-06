@@ -667,6 +667,9 @@ pub(super) fn route_wm_mouse_event(
         if let Some(action) = super::traffic_monitor::handle_traffic_monitor_mouse(wm, mouse, workspace_area) {
             return Ok(action);
         }
+        if let Some(action) = super::tray_mouse::handle_tray_mouse(wm, mouse, workspace_area) {
+            return Ok(action);
+        }
         if let Some(action) = super::script_studio::handle_script_studio_mouse(wm, mouse, workspace_area) {
             return Ok(action);
         }
