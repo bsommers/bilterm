@@ -123,8 +123,9 @@ fn drag_session_and_cross_session_drop_lower_to_existing_actions() {
 fn drop_chip_names_target_session_and_quick_terminal_drag_is_refused() {
     let mut wm = WindowManager::new_headless(24, 80);
     let dir = session_dir(&mut wm, "chip");
-    wm.split_focused(SplitDirection::Horizontal).unwrap();
     wm.create_new_session(Some("other"), false).unwrap();
+    wm.create_new_session(Some("work"), false).unwrap();
+    wm.split_focused(SplitDirection::Horizontal).unwrap();
     let other = wm.drawer_rows().iter().position(|r| r.kind == DrawerRowKind::SessionHeader("other".into())).unwrap();
     let first = window_ids(&wm)[0];
     wm.drawer_drag_begin(DrawerRowKind::Pane(first));
