@@ -906,6 +906,12 @@ pub fn render_navigator_drawer(
         if let Some(c) = plus {
             write_clipped_line(buf, c.x, y, PLUS_COLS, "[+]", style);
         }
+        if let Some(chip) = wm.drawer_drop_chip(row_idx) {
+            let chip = format!("[{chip}]");
+            let w = chip.width().min(usize::from(inner.width));
+            let cx = inner.x + inner.width - w as u16;
+            write_clipped_line(buf, cx, y, w as u16, &chip, style.add_modifier(Modifier::BOLD));
+        }
         if height >= 2
             && let Some(detail) = row.navigator.as_ref().and_then(|m| m.detail.as_deref())
         {

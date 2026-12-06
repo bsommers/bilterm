@@ -1,6 +1,6 @@
 # Research: drag and drop a window into another session in the drawer
 
-Status: RESEARCH (answers the owner's question; no code). Date: 2026-12-05.
+Status: RESEARCH. DW1 DONE (see "As built"); DW2 and DW3 not started. Date: 2026-12-05.
 Question (owner, verbatim): "research how hard it would be to drag and drop window into another session in the drawer ?"
 
 Legend: S = one PR, under ~400 changed lines, no new protocol. M = 2-3 PRs, touches shared files or adds a new row
@@ -135,3 +135,14 @@ polish (DW1, DW2), defer cross-host (DW3) until a second host per user is a real
    scratch shell (milestone 3).
 3. **Dropping a pinned-above-session browser window on a session row unpins it into that session.** Recommended yes
    (milestone 2 owns the rule).
+
+## 7. As built: DW1
+
+- Drop chip: `WindowManager::drawer_drop_chip(row)` (`src/wm/drawer/drag.rs`) returns `move to <session>` for the row under
+  an active window drag whose drop lowers to `WindowManageOp::Move`; the Navigator drawer draws it as `[move to <session>]`
+  at the row's right edge. Classic drawer style keeps the existing drop-row highlight only (goldens unchanged).
+- Refusal: pressing the quick terminal row and dragging off it sets the toast "the quick terminal belongs to its session"
+  and the drop does nothing. Other non-draggable rows stay silent.
+- Docs: user guide chapter 11 section "Moving a window into another session"; stale status line in
+  `drawer-session-model.md` fixed.
+- Defaults relied on: quick terminal is not draggable (decision 2); decision 3 (pinned browser window) belongs to BW.
