@@ -1,4 +1,5 @@
-//! `agent.wait`: wait for an inbox message without blocking the request loop.
+//! `agent.wait` / `agent.events`: wait for an inbox message or agent state events without
+//! blocking the request loop.
 //!
 //! The socket/HTTP serve loops own the `AutomationControlPlane` and answer requests one at a time,
 //! so a wait that sleeps would stall every other client, including the one sending the awaited
@@ -127,9 +128,38 @@ impl AutomationControlPlane {
     }
 }
 
+/// What a parked request waits for: inbox mail (`agent.wait`) or state events (`agent.events`).
+enum WaitFor {
+    Mail(AgentWaitSpec),
+    Events(super::agent_events::EventsSpec),
+}
+
+impl WaitFor {
+    fn deadline(&self) -> Instant {
+        match self {
+            Self::Mail(s) => s.deadline,
+            Self::Events(s) => s.deadline,
+        }
+    }
+
+    fn check(&self, plane: &AutomationControlPlane) -> Option<JsonValue> {
+        match self {
+            Self::Mail(s) => plane.agent_wait_check(s),
+            Self::Events(s) => plane.agent_events_check(s),
+        }
+    }
+
+    fn timeout(&self, plane: &AutomationControlPlane) -> JsonValue {
+        match self {
+            Self::Mail(s) => s.timeout_response(),
+            Self::Events(s) => plane.agent_events_timeout(s),
+        }
+    }
+}
+
 struct PendingWait {
     id: JsonValue,
-    spec: AgentWaitSpec,
+    spec: WaitFor,
     reply: oneshot::Sender<String>,
 }
 
@@ -163,15 +193,18 @@ impl AgentWaiters {
 
     /// Answers every parked wait whose message has arrived or whose deadline has passed, and
     /// drops any whose client has gone away.
-    pub(super) fn poll(&mut self, plane: &AutomationControlPlane) {
+    pub(super) fn poll(&mut self, plane: &mut AutomationControlPlane) {
+        if self.pending.iter().any(|w| matches!(w.spec, WaitFor::Events(_))) {
+            plane.agent_events_refresh();
+        }
         let now = Instant::now();
         for w in std::mem::take(&mut self.pending) {
             if w.reply.is_closed() {
                 continue;
             }
-            let result = match plane.agent_wait_check(&w.spec) {
+            let result = match w.spec.check(plane) {
                 Some(received) => received,
-                None if now >= w.spec.deadline => w.spec.timeout_response(),
+                None if now >= w.spec.deadline() => w.spec.timeout(plane),
                 None => {
                     self.pending.push(w);
                     continue;
@@ -186,25 +219,30 @@ impl AgentWaiters {
     /// there is room to park it. Every other case goes through the normal dispatcher.
     fn parkable_wait(
         &self,
-        plane: &AutomationControlPlane,
+        plane: &mut AutomationControlPlane,
         line: &str,
-    ) -> Option<(JsonValue, AgentWaitSpec)> {
+    ) -> Option<(JsonValue, WaitFor)> {
         if self.pending.len() >= MAX_PENDING_WAITS {
             return None;
         }
         let req = JsonValue::parse(line)?;
-        if req.get("method").and_then(JsonValue::as_str) != Some("agent.wait") {
+        let method = req.get("method").and_then(JsonValue::as_str)?;
+        if method != "agent.wait" && method != "agent.events" {
             return None;
         }
         let params = req
             .get("params")
             .cloned()
             .unwrap_or_else(|| JsonValue::Object(BTreeMap::new()));
-        if wants_state_wait(&params) {
+        let spec = if method == "agent.events" {
+            plane.agent_events_refresh();
+            WaitFor::Events(plane.agent_events_spec(&params).ok()?)
+        } else if wants_state_wait(&params) {
             return None;
-        }
-        let spec = plane.agent_wait_spec(&params).ok()?;
-        if plane.agent_wait_check(&spec).is_some() {
+        } else {
+            WaitFor::Mail(plane.agent_wait_spec(&params).ok()?)
+        };
+        if spec.check(plane).is_some() {
             return None;
         }
         let id = req.get("id").cloned().unwrap_or(JsonValue::Null);

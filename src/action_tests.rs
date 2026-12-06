@@ -155,6 +155,7 @@ fn assert_action_reachable(action: &Action) {
         Action::AgentQueue(_) => Some(":agent queue list"),
         Action::AgentGate(_) => Some(":agent approve"),
         Action::AgentGuide(_) => Some(":agent guide"),
+        Action::AgentInterrupt { .. } => Some(":agent interrupt"),
         Action::Swarm(_) => Some(":swarm status"),
         Action::AgentsHud(_) => Some(":agents hud toggle"),
         Action::AgentsReplay(_) => Some(":agent replay show"),

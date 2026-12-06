@@ -531,7 +531,7 @@ async fn serve_loop<A: RpcAcceptor>(
             Some((line, reply_tx)) = req_rx.recv() => {
                 waiters.handle(&mut plane, &line, reply_tx);
             }
-            _ = wait_tick.tick(), if !waiters.is_empty() => waiters.poll(&plane),
+            _ = wait_tick.tick(), if !waiters.is_empty() => waiters.poll(&mut plane),
             _ = host_tick.tick(), if plane.is_host() => {
                 plane.host_tick();
                 if plane.retire_due() {

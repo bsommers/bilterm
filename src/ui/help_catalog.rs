@@ -710,6 +710,7 @@ pub const PALETTE_CATALOG: &[(&str, &str, &str)] = &[
     (":agent queue drop ", "—", "Drop queued prompt number N (1-based) for the active pane"),
     (":agent approve", "—", "Approve the active pane's blocked tool/permission prompt"),
     (":agent deny", "—", "Deny the active pane's blocked tool/permission prompt"),
+    (":agent interrupt", "—", "Send Ctrl-C to the focused agent pane (refused on read-only panes and password prompts)"),
     (":agent guide", "Ctrl+Alt+G / Ctrl+X ^", "Hand the bilterm control guide to the focused agent pane (writes a private file, injects a one-line pointer)"),
     (":agent guide all", "—", "Hand the bilterm control guide to every detected agent pane"),
     (":agent guide --print", "—", "Write the bilterm control guide file and show its path without touching a pane"),

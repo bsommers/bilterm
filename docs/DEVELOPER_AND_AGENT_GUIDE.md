@@ -548,7 +548,12 @@ is the AGENTS list; in-window `a p d z r Esc`, arrows, PgUp/PgDn; right-click a 
   (`watchdog_alert`). It never kills a pane.
 - **RPC / MCP / CLI:** `agent.hud` (snapshot; optional `op` lowers to the same Action), `agent.replay` (turn list, one turn
   by `turn_id`, optional view `op`), `agent.watchdog`; MCP tool `bilterm_agent_control` (`action` = the method suffix, it also
-  reaches `agent.approve|prompt|last_turn|wait` and `pane.*` / `workspace.*`); CLI `bilterm agent hud|replay|watchdog`.
+  reaches `agent.approve|prompt|last_turn|interrupt|events|wait` and `pane.*` / `workspace.*`); CLI `bilterm agent hud|replay|watchdog`.
+- Chat bridge CB0 (`docs/plans/chat-bridge-discord-slack.md` section 4): `agent.interrupt` -> `Action::AgentInterrupt`
+  (`src/wm/agent_interrupt.rs`; PROT / `!ECHO LOCK` refuse, no override); `agent.events` long-poll (`src/api/agent_events.rs`,
+  parked in `AgentWaiters` like `agent.wait`) over the debounced ring in `src/wm/agent_events.rs` fed by
+  `update_agent_states`; `pane_key` / `host_ptys` (`src/wm/pane_key.rs`, `CompositePane::spawn_generation`);
+  `agent.last_turn {redact}`; `secure_fs::read_private_secret` (`src/secure_fs/private_secret.rs`).
   `tests/phase70_agent_swarm_parity.rs` is the `UNI-R01` matrix (Phases 66/67/70 live; Phases 68/69 are `#[ignore]`d gaps),
   `tests/phase70_hud_wiring.rs` the behaviour tests.
 

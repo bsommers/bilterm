@@ -378,6 +378,8 @@ impl WindowManager {
                             ("auto", JsonValue::Bool(self.agent_mail.is_auto(*pid))),
                             ("unread", JsonValue::Number(*unread as i64)),
                             ("state", JsonValue::String(state_str.to_string())),
+                            ("pane_key", self.pane_key(*pid).map_or(JsonValue::Null, JsonValue::String)),
+                            ("host_ptys", JsonValue::Bool(self.pane_host_ptys(*pid))),
                         ])
                     })
                     .collect();

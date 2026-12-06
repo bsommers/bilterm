@@ -74,6 +74,8 @@ pub const RPC_METHODS: &[&str] = &[
     "agent.prompt",
     "agent.approve",
     "agent.last_turn",
+    "agent.interrupt",
+    "agent.events",
     "agent.hud",
     "agent.replay",
     "agent.watchdog",

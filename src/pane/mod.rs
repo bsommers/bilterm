@@ -99,6 +99,8 @@ impl PromptInjectionKind {
 /// 3. Bottom 1-row Operator Information Area (`OiaStatusBar`)
 pub struct CompositePane {
     id: PaneId,
+    /// Process-unique spawn serial (`pane_key` generation; a reused `id` gets a new one).
+    spawn_gen: u64,
     title: String,
     /// When true, user explicitly renamed this pane/window (`:window rename`, `:pane rename`, drawer Rename),
     /// so automatic shell OSC 0/2 `TitleChanged` sequences must not overwrite `title`.
@@ -206,6 +208,7 @@ impl CompositePane {
         let transport = pty.map_or(PaneTransport::None, PaneTransport::Local);
         Self {
             id,
+            spawn_gen: host_info::next_spawn_generation(),
             title,
             title_locked: false,
             mail_name: None,

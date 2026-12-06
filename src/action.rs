@@ -240,6 +240,9 @@ pub enum Action {
     AgentGate(crate::wm::context_queue_ops::AgentGateOp),
     /// `:agent guide [PANE|all|--print]` - hand the bilterm control guide to agent panes (`AGUIDE-01`).
     AgentGuide(crate::wm::agent_guide::AgentGuideOp),
+    /// `:agent interrupt [PANE]` / RPC `agent.interrupt`: Ctrl-C (ETX) into an agent pane; refused
+    /// on PROT (read-only) panes and `!ECHO LOCK` password prompts. `source` is an audit label.
+    AgentInterrupt { pane: Option<usize>, source: Option<String> },
     /// `:swarm status|load|clear` - worktree swarm DAG orchestrator (`UNI-R01`, Phase 69).
     Swarm(crate::wm::swarm_surface::SwarmOp),
     /// `:script <verb>` / `:studio <verb>` - SCRIPT STUDIO floating window (Plan 51.2-03, WIN-03).
@@ -600,6 +603,8 @@ impl Action {
             Self::AgentQueue(op) => op.colon_form(),
             Self::AgentGate(op) => op.colon_form(),
             Self::AgentGuide(op) => op.colon_form(),
+            Self::AgentInterrupt { pane: Some(p), .. } => format!(":agent interrupt {p}"),
+            Self::AgentInterrupt { pane: None, .. } => ":agent interrupt".to_string(),
             Self::Swarm(op) => op.colon_form(),
             Self::PaneFontCommand(sub) => format!(":font {sub}"),
             Self::AgentsList(op) => op.colon_form(),

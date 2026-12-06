@@ -92,12 +92,20 @@ reachable only from chat. Bridge control surfaces:
 
 ## 4. Bilterm-side changes (land first, useful without the bridge)
 
+**Status: CB0 implemented** (branch `feat/cb0-rpc-gaps`). Each subsection below ends with an "As built" note where the
+implementation differs from or refines the design.
+
 ### 4.1 `agent.interrupt` RPC + `Action::AgentInterrupt`
 
 - Params: `selector` | `pane_id`, `source`. Sends ETX through the same path as `agent.prompt`, so PROT and
   `!ECHO LOCK` refusals apply (Ctrl-C into a `sudo` prompt is harmless, but one rule is simpler to audit than two).
 - Returns `{pane_id, coord, prev_state}`. CLI `agent interrupt` switches to it; MCP exposes it as a tool.
 - Tests: headless WM, interrupt on working/idle/PROT/echo-lock panes; CLI lowering test updated.
+- [x] Done. As built: `src/wm/agent_interrupt.rs`; colon `:agent interrupt [PANE]`; MCP is the `interrupt` action of the
+  existing `bilterm_agent_control` tool (the MCP tool count stays 35). The PROT / `!ECHO LOCK` checks are the same rules
+  as `agent.prompt` (no `allow_echo_lock` override is accepted). `source` is validated (1-32 chars `[A-Za-z0-9._:@#-]`)
+  and recorded in the traffic log. The result also carries `pane_key` and `source`. Also gated by the no-`--host-ptys`
+  daemon check like `agent.prompt`.
 
 ### 4.2 `agent.events` subscription
 
@@ -109,6 +117,15 @@ reachable only from chat. Bridge control surfaces:
 - Debounce: collapse `working -> idle -> working` flaps under a configurable window (default 2 s) so chat does not
   spam.
 - Tests: transitions produce events in order; gap reporting; parked waiter wakes on event and on timeout.
+- [x] Done. As built: ring in `src/wm/agent_events.rs` (on the agent tracker, fed by `update_agent_states`), RPC and
+  parking in `src/api/agent_events.rs` + `AgentWaiters` (shared with `agent.wait`, same 64-waiter cap). Debounce is
+  `[agents.events] debounce_ms` (default 2000, max 60000): a `working <-> idle` flip is held for the window and a
+  reversal inside it cancels; a held flip followed by an attention state publishes one merged event (`working ->
+  blocked`). `since` omitted = events after now; `timeout_ms` default 10000, max 30000; `states` filters on `to`. The
+  response also has `instance` (the host instance id) and `since`; `gap: true` is also returned when `since` is ahead of
+  the ring (cursor from an earlier host process). `kind` = matched `[agents.<name>]` profile, `name` = agent-mail name
+  or identity token, `project` = base name of the pane's tracked cwd, `from` is `null` on a pane's first sighting.
+  Parked waiters re-evaluate agent states on the 50 ms wait tick, so events flow on PTY-less headless daemons too.
 
 ### 4.3 Stable pane identity and `host_ptys` reporting
 
@@ -116,6 +133,13 @@ reachable only from chat. Bridge control surfaces:
   `coords.resolve` accepts `pane_key`. A reply to an alert routes by `pane_key`; the coordinate is shown to humans and
   re-resolved only as a cross-check (rename-safe; refuses if the pane was closed and its id reused).
 - Serde additions are `#[serde(default)]` so old clients still parse.
+- [x] Done. As built: `pane_key` = `<16-hex random instance id>.<pane id>.<spawn generation>`, the generation being a
+  process-wide serial assigned when the pane object is constructed (`CompositePane::spawn_generation`), so a host restart,
+  a live session transfer or an id reuse all invalidate old keys (fail closed). Besides `coords.resolve {pane_key}`,
+  every RPC that resolves its target through `target_pane` (`agent.prompt|approve|interrupt|last_turn`, `pane.send`, ...)
+  accepts `pane_key`. `agent.list` here is the agent-mail list RPC (`agent.list`); `agents.list` (the AGENTS window
+  summary) has no per-pane rows and is unchanged. `host_ptys` is true when the workspace is a `--host-ptys` session host
+  and the pane has a local PTY child. The fields are JSON-built (no serde structs), so no `serde(default)` was needed.
 
 ### 4.4 Egress redaction for chat
 
@@ -123,12 +147,19 @@ reachable only from chat. Bridge control surfaces:
   and drops `Exclusion::Secret` lines, replacing them with `[redacted]`, then caps to `max_bytes`.
 - Alerts include no terminal output by default; `notify.include_excerpt = true` adds a redacted excerpt of at most
   `excerpt_lines` (default 6).
+- [x] Done (the `last_turn` part; `notify.*` belongs to the bridge, CB2). As built: `redact: true` also masks the
+  `command` field when it classifies as a secret, and the result carries `redacted: bool`. CLI `--redact`.
 
 ### 4.5 `secure_fs::read_private_secret(path) -> io::Result<Zeroizing<String>>`
 
 - Opens with `O_NOFOLLOW`, `fstat`s the open fd (no TOCTOU), refuses unless owner == euid and mode & 0o077 == 0, trims
   one trailing newline, refuses empty files and files > 4 KiB. Windows: refuses unless the ACL grants only the current
   user (same check `secure_fs` uses for runtime dirs).
+- [x] Done on unix. As built: `src/secure_fs/private_secret.rs`; returns `PrivateSecret` (no `zeroize` dep exists, so a
+  small wrapper overwrites its buffer with volatile writes on drop; `Debug` never prints it; `expose()` reads it). Also
+  opens with `O_NONBLOCK` so a FIFO cannot stall the read, and refuses non-UTF-8. Trims one `\n` (or `\r\n`).
+  TODO: Windows/non-unix currently returns `ErrorKind::Unsupported`; `secure_fs` has no ACL check to reuse today (its
+  Windows paths only create directories), so the owner-only ACL check must be written before the bridge ships there.
 
 ## 5. Security model
 
@@ -281,7 +312,7 @@ validates everything in 5.2 and 5.5 and connects once without sending.
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| CB0 | Section 4: `agent.interrupt`, `agent.events`, `pane_key` + `host_ptys` in listings, `last_turn` redaction, `read_private_secret`. No network. | verify PASS; new RPCs in MCP tool list and CLI; headless tests for each. |
+| CB0 (done) | Section 4: `agent.interrupt`, `agent.events`, `pane_key` + `host_ptys` in listings, `last_turn` redaction, `read_private_secret`. No network. | verify PASS; new RPCs in MCP tool list and CLI; headless tests for each. |
 | CB1 | `chat-bridge` feature, `src/bridge/` skeleton, config + secrets + gate + parse + resolve with a mock transport. Port prototype parser/router test vectors. | Mock-transport integration tests cover every row of 5.1, 5.2, 5.3, 5.4; default build unchanged (`cargo tree` shows no new deps without the feature). |
 | CB2 | Outbound: Discord + Slack webhook mode, then bot mode with reply map. | `bridge test-notify` posts to a test channel; alert golden tests per platform. |
 | CB3 | Discord inbound (Gateway v10, resume, heartbeat, intents). | Live test in a private guild: reply-to-alert prompt, `!approve`, `!interrupt`, refusal paths, reconnect after network drop. |

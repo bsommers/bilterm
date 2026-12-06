@@ -17,7 +17,7 @@ use crate::wm::traffic::{TrafficEndpoint, TrafficKind};
 
 /// Methods that deliver bytes to a pane's shell/PTY: refused on a daemon without `--host-ptys`.
 const PTY_REQUIRED_METHODS: &[&str] =
-    &["pane.exec", "pane.send_keys", "pane.send", "find.send", "agent.prompt", "agent.approve", "swarm.run", "swarm.spawn"];
+    &["pane.exec", "pane.send_keys", "pane.send", "find.send", "agent.prompt", "agent.approve", "agent.interrupt", "swarm.run", "swarm.spawn"];
 
 impl AutomationControlPlane {
     /// Dispatches a JSON-RPC 2.0 control plane method against the workspace.
@@ -511,6 +511,8 @@ impl AutomationControlPlane {
             "agent.prompt" => self.rpc_agent_prompt(params),
             "agent.approve" => self.rpc_agent_approve(params),
             "agent.last_turn" => self.rpc_agent_last_turn(params),
+            "agent.interrupt" => self.rpc_agent_interrupt(params),
+            "agent.events" => self.rpc_agent_events(params),
             "agent.hud" => self.rpc_agent_hud(params),
             "agent.replay" => self.rpc_agent_replay(params),
             "agent.watchdog" => self.rpc_agent_watchdog(params),

@@ -124,9 +124,13 @@ impl AutomationControlPlane {
         self.wm.pane(id).map(|_| id).ok_or_else(|| format!("pane #{id} not found"))
     }
 
-    /// Target pane for an RPC: `selector` first, then `pane_id`, then the active pane.
+    /// Target pane for an RPC: `pane_key` (generation-checked) first, then `selector`, then
+    /// `pane_id`, then the active pane.
     pub(super) fn target_pane(&mut self, params: &super::json::JsonValue) -> Result<PaneId, String> {
         let exclude = params.get("from_pane").and_then(super::json::JsonValue::as_usize);
+        if let Some(key) = params.get("pane_key").and_then(super::json::JsonValue::as_str) {
+            return self.wm.resolve_pane_key(key);
+        }
         if let Some(sel) = params.get("selector").and_then(super::json::JsonValue::as_str) {
             return self.resolve_selector(sel, exclude);
         }

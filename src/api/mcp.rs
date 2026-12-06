@@ -131,7 +131,7 @@ impl AutomationControlPlane {
                         } else if tool_name == "bilterm_clipboard" {
                             Err("missing or invalid 'action' parameter: list, get, copy, paste, pin, delete, clear, or window".to_string())
                         } else if tool_name == "bilterm_agent_control" {
-                            Err("missing or invalid 'action' parameter: hud, replay, watchdog, approve, prompt, last_turn, wait, guide, pane_list, window_list, pane_split, pane_focus, pane_zoom, pane_send, pane_mail_state, pane_mail_ack, remote_status, workspace_list, workspace_select, workspace_new or workspace_rename".to_string())
+                            Err("missing or invalid 'action' parameter: hud, replay, watchdog, approve, prompt, last_turn, interrupt, events, wait, guide, pane_list, window_list, pane_split, pane_focus, pane_zoom, pane_send, pane_mail_state, pane_mail_ack, remote_status, workspace_list, workspace_select, workspace_new or workspace_rename".to_string())
                         } else if tool_name == "bilterm_keys" {
                             Err("invalid 'action' parameter: list, check, explain, profile, window_mode or menu_open".to_string())
                         } else if tool_name == "bilterm_tmux" {
@@ -503,9 +503,9 @@ impl AutomationControlPlane {
             ),
             Self::mcp_tool_schema(
                 "bilterm_agent_control",
-                "Live agent control: the Mission Control HUD snapshot (hud), per-turn replay (replay), the stall/loop watchdog (watchdog), answer or prompt an agent pane (approve, prompt), read its last turn, and pane/workspace control. Each action is the RPC method of the same name (agent.hud, agent.replay, agent.approve, pane.split, ...).",
+                "Live agent control: the Mission Control HUD snapshot (hud), per-turn replay (replay), the stall/loop watchdog (watchdog), answer, prompt or interrupt an agent pane (approve, prompt, interrupt), read its last turn (redact=true masks secret-looking lines), follow state transitions (events), and pane/workspace control. Each action is the RPC method of the same name (agent.hud, agent.replay, agent.approve, pane.split, ...).",
                 &[
-                    ("action", "string", "Operation: hud | replay | watchdog | approve | prompt | last_turn | wait | guide | pane_list | window_list | pane_split | pane_focus | pane_zoom | pane_send | pane_mail_state | pane_mail_ack | remote_status | workspace_list | workspace_select | workspace_new | workspace_rename (required)"),
+                    ("action", "string", "Operation: hud | replay | watchdog | approve | prompt | last_turn | interrupt | events | wait | guide | pane_list | window_list | pane_split | pane_focus | pane_zoom | pane_send | pane_mail_state | pane_mail_ack | remote_status | workspace_list | workspace_select | workspace_new | workspace_rename (required)"),
                     ("selector", "string", "Pane selector (p3, @blocked, @focused, ...)"),
                     ("pane_id", "integer", "Pane id (alternative to selector)"),
                     ("op", "string", "Sub-operation for hud (open|close|toggle|next|prev|select|approve|prompt|diff|zoom) and replay (open|close|prev|next|first|last|turn|scroll); guide: get (default, returns the agent guide text) | inject (hand it to the selected pane, or target=all) | print"),
@@ -517,6 +517,12 @@ impl AutomationControlPlane {
                     ("name", "string", "Workspace name for workspace_select/new/rename"),
                     ("direction", "string", "pane_split direction: h | v"),
                     ("all", "boolean", "pane_mail_ack: mark every pane's mail read"),
+                    ("pane_key", "string", "Stable pane key from pane_list/events (refused if that pane closed or its id was reused)"),
+                    ("source", "string", "interrupt: audit label (1-32 chars, e.g. 'discord')"),
+                    ("redact", "boolean", "last_turn: replace secret-looking lines with [redacted]"),
+                    ("since", "integer", "events: last seen event seq (omit = only new events)"),
+                    ("timeout_ms", "integer", "events: wait up to this long on the socket (max 30000; MCP answers at once)"),
+                    ("states", "string", "events: comma-separated target states to keep (working,blocked,idle,done,errored)"),
                 ],
             ),
             Self::mcp_tool_schema(
@@ -623,6 +629,8 @@ impl AutomationControlPlane {
             "approve" => "agent.approve",
             "prompt" => "agent.prompt",
             "last_turn" => "agent.last_turn",
+            "interrupt" => "agent.interrupt",
+            "events" => "agent.events",
             "wait" => "agent.wait",
             "guide" => "agent.guide",
             "pane_list" => "pane.list",

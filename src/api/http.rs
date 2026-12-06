@@ -172,7 +172,7 @@ pub async fn serve_http_standalone_with(
         tokio::select! {
             r = &mut server => return r,
             Some((line, reply)) = rx.recv() => waiters.handle(&mut plane, &line, reply),
-            _ = wait_tick.tick(), if !waiters.is_empty() => waiters.poll(&plane),
+            _ = wait_tick.tick(), if !waiters.is_empty() => waiters.poll(&mut plane),
         }
     }
 }

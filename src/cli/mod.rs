@@ -64,8 +64,8 @@ pub(crate) struct Parsed {
     pub flags: BTreeMap<String, Option<String>>,
 }
 
-const VALUE_FLAGS: &[&str] = &["timeout-ms", "until", "answer", "direction", "max-bytes", "name", "op", "turn", "lines", "pane", "style", "pid", "pgid", "sid", "pty", "cwd", "cmd", "user", "env", "title", "text", "session", "limit", "act", "send", "remote"];
-const BOOL_FLAGS: &[&str] = &["force", "enter", "allow-echo-lock", "blank", "print", "clear", "all", "detach"];
+const VALUE_FLAGS: &[&str] = &["timeout-ms", "until", "answer", "direction", "max-bytes", "name", "op", "turn", "lines", "pane", "style", "pid", "pgid", "sid", "pty", "cwd", "cmd", "user", "env", "title", "text", "session", "limit", "act", "send", "remote", "source", "since", "states"];
+const BOOL_FLAGS: &[&str] = &["force", "enter", "allow-echo-lock", "blank", "print", "clear", "all", "detach", "redact"];
 
 pub(crate) fn split_args(args: &[String]) -> Result<Parsed, String> {
     let mut pos = Vec::new();
@@ -131,8 +131,9 @@ Usage:
   bilterm agent prompt <SELECTOR> <TEXT...>
   bilterm agent wait <SELECTOR> [--until idle|working|blocked|done|errored|attention] [--timeout-ms N]
   bilterm agent approve <SELECTOR> [--answer yes|y|n|no|esc] [--force]
-  bilterm agent interrupt <SELECTOR>
-  bilterm agent last-turn <SELECTOR> [--max-bytes N]
+  bilterm agent interrupt <SELECTOR> [--source LABEL]
+  bilterm agent events [--since SEQ] [--timeout-ms N] [--states blocked,done,...]
+  bilterm agent last-turn <SELECTOR> [--max-bytes N] [--redact]
   bilterm agent hud [open|close|toggle|next|prev|page-next|page-prev|select|approve|prompt|diff|zoom [SELECTOR]]
   bilterm agent replay <SELECTOR> [--turn ID] [--op open|close|prev|next|first|last|turn|scroll] [--lines N]
   bilterm agent watchdog

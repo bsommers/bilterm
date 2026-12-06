@@ -7,6 +7,7 @@
 //! 3. **Real-Time Event Subscription Bus & Declarative Robot Playbooks** (`AutomationEvent`, `Playbook`, `bilterm --playbook`)
 
 mod agent_wait;
+mod agent_events;
 mod host_compose;
 mod host_gui_pixels;
 mod host_tick;

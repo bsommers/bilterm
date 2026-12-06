@@ -218,6 +218,8 @@ pub struct AgentTracker {
     last_anim: Option<Instant>,
     /// Traffic bus sequence at the last redraw requested for the open agents window.
     last_traffic_seq: u64,
+    /// `agent.events` ring fed by [`WindowManager::update_agent_states`].
+    pub(crate) events: crate::wm::agent_events::AgentEventRing,
 }
 
 impl AgentTracker {
@@ -433,16 +435,26 @@ impl WindowManager {
         let panes = &self.panes;
         let profiles = &self.config.agents;
         self.agents.histories.retain(|id, _| panes.contains_key(id));
+        let mut transitions = Vec::new();
         for (&id, pane) in &self.panes {
             let h = self.agents.histories.entry(id).or_insert_with(|| {
                 changed = true;
                 PaneHistory::new(id, now)
             });
+            let (prev, seen) = (h.state, h.observed);
             if observe(h, id, pane, active == Some(id), now, profiles) {
                 changed = true;
+                transitions.push(crate::wm::agent_events::Transition {
+                    pane_id: id,
+                    from: seen.then_some(prev),
+                    to: h.state,
+                    name: h.name.clone(),
+                    kind: h.profile.as_ref().map(|(n, _)| n.clone()),
+                });
             }
         }
         self.agents.last_now = Some(now);
+        self.note_agent_transitions(transitions, now);
         changed
     }
 
