@@ -36,6 +36,8 @@ const MAX_TEXTURE_PIXELS: u64 = 16 * 1024 * 1024;
 /// of pane canvases.
 pub fn is_agents_texture(id: u32) -> bool {
     (GRAPH_TEXTURE_ID..ICON_TEXTURE_BASE + ICON_ROW_LIMIT as u32).contains(&id)
+        || id == crate::ui::group_view_gui::GROUP_VIEW_TEXTURE_ID
+        || id == crate::ui::tray_gui::TRAY_TEXTURE_ID
 }
 
 /// Maps panel cells to screen pixels. A scaled panel is drawn in a virtual cell grid that starts at
@@ -264,6 +266,7 @@ pub fn push_agents_gui_textures(
         overlays.extend(agents_window_pixels(wm, ws_area, viewport, cell_w, cell_h));
         push_icons(wm, ws_area, &frame, &overlays, cell_buf, &mut surface.images, tick);
     }
+    crate::ui::chrome_gui::push_chrome_gui_textures(wm, ws_area, viewport, cell_w, cell_h, &mut surface.images);
 }
 
 /// Scaled-panel variant of the graph pass: `scratch` is the agents window rendered in the virtual

@@ -329,14 +329,78 @@ fn render_golden_tui_and_closed_window_draws_nothing() {
     assert!(narrow.contains("GROUPS") && !narrow.contains("Node:"), "{narrow}");
 }
 
+fn gui_images(w: &mut WindowManager) -> Vec<bilterm::ui::renderer::GuiImageTexture> {
+    use bilterm::ui::renderer::{GuiFrameSurface, GuiWorkspaceRenderer};
+    w.set_gui_surface(true);
+    let mut surface = GuiFrameSurface::default();
+    GuiWorkspaceRenderer::new(8, 16).render_workspace_with_cell_size(w, Rect::new(0, 0, 120, 40), 8, 16, &mut surface);
+    surface.images
+}
+
+fn alpha_at(t: &bilterm::ui::renderer::GuiImageTexture, x: u32, y: u32) -> u8 {
+    t.rgba_bytes[((y * t.width_px + x) * 4 + 3) as usize]
+}
+
+#[test]
+fn gui_texture_exists_only_while_the_window_is_open() {
+    let mut w = three_panes();
+    assert!(gui_images(&mut w).iter().all(|t| t.id != GROUP_VIEW_TEXTURE_ID), "closed: nothing");
+    w.apply(act(Op::Open)).unwrap();
+    assert!(gui_images(&mut w).iter().any(|t| t.id == GROUP_VIEW_TEXTURE_ID));
+    w.apply(act(Op::Close)).unwrap();
+    assert!(gui_images(&mut w).iter().all(|t| t.id != GROUP_VIEW_TEXTURE_ID), "closed again: nothing");
+}
+
+#[test]
+fn gui_bar_is_aligned_with_its_session_row_and_leaves_the_text_band_free() {
+    let mut w = three_panes();
+    w.apply(act(Op::Open)).unwrap();
+    let ws = w.dock_base_area();
+    let lay = bilterm::wm::group_view::geometry::group_view_layout(&w, ws).unwrap();
+    let imgs = gui_images(&mut w);
+    let t = imgs.iter().find(|t| t.id == GROUP_VIEW_TEXTURE_ID).expect("texture");
+    assert_eq!((t.x_px, t.y_px), (u32::from(lay.tree.x) * 8, u32::from(lay.tree.y) * 16), "starts at the tree column");
+    assert_eq!((t.width_px, t.height_px), (u32::from(lay.tree.width) * 8, u32::from(lay.tree.height) * 16));
+    let model = w.group_view_model();
+    assert!(matches!(model.rows[0].kind, bilterm::wm::group_view::model::RowKind::Session { .. }), "the first tree row is a session");
+    let (bx, by, bw) = bilterm::ui::group_view_gui::row_bar_px(lay.tree.width, 0, 8, 16);
+    assert!((12..16).contains(&by), "bar is in the bottom pixels of row 0: {by}");
+    assert_eq!(alpha_at(t, bx + 1, by), 255, "bar pixel painted");
+    assert_eq!(alpha_at(t, bx + bw / 2, by + 1), 255);
+    assert_eq!(alpha_at(t, bx, 4), 0, "the text band of the row is transparent");
+    // Window rows (the following ones) carry no bar.
+    assert_eq!(alpha_at(t, bx + 1, 2 * 16 - 2), 0);
+}
+
+#[test]
+fn gui_bar_hides_under_a_modal() {
+    let mut w = three_panes();
+    w.apply(act(Op::Open)).unwrap();
+    let ws = w.dock_base_area();
+    let lay = bilterm::wm::group_view::geometry::group_view_layout(&w, ws).unwrap();
+    // A modal drawn over the window clips the pixels under it.
+    w.apply(Action::HelpToggle).unwrap();
+    let modal = w.active_modal_rect(ws).expect("modal");
+    let inter = modal.intersection(lay.tree);
+    assert!(inter.width > 0 && inter.height > 0, "the modal overlaps the tree: {modal:?} {:?}", lay.tree);
+    let imgs = gui_images(&mut w);
+    if let Some(t) = imgs.iter().find(|t| t.id == GROUP_VIEW_TEXTURE_ID) {
+        for y in 0..u32::from(inter.height) * 16 {
+            assert_eq!(alpha_at(t, u32::from(inter.x - lay.tree.x) * 8 + 1, u32::from(inter.y - lay.tree.y) * 16 + y), 0);
+        }
+    }
+}
+
 #[test]
 fn gui_vector_card() {
     let mut w = three_panes();
     w.apply(act(Op::Open)).unwrap();
-    let tex = draw_group_view_vector(&w, Rect::new(0, 0, 40, 10), 8, 16).unwrap();
-    assert_eq!((tex.id, tex.width_px, tex.height_px), (GROUP_VIEW_TEXTURE_ID, 320, 160));
-    assert_eq!(tex.rgba_bytes.len(), 320 * 160 * 4);
-    assert!(draw_group_view_vector(&w, Rect::new(0, 0, 0, 10), 8, 16).is_none());
+    let ws = w.dock_base_area();
+    let tex = draw_group_view_vector(&w, ws, Rect::new(0, 0, 120, 40), 8, 16).unwrap();
+    assert_eq!(tex.id, GROUP_VIEW_TEXTURE_ID);
+    assert_eq!(tex.rgba_bytes.len(), (tex.width_px * tex.height_px * 4) as usize);
+    w.apply(act(Op::Close)).unwrap();
+    assert!(draw_group_view_vector(&w, ws, Rect::new(0, 0, 120, 40), 8, 16).is_none());
     assert_eq!(bar_segments(&Rollup { working: 1, blocked: 1, ..Default::default() }, 10), [0, 5, 0, 5, 0]);
 }
 

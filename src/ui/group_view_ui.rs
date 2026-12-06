@@ -143,10 +143,8 @@ fn draw_body(lay: &GroupViewLayout, wm: &WindowManager, tokens: &DesignTokens, b
     if model.rows.is_empty() {
         put(buf, lay.tree, lay.tree.x, lay.tree.y, " (no sessions)", muted);
     }
-    for i in 0..usize::from(lay.rows_h) {
-        let idx = st.scroll + i;
-        let Some(r) = model.rows.get(idx) else { break };
-        let y = lay.tree.y + i as u16;
+    for (idx, y) in lay.visible_rows(st.scroll, model.rows.len()) {
+        let r = &model.rows[idx];
         let sel = st.selected.as_ref() == Some(&r.node);
         let rs = if sel { bg.bg(tokens.surface_raised).add_modifier(Modifier::REVERSED) } else { bg };
         fill(buf, lay.tree, Rect::new(lay.tree.x, y, lay.tree.width, 1), rs);

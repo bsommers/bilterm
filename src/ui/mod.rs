@@ -11,6 +11,7 @@ pub mod clipboard_window_gui;
 pub mod frame_sample;
 pub mod coord_badge;
 pub mod clipboard_window_ui;
+pub mod chrome_gui;
 pub mod group_view_gui;
 pub mod group_view_ui;
 pub mod traffic_monitor_gui;

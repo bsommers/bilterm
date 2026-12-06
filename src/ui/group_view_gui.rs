@@ -1,12 +1,13 @@
-//! GUI vector card for the GROUPS window (milestone AV, AV0): one stacked status bar per session,
-//! built from the same [`Rollup`] counts the TUI badges show.
+//! GUI vector layer for the GROUPS window (milestone AV, AV0): one thin rollup bar per session row,
+//! aligned with that row of the TUI tree and built from the same [`Rollup`] counts the badges show.
 
 use ratatui::layout::Rect;
 
 use crate::ui::pixel_canvas::PixelCanvasBuffer;
 use crate::ui::renderer::GuiImageTexture;
 use crate::wm::WindowManager;
-use crate::wm::group_view::model::Rollup;
+use crate::wm::group_view::geometry::group_view_layout;
+use crate::wm::group_view::model::{Rollup, RowKind};
 
 /// Dedicated texture id for the GROUPS GUI card.
 pub const GROUP_VIEW_TEXTURE_ID: u32 = 990_001;
@@ -24,38 +25,71 @@ pub fn bar_segments(r: &Rollup, total_px: u32) -> [u32; 5] {
 const COLORS: [(u8, u8, u8); 5] =
     [(0xe0, 0x5a, 0x5a), (0xe0, 0xb0, 0x4a), (0x7a, 0x9c, 0xe0), (0x5f, 0xb3, 0x8f), (0x7a, 0x84, 0x96)];
 
-/// Renders the window backdrop plus a rollup bar per session.
-pub fn draw_group_view_vector(wm: &WindowManager, rect: Rect, cell_w: u16, cell_h: u16) -> Option<GuiImageTexture> {
-    if rect.width == 0 || rect.height == 0 || cell_w == 0 || cell_h == 0 {
+/// Pixel height of the rollup bar at the bottom of a session row cell.
+pub fn bar_height_px(cell_h: u16) -> u32 {
+    (u32::from(cell_h) / 6).clamp(2, 4)
+}
+
+/// One session row's bar rectangle `(x, y, w)` in texture pixels (`y` is the bar's top), for the
+/// tree column `tree` and the row at `row_in_view` (0 = first visible row). The bar sits in the
+/// bottom pixels of the row's cell, inset one cell on each side, so the row text stays readable.
+pub fn row_bar_px(tree_w: u16, row_in_view: u16, cell_w: u16, cell_h: u16) -> (u32, u32, u32) {
+    let x = u32::from(cell_w);
+    let w = u32::from(tree_w.saturating_sub(2)) * u32::from(cell_w);
+    let y = (u32::from(row_in_view) + 1) * u32::from(cell_h) - bar_height_px(cell_h);
+    (x, y, w)
+}
+
+/// A transparent texture over the tree column holding one rollup bar per visible session row,
+/// aligned with that row (rows come from [`GroupViewLayout::visible_rows`], the geometry the TUI
+/// renderer uses). The window frame, text and selection stay cell content. `None` when the window
+/// is hidden, too small to be drawn, or outside `viewport`.
+pub fn draw_group_view_vector(wm: &WindowManager, ws: Rect, viewport: Rect, cell_w: u16, cell_h: u16) -> Option<GuiImageTexture> {
+    let lay = group_view_layout(wm, ws)?;
+    let tree = lay.tree;
+    if cell_w == 0 || cell_h == 0 || tree.width < 3 || tree.height == 0 || lay.outer.intersection(viewport) != lay.outer {
         return None;
     }
-    let px_w = u32::from(rect.width) * u32::from(cell_w);
-    let px_h = u32::from(rect.height) * u32::from(cell_h);
-    let mut canvas = PixelCanvasBuffer::new(px_w, px_h, [0x14, 0x18, 0x24, 0xf2]);
-    canvas.draw_rect_aa(0.0, 0.0, px_w as f32, px_h as f32, false, (0x4a, 0x55, 0x68), 1.0);
-    let bar_h = u32::from(cell_h).max(2);
-    let inner_w = px_w.saturating_sub(8);
-    for (i, s) in wm.group_view_sessions().iter().enumerate() {
-        let y = 4 + i as u32 * (bar_h + 2);
-        if y + bar_h + 4 > px_h {
-            break;
+    let px_w = u32::from(tree.width) * u32::from(cell_w);
+    let px_h = u32::from(tree.height) * u32::from(cell_h);
+    if u64::from(px_w) * u64::from(px_h) > 16 * 1024 * 1024 || px_w > u32::from(u16::MAX) || px_h > u32::from(u16::MAX) {
+        return None;
+    }
+    let model = wm.group_view_model();
+    let bar_h = bar_height_px(cell_h) as f32;
+    let mut canvas = PixelCanvasBuffer::new(px_w, px_h, [0, 0, 0, 0]);
+    let mut any = false;
+    for (idx, y) in lay.visible_rows(wm.group_view().scroll, model.rows.len()) {
+        let r = &model.rows[idx];
+        if !matches!(r.kind, RowKind::Session { .. }) {
+            continue;
         }
-        let mut x = 4u32;
-        for (seg, color) in bar_segments(&s.rollup, inner_w).into_iter().zip(COLORS) {
+        let (x, by, w) = row_bar_px(tree.width, y - tree.y, cell_w, cell_h);
+        let segs = bar_segments(&r.rollup, w);
+        if segs.iter().all(|s| *s == 0) {
+            continue;
+        }
+        any = true;
+        canvas.draw_rect_aa(x as f32, by as f32, w as f32, bar_h, true, (0x2a, 0x30, 0x3c), 1.0);
+        let mut sx = x;
+        for (seg, color) in segs.into_iter().zip(COLORS) {
             if seg > 0 {
-                canvas.draw_rect_aa(x as f32, y as f32, seg as f32, bar_h as f32, true, color, 1.0);
-                x += seg;
+                canvas.draw_rect_aa(sx as f32, by as f32, seg as f32, bar_h, true, color, 1.0);
+                sx += seg;
             }
         }
     }
+    if !any {
+        return None;
+    }
     Some(GuiImageTexture {
         id: GROUP_VIEW_TEXTURE_ID,
-        x_px: 0,
-        y_px: 0,
+        x_px: u32::from(tree.x.saturating_sub(viewport.x)) * u32::from(cell_w),
+        y_px: u32::from(tree.y.saturating_sub(viewport.y)) * u32::from(cell_h),
         width_px: px_w,
         height_px: px_h,
-        pixel_width: cell_w,
-        pixel_height: cell_h,
+        pixel_width: px_w as u16,
+        pixel_height: px_h as u16,
         rgba_bytes: canvas.rgba,
     })
 }
