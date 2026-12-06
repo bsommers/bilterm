@@ -49,6 +49,15 @@ fn user_window_action(wm: &WindowManager, key: KeyEvent) -> Option<Action> {
     })
 }
 
+/// Uppercase size keys (`F H V Y U B N D O`) act on the quick terminal while it is focused (`QT1`).
+fn quick_size_action(wm: &WindowManager, key: KeyEvent) -> Option<Action> {
+    let KeyCode::Char(c) = key.code else { return None };
+    if wm.focus() != crate::wm::Focus::Quick || !(key.modifiers - KeyModifiers::SHIFT).is_empty() {
+        return None;
+    }
+    crate::wm::quick_terminal::QuickOp::from_window_mode_key(c).map(Action::QuickTerminal)
+}
+
 /// Actions that hand the keyboard to something else, so Window mode ends first.
 fn hands_control_away(action: &Action) -> bool {
     matches!(
@@ -79,7 +88,7 @@ pub(super) fn handle_window_mode_key(wm: &mut WindowManager, key: KeyEvent) -> R
         wm.pin_which_key();
         return Ok(Some(AppAction::Handled));
     }
-    let Some(action) = user_window_action(wm, key).or_else(|| window_mode_action(WinScope::of(sub), key)) else {
+    let Some(action) = quick_size_action(wm, key).or_else(|| user_window_action(wm, key)).or_else(|| window_mode_action(WinScope::of(sub), key)) else {
         wm.active_pane_mut().set_status_message(Some(format!("Window mode: unknown key, {WHICH_KEY_PIN} for help")));
         return Ok(Some(AppAction::Handled));
     };

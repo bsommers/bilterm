@@ -364,6 +364,7 @@ impl WindowManager {
                         selected_windows: bg.selected_windows.clone(),
                         empty_session: bg_empty,
                         window_order: bg.ordered_window_ids(),
+                        quick_terminal: None,
                     };
                     snapshot_before.insert(s.clone(), snap);
                 }
@@ -459,6 +460,7 @@ impl WindowManager {
             layout_mode: self.layout_mode,
             pane_chrome: std::mem::take(&mut self.pane_chrome),
             parked_seq: super::next_park_seq(),
+            quick_terminal: self.take_quick_terminal_for_park(),
         };
         self.window_manage
             .background_sessions
@@ -485,6 +487,9 @@ impl WindowManager {
         self.window_manage.selected_windows = bg.selected_windows;
         self.layout_mode = bg.layout_mode;
         self.pane_chrome = bg.pane_chrome;
+        if let Some(qt) = bg.quick_terminal {
+            self.quick_terminal = qt;
+        }
         self.config.history_session = name.to_string();
         self.config.active_layout_profile = name.to_string();
         true

@@ -1,6 +1,8 @@
 pub mod agents;
 pub mod browser;
 pub use browser::BrowserConfig;
+pub mod quick_terminal;
+pub use quick_terminal::{QuickScope, QuickTerminalConfig};
 pub mod ui;
 pub use ui::UiConfig;
 pub mod dotted;
@@ -200,6 +202,8 @@ pub struct BiltermConfig {
     pub api: ApiConfig,
     /// System-browser hand-off policy (`[browser]`).
     pub browser: BrowserConfig,
+    /// Quick (quake) terminal ownership scope (`[quick_terminal]`).
+    pub quick_terminal: QuickTerminalConfig,
     /// `[ui]` pane-mail envelope toggles.
     pub ui: UiConfig,
     /// When `false`, mouse selection/drag only highlights text and requires an explicit copy (`Enter`/`y`/`Ctrl+C`/`:copy yank`). Default `true`.
@@ -305,6 +309,7 @@ impl Default for BiltermConfig {
             appearance: crate::ui::design::AppearanceConfig::default(),
             api: ApiConfig::default(),
             browser: BrowserConfig::default(),
+            quick_terminal: QuickTerminalConfig::default(),
             ui: UiConfig::default(),
             copy_on_select: true,
             mouse_select_override: "shift_alt".to_string(),

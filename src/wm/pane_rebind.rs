@@ -70,6 +70,7 @@ impl WindowManager {
             pane_chrome: BTreeMap::new(),
             parked_seq: next_park_seq(),
             window_order: ids.clone(),
+            quick_terminal: None,
             panes,
         };
         self.window_manage.background_sessions.insert(name.clone(), state);

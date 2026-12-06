@@ -49,6 +49,7 @@ pub mod menu_model;
 pub mod modals;
 pub mod occlusion;
 pub mod pane_actions;
+pub mod quick_terminal_ui;
 pub mod pane_frame;
 pub mod oia;
 pub mod pixel_canvas;
@@ -90,7 +91,7 @@ use ratatui::widgets::Widget;
 use crate::config::BiltermConfig;
 use crate::pane::CompositePane;
 use crate::pty::line_discipline::InputRoutingMode;
-use crate::ui::chrome::{render_borland_frame_styled, render_drop_shadow_styled};
+use crate::ui::chrome::render_drop_shadow_styled;
 use crate::ui::cursor::{
     SpotlightMode, render_crosshair_cursor, render_focal_zoom_cursor,
     render_spotlight_cursor,
@@ -788,32 +789,7 @@ impl Widget for WorkspaceWidget<'_> {
         );
 
         if qt_visible {
-            let qt_outer = self.wm.quick_terminal().overlay_rect(workspace_area);
-            if cfg.liquid_glass {
-                visual_style::render_liquid_ambient_halo(buf, qt_outer, workspace_area, &palette);
-            } else if cfg.drop_shadows && !cfg.is_modern() {
-                render_drop_shadow_styled(buf, qt_outer, workspace_area, cfg.shadow_style, &palette);
-            }
-            occlude_rect(buf, qt_outer);
-            if cfg.is_glass() {
-                visual_style::apply_frosted_glass_surface(buf, qt_outer, palette.window_frame_bg, &palette);
-            }
-            let qt_title = if cfg.is_modern() {
-                "● ● ●  Quick Terminal · ~ · Alt+`"
-            } else {
-                "[Q] QUAKE QUICK TERM [~] (Alt+` to hide)"
-            };
-            render_borland_frame_styled(
-                qt_outer, qt_title, true,
-                cfg.window_outline, &palette, &glyphs, buf,
-            );
-            if cfg.liquid_glass {
-                visual_style::polish_glass_panel_rect(buf, qt_outer, palette.window_frame_bg, &palette, true);
-            }
-            let qt_inner = inset_window_frame(qt_outer);
-            CompositePaneWidget::with_config(&self.wm.quick_terminal().pane, true, cfg)
-                .with_surface_badge(self.gui_badge())
-                .render(qt_inner, buf);
+            quick_terminal_ui::render_quick_terminal(self.wm, workspace_area, cfg, &palette, &glyphs, self.gui_badge(), buf);
         }
 
         if shell.top_bar_kind == Some(shell::TopBarKind::Pills)

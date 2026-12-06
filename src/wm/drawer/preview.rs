@@ -330,7 +330,7 @@ impl WindowManager {
                 )));
             }
             DrawerPreviewTarget::QuickTerminal => {
-                self.quick_terminal.visible = true;
+                self.quick_show();
                 self.reflow_default_viewport();
                 self.active_pane_mut().set_status_message(Some(
                     "Opened Quick Terminal from preview".to_string(),

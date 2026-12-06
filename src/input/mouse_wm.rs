@@ -356,18 +356,30 @@ pub(super) fn handle_quick_terminal_border_mouse_down(
     workspace_area: Rect,
 ) -> Result<Option<AppAction>> {
     if mouse.row == outer.y {
-        match detect_title_bar_badge_click(wm, outer, mouse.column) {
-            Some(0 | 2) => wm.quick_terminal_mut().visible = false,
-            Some(1) => {
-                let qt = wm.quick_terminal_mut();
-                qt.height_pct = if qt.height_pct >= 80 { 40 } else { 90 };
-                wm.resize_all(workspace_area)?;
+        use crate::action::Action;
+        use crate::wm::quick_terminal::{QuickOp, QuickPreset};
+        let badges = crate::ui::quick_terminal_ui::badge_cols(&wm.config().glyph_set());
+        let op = crate::ui::quick_terminal_ui::chip_hit(outer, badges, mouse.column, mouse.row).or_else(|| {
+            match detect_title_bar_badge_click(wm, outer, mouse.column) {
+                Some(0 | 2) => Some(QuickOp::Hide),
+                // Zoom badge: full workspace, or back to the drop-down.
+                Some(1) => Some(QuickOp::Size(if wm.quick_terminal().preset == QuickPreset::Full {
+                    QuickPreset::Drop
+                } else {
+                    QuickPreset::Full
+                })),
+                _ => None,
             }
-            _ => {}
+        });
+        if let Some(op) = op {
+            wm.apply(Action::QuickTerminal(op))?;
+            wm.resize_all(workspace_area)?;
         }
         return Ok(Some(AppAction::Handled));
     }
-    if detect_border_resize_edge(outer, mouse.column, mouse.row).is_some() {
+    if wm.quick_terminal().preset == crate::wm::quick_terminal::QuickPreset::Drop
+        && detect_border_resize_edge(outer, mouse.column, mouse.row).is_some()
+    {
         wm.set_wm_mouse_drag(Some(WmMouseDrag::ResizeQuickTerminal));
         return Ok(Some(AppAction::Handled));
     }
@@ -666,7 +678,7 @@ pub(super) fn handle_wm_window_drag_event(
                     let rel_h = mouse.row.saturating_sub(workspace_area.y).saturating_add(1);
                     let pct = ((u32::from(rel_h) * 100) / u32::from(workspace_area.height.max(1)))
                         .clamp(15, 95) as u16;
-                    wm.quick_terminal_mut().height_pct = pct;
+                    wm.apply(crate::action::Action::QuickTerminal(crate::wm::quick_terminal::QuickOp::DropHeight(pct)))?;
                     wm.resize_all(workspace_area)?;
                     Ok(Some(AppAction::Handled))
                 }

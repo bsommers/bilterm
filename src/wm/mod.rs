@@ -76,6 +76,7 @@ pub mod pane_hold;
 pub mod panel_dock;
 mod pane_rebind;
 pub mod pty_drain;
+pub mod pane_geometry;
 pub mod quick_terminal;
 pub mod registry;
 pub mod rename_dialog;
@@ -129,7 +130,7 @@ pub use drawer::{
 };
 pub use journal::{PaneJournalRecord, SessionJournalRecord, WorkspaceJournal};
 pub use layout_profile::{BUILTIN_LAYOUT_PROFILES, LayoutProfileMeta, sanitize_profile_name};
-pub use quick_terminal::{encode_sgr_mouse_local, inset_window_frame, rect_contains};
+pub use pane_geometry::{encode_sgr_mouse_local, inset_window_frame, rect_contains};
 pub use session::{SavedEditor, SavedPaneState, SavedWorkspaceSession};
 pub use session_map::{SessionMapDrag, SessionMapOp, SessionMapState};
 pub use session_pack_layout::{
@@ -405,16 +406,8 @@ impl WindowManager {
         let initial_id = pane.id();
         let (rows, cols) = pane.vt().size();
         let screen_rows = rows + 1;
-        let quick_terminal = if headless_mode {
-            QuickTerminal::new_headless(screen_rows, cols)
-        } else {
-            QuickTerminal::spawn(PtyConfig {
-                rows: screen_rows,
-                cols,
-                ..Default::default()
-            })
-            .unwrap_or_else(|_| QuickTerminal::new_headless(screen_rows, cols))
-        };
+        // Lazy: the shell spawns on the first toggle (`quick_ensure_spawned`).
+        let quick_terminal = QuickTerminal::new_headless(screen_rows, cols);
 
         let mut panes = BTreeMap::new();
         panes.insert(initial_id, pane);
@@ -1054,7 +1047,7 @@ impl WindowManager {
 
     /// Toggles the persistent Guake/Quake-style drop-down quick terminal (`Alt+\`` / `Ctrl+Space` / `:quake`, `WM-05`).
     pub fn toggle_quick_terminal(&mut self) {
-        self.quick_terminal.toggle();
+        self.apply_quick_op(quick_terminal::QuickOp::Toggle);
     }
 
     /// Computes `(PaneId, Rect)` pairs in ascending render order (painter's algorithm:

@@ -950,7 +950,7 @@ pub(super) fn route_wm_mouse_event(
                 pane.write_to_pty(&scroll_bytes)?;
                 return Ok(AppAction::Handled);
             }
-        } else if let Some(sgr_bytes) = crate::wm::quick_terminal::encode_sgr_mouse_with_mode(
+        } else if let Some(sgr_bytes) = crate::wm::pane_geometry::encode_sgr_mouse_with_mode(
             pane_mouse,
             pane_inner,
             pane.vt().mouse_report_level(),

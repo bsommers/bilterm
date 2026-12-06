@@ -144,6 +144,8 @@ pub struct BackgroundSessionState {
     pub parked_seq: u64,
     /// Explicit window order of this session (empty = legacy split-tree leaf order).
     pub window_order: Vec<PaneId>,
+    /// This session's quick terminal while parked (`None` under `scope = "global"` or when never swapped).
+    pub quick_terminal: Option<crate::wm::quick_terminal::QuickTerminal>,
 }
 
 /// Monotonic stamp for [`BackgroundSessionState::parked_seq`].
@@ -522,6 +524,7 @@ impl WindowManager {
                     pane_chrome: BTreeMap::new(),
                     parked_seq: next_park_seq(),
                     window_order: Vec::new(),
+                    quick_terminal: None,
                 }
             });
 

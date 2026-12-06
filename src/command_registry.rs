@@ -175,6 +175,11 @@ pub(crate) const EXCLUSION_REASONS: &[&str] = &[
 /// without a palette entry (same parsed `Action`) must be listed here; the sweep in `tests` fails
 /// for a new verb that is neither, and for a stale row that is real but already covered (D-02).
 pub(crate) const PALETTE_EXCLUSIONS: &[(&str, &str)] = &[
+    (":quake show", "combinatorial"),
+    (":quake hide", "combinatorial"),
+    (":quake focus", "combinatorial"),
+    (":quake size", "combinatorial"),
+    (":quake state", "combinatorial"),
     (":agent name", "free-text"),
     (":agent send", "free-text"),
     (":agent broadcast", "free-text"),

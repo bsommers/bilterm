@@ -1,6 +1,6 @@
 # Milestone: per-session quick (Quake-style) terminal - design and implementation plan
 
-Status: PLAN (not started). Date: 2026-12-05. Phase prefix: `QT`.
+Status: QT1 DONE (see "QT1 as built" below); QT2-QT4 PLAN. Date: 2026-12-05. Phase prefix: `QT`.
 Index: [`milestones-index.md`](milestones-index.md). Depends on: minimize tray (`TR1`) for the `minimize` preset only.
 
 Legend: MUST = gate for merge. SHOULD = default behaviour, configurable. DECISION = owner choice, recommendation in
@@ -232,3 +232,22 @@ quick terminal is hidden in every classic golden; `drop` stays the default prese
    elsewhere.
 5. **API writes to the quick terminal.** Recommended off by default (`allow_quick_terminal_write = false`).
 6. **Busy shell on jump.** Recommended refuse with a status message; `--new` respawns.
+
+## 11. QT1 as built
+
+Done: module split (`src/wm/quick_terminal/{mod,preset,op}.rs`, helpers in `src/wm/pane_geometry.rs`), per-session
+ownership (`BackgroundSessionState.quick_terminal`, swapped in `park_active_session` / `activate_parked_session`),
+`[quick_terminal] scope = "session" | "global"` (default `session`), lazy spawn on first toggle in the focused window's
+cwd (initial session and hosts included), presets `drop full half-h[ bottom] half-v[ left] tl tr bl br float`
+(`quick_rect`, one pure function), `Action::QuickTerminal(QuickOp)` (`Toggle Show Hide Focus Size DropHeight
+SetFloatRect State`; `QuakeToggle` stays and lowers to `Toggle`), `:quake ...`, RPC `quick.toggle|size|state`, MCP
+`bilterm_window_manage` actions `quick_toggle|quick_size|quick_state`, Window-mode size keys (only while the quick
+terminal is focused), title chips (96+ columns), mouse badge clicks and the border drag now lower to `Action`s,
+session TOML `quick_terminal = { preset, float_rect, cwd }` (omitted while default and unused), UI block moved to
+`src/ui/quick_terminal_ui.rs`.
+
+Deviations: no frame right-click menu and no float move/resize drag (float geometry is set with `:quake size float x y w h`
+or `quick.size`); the zoom badge now toggles `full` <-> `drop` (was 40% <-> 90%); no shared
+`park_session_extras` helper (one field-init line and one `if let` line in the park/activate fns instead); `minimize` is
+QT3; the drop-down border drag only starts for the `drop` preset. Defaults relied on: decisions 1-6 recommended values
+(scope `session`, half-h top / half-v right).
