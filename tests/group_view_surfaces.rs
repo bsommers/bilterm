@@ -362,9 +362,7 @@ fn gui_bar_is_aligned_with_its_session_row_and_leaves_the_text_band_free() {
     assert_eq!((t.x_px, t.y_px), (u32::from(lay.tree.x) * 8, u32::from(lay.tree.y) * 16), "starts at the tree column");
     assert_eq!((t.width_px, t.height_px), (u32::from(lay.tree.width) * 8, u32::from(lay.tree.height) * 16));
     let model = w.group_view_model();
-    let (idx, row) = model.rows.iter().enumerate().find(|(_, r)| r.rollup.badge().len() > 0 && matches!(r.kind, bilterm::wm::group_view::model::RowKind::Session { .. })).expect("a session row");
-    assert_eq!(idx, 0, "the session row is the first tree row");
-    let _ = row;
+    assert!(matches!(model.rows[0].kind, bilterm::wm::group_view::model::RowKind::Session { .. }), "the first tree row is a session");
     let (bx, by, bw) = bilterm::ui::group_view_gui::row_bar_px(lay.tree.width, 0, 8, 16);
     assert!(by >= 16 - 4 && by < 16, "bar is in the bottom pixels of row 0: {by}");
     assert_eq!(alpha_at(t, bx + 1, by), 255, "bar pixel painted");
@@ -375,7 +373,7 @@ fn gui_bar_is_aligned_with_its_session_row_and_leaves_the_text_band_free() {
 }
 
 #[test]
-fn gui_bar_follows_the_scroll_and_hides_under_a_modal() {
+fn gui_bar_hides_under_a_modal() {
     let mut w = three_panes();
     w.apply(act(Op::Open)).unwrap();
     let ws = w.dock_base_area();
@@ -384,12 +382,11 @@ fn gui_bar_follows_the_scroll_and_hides_under_a_modal() {
     w.apply(Action::HelpToggle).unwrap();
     let modal = w.active_modal_rect(ws).expect("modal");
     let inter = modal.intersection(lay.tree);
+    assert!(inter.width > 0 && inter.height > 0, "the modal overlaps the tree: {modal:?} {:?}", lay.tree);
     let imgs = gui_images(&mut w);
-    if inter.width > 0 && inter.height > 0 {
-        if let Some(t) = imgs.iter().find(|t| t.id == GROUP_VIEW_TEXTURE_ID) {
-            for y in 0..u32::from(inter.height) * 16 {
-                assert_eq!(alpha_at(t, u32::from(inter.x - lay.tree.x) * 8 + 1, u32::from(inter.y - lay.tree.y) * 16 + y), 0);
-            }
+    if let Some(t) = imgs.iter().find(|t| t.id == GROUP_VIEW_TEXTURE_ID) {
+        for y in 0..u32::from(inter.height) * 16 {
+            assert_eq!(alpha_at(t, u32::from(inter.x - lay.tree.x) * 8 + 1, u32::from(inter.y - lay.tree.y) * 16 + y), 0);
         }
     }
 }
