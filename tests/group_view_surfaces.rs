@@ -364,7 +364,7 @@ fn gui_bar_is_aligned_with_its_session_row_and_leaves_the_text_band_free() {
     let model = w.group_view_model();
     assert!(matches!(model.rows[0].kind, bilterm::wm::group_view::model::RowKind::Session { .. }), "the first tree row is a session");
     let (bx, by, bw) = bilterm::ui::group_view_gui::row_bar_px(lay.tree.width, 0, 8, 16);
-    assert!(by >= 16 - 4 && by < 16, "bar is in the bottom pixels of row 0: {by}");
+    assert!((12..16).contains(&by), "bar is in the bottom pixels of row 0: {by}");
     assert_eq!(alpha_at(t, bx + 1, by), 255, "bar pixel painted");
     assert_eq!(alpha_at(t, bx + bw / 2, by + 1), 255);
     assert_eq!(alpha_at(t, bx, 4), 0, "the text band of the row is transparent");
