@@ -1,6 +1,6 @@
 # Milestone: the web browser as a distinct window - design and implementation plan
 
-Status: PLAN (not started). Date: 2026-12-05. Phase prefix: `BW`.
+Status: IN PROGRESS (BW1 done, BW2-BW5 not started). Date: 2026-12-05. Phase prefix: `BW`.
 Index: [`milestones-index.md`](milestones-index.md). Related: `.planning/phases/59-browser-and-video-canvas-spike/`
 (`59-RESEARCH-SPIKE.md`, `59-ARCHITECTURE-ADR.md`, `59-01-PLAN.md`), user guide chapter 14.
 
@@ -161,11 +161,39 @@ Every phase: tests first; headless; `scripts/verify.sh` PASS; ARCH-R04; parity t
 
 | Phase | Scope | Files (first-touch) | Tests and exit criteria |
 |---|---|---|---|
-| **BW1** | Browser window as a pane: `new_content` constructor (no PTY), `WindowKind` + `kind` in `pane.list`/`window.list`, `:browser window [url]`, `browser.window` RPC, MCP `bilterm_browser` action `window`, Window mode `W`, drawer `WEB` tag, page-title window title, close via `remove_pane`, save/restore URL (`SavedPaneState.browser: Option<SavedBrowser{url}>`). Tiles/tabs/stacks with existing layouts. Synthetic backend in tests. | New `src/wm/browser_window.rs`, `src/pane/content_pane.rs`, `tests/browser_window_surfaces.rs`. Shared `src/pane/mod.rs` (+mod line), `src/wm/session.rs`, `src/colon_command/execute_media.rs`, `src/api/rpc_media.rs`, `src/api/rpc.rs`, `src/api/mcp.rs`, `src/input/window_mode_tables.rs`, `src/wm/drawer/navigator.rs`, `src/pane/completion.rs`, `src/command_registry.rs`. | Open/close/restore round trip; no PTY child spawned (assert no pid); `kind` in listings; parity across key/colon/RPC/MCP; tiled + tabbed goldens with a synthetic frame; old overlay `:browser open` unchanged (regression test). |
+| **BW1** (done) | Browser window as a pane: `new_content` constructor (no PTY), `WindowKind` + `kind` in `pane.list`/`window.list`, `:browser window [url]`, `browser.window` RPC, MCP `bilterm_browser` action `window`, Window mode `W`, drawer `WEB` tag, page-title window title, close via `remove_pane`, save/restore URL (`SavedPaneState.browser: Option<SavedBrowser{url}>`). Tiles/tabs/stacks with existing layouts. Synthetic backend in tests. | New `src/wm/browser_window.rs`, `src/pane/content_pane.rs`, `tests/browser_window_surfaces.rs`. Shared `src/pane/mod.rs` (+mod line), `src/wm/session.rs`, `src/colon_command/execute_media.rs`, `src/api/rpc_media.rs`, `src/api/rpc.rs`, `src/api/mcp.rs`, `src/input/window_mode_tables.rs`, `src/wm/drawer/navigator.rs`, `src/pane/completion.rs`, `src/command_registry.rs`. | Open/close/restore round trip; no PTY child spawned (assert no pid); `kind` in listings; parity across key/colon/RPC/MCP; tiled + tabbed goldens with a synthetic frame; old overlay `:browser open` unchanged (regression test). |
 | **BW2** | Per-window float layer (3.3) + occlusion-aware surfaces (3.6). `[windows] float_mode`. | New `src/wm/float_layer.rs`, `src/ui/float_layer_ui.rs`. Shared `window_manage.rs`, `window_drag.rs`, `session.rs`, `host_surfaces.rs`, `tui_media_gfx.rs`, `media_canvas_gui.rs`, `ui/mod.rs`, `parse_window.rs`, `rpc_window.rs`. | Float/unfloat restores the leaf position; saved/parked; drag plan test under both `float_mode`s; surface occlusion table test; thin client golden of a floated browser (surfaces present). |
 | **BW3** | Region pins (3.4). | New `src/wm/region_pin.rs`. Shared `drawer.rs` (`effective_workspace_area`), `panel_dock.rs` (carve order), `window_drag.rs` (edge zones), `session.rs`. | Carve-order test (drawer, tray, pins, dock); one pin per edge; unpin returns to tiles; saved per session. |
 | **BW4** | Above-session layer (3.5) with `pinned.toml`, drawer `Pinned` row, drop-on-session unpin. | New `src/wm/above_layer.rs`, `above_layer_persist.rs`. Shared `wm/mod.rs` (+1 field), `window_manage_bulk.rs`, `drawer.rs`, `drawer/navigator.rs`, `drawer/drag.rs`, `ui/mod.rs`, `session_transfer.rs` (skip + `kept_above`). | Survives session switch/park/restore; persisted 0600; not in session TOML; transfer leaves it; drop-to-unpin parity. |
 | **BW5** | Windows/macOS polish: synthetic fallback message on Windows, CDP discovery paths on macOS, GUI z-order of textures for float/above layers. | `src/pane/browser_canvas/cdp.rs`, `src/ui/media_canvas_gui.rs`. | Mac GUI check; Windows VM build + synthetic window. |
+
+### BW1 as built (done)
+
+- `src/pane/content_pane.rs`: `CompositePane::new_content` (headless pane, no PTY), derived
+  `WindowKind {Terminal, Editor, Browser}` (`window_kind()`, `as_str()`, `drawer_tag()`),
+  `make_browser_window`, `content_focused` (prompt hidden while the page has the keyboard),
+  sanitised page-title window titles (`"<page> - <host>"`, 80 chars, renamed windows keep their name).
+  `src/pane/mod.rs` +5 lines (mod, re-export, `browser_window` field + init, `is_prompt_visible`).
+- `src/wm/browser_window.rs`: `spawn_browser_window` (URL policy checked before the split; refused
+  URL opens nothing), `apply_browser_window_op` (status + command data), `close_browser_window`
+  (focus + `close_focused_pane` -> `remove_pane`), `SavedBrowser {url}`, save/restore, tick-time
+  title sync, and a reaper that closes a browser window whose canvas was dropped by the nav-bar
+  `[x]` (a window that cannot close gets `about:blank` so it never loops).
+- `BrowserOp::Window { url }` (no new `Action` variant). `:browser window [url]` (aliases `win`, `new`;
+  also `:bcanvas`), Window mode `W`, RPC `browser.window {url}` via `apply_with_policy`, MCP
+  `bilterm_browser` action `window`, CLI `bilterm ctl browser.window`. Palette entry + completion.
+- `:browser close` / `Ctrl+Alt+B` toggle on a browser window closes the window.
+- `kind` field in `window.list` and `pane.list`; drawer `WEB` tag (classic mode badge, navigator title
+  prefix); auto agent name kind `web`; `pane.send` / `agent.prompt` refuse browser windows.
+- Session: `SavedPaneState.browser` (`#[serde(default, skip_serializing_if)]`, format version unchanged);
+  no scrollback saved for non-terminal windows; restore builds a PTY-less pane; a saved URL the policy
+  now refuses restores on `about:blank` with the reason. Session transfer already refuses PTY-less
+  windows (`can_transfer`).
+- Deviations: `WindowKind::Video` not added (no video window yet; add with it). Menu item
+  "Window > New browser window" and drawer `+` menu deferred (not in the BW1 scope row).
+- Tests: `tests/browser_window_surfaces.rs` (round trip, no PTY, kinds, parity, close paths, overlay
+  regression, drawer tag, tiled + tabbed snapshots with the synthetic frame), unit tests in
+  `content_pane.rs`.
 
 BW1 can start now (no dependency). BW2 is a prerequisite for the quick terminal `float` preset only if the owner wants
 one float implementation (DECISION 5; recommended no, they stay separate).

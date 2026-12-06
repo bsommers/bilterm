@@ -603,11 +603,11 @@ impl WindowManager {
             if let Some(ed) = sp.editor.as_ref().and_then(|e| self.build_saved_editor(e)) {
                 pane.set_editor(ed);
             }
-            if let Some(b) = &sp.browser {
-                Self::restore_browser_window(&mut pane, b);
-            }
             if let Some(sm) = sp.scroll_mode {
                 pane.set_scroll_mode(sm);
+            }
+            if let Some(b) = &sp.browser {
+                Self::restore_browser_window(&mut pane, b);
             }
             if !sp.scrollback_lines.is_empty() {
                 let replayed = format!("{}\r\n", sp.scrollback_lines.join("\r\n"));
