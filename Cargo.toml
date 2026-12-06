@@ -17,6 +17,10 @@ gui = []
 # OPT-IN (default OFF, never bundled): "DOS mode -- runs FreeDOS". Compiles `src/dos/` (pinned download
 # manifest, SHA256 verification, `bilterm dos setup|remove|doctor`). See docs/plans/dos-mode.md.
 dos = ["dep:sha2", "dep:fatfs", "dep:fscommon", "dep:flate2"]
+# OPT-IN (default OFF): Discord/Slack chat bridge (`bilterm bridge init|check|run`, `src/bridge/`). CB1 is the
+# network-free skeleton (config, secrets, gate, parse, resolve, audit, mock transport) and adds NO dependencies.
+# See docs/plans/chat-bridge-discord-slack.md.
+chat-bridge = []
 
 [dependencies]
 libghostty-vt = { version = "0.2.2", optional = true }

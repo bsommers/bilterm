@@ -13,9 +13,9 @@ use crate::wm::WindowManager;
 use crate::wm::traffic::{TrafficEndpoint, TrafficKind};
 
 /// Longest accepted audit `source` label.
-pub const MAX_SOURCE_LEN: usize = 32;
+pub const MAX_SOURCE_LEN: usize = 64;
 
-/// Validates an audit `source` label: 1..=32 chars of `[A-Za-z0-9._:@#-]`.
+/// Validates an audit `source` label: 1..=64 chars of `[A-Za-z0-9._:@#-]`.
 pub fn validate_source(source: &str) -> Result<(), String> {
     let ok = !source.is_empty()
         && source.len() <= MAX_SOURCE_LEN

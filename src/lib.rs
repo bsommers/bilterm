@@ -3,6 +3,8 @@ pub mod action_keys;
 pub mod agent_guide;
 pub mod api;
 pub mod attach;
+#[cfg(feature = "chat-bridge")]
+pub mod bridge;
 pub mod app;
 pub mod cli;
 pub mod clipboard;
