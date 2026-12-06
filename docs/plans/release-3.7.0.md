@@ -65,7 +65,7 @@ Automation help: `scripts/` gains nothing new; use `mcp__rea__capture_native_ui_
 
 ## 6. Known gaps to disclose or close
 
-- TR1/AV0 GUI vector draws not in the renderer (G4 items 4 and 6).
+- TR1/AV0 GUI vector layers (tray chip backdrop, per-row rollup bars) are implemented and tested headlessly; they still need a visual check on a Mac and Windows display (item 4).
 - CB1 records the bridge source label only for `agent.interrupt`.
 - Ontology IRIs are placeholders (`w3id.org/bilterm`), CCO 2.0 equivalents deferred.
 - `NodeRef::Pane(session, id)` instead of `pane_key` in AV0; tree mode only.
