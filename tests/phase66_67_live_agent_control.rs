@@ -456,8 +456,14 @@ fn cli_agent_subcommands() {
     let c = call(&["agent", "approve", "@blocked", "--answer", "y", "--force"], None);
     assert_eq!((c.method.as_str(), p(&c, "answer")), ("agent.approve", Some("y")));
     assert_eq!(c.params.get("force").and_then(JsonValue::as_bool), Some(true));
-    let c = call(&["agent", "interrupt", "p3"], None);
-    assert_eq!((c.method.as_str(), p(&c, "text")), ("pane.send", Some("\u{3}")));
+    let c = call(&["agent", "interrupt", "p3", "--source", "discord"], None);
+    assert_eq!((c.method.as_str(), p(&c, "selector"), p(&c, "source")), ("agent.interrupt", Some("p3"), Some("discord")));
+    assert!(c.params.get("text").is_none(), "interrupt no longer lowers to pane.send");
+    let c = call(&["agent", "events", "--since", "7", "--timeout-ms", "2000", "--states", "blocked,done"], None);
+    assert_eq!((c.method.as_str(), p(&c, "states")), ("agent.events", Some("blocked,done")));
+    assert_eq!(c.params.get("since").and_then(JsonValue::as_i64), Some(7));
+    assert_eq!(c.params.get("timeout_ms").and_then(JsonValue::as_i64), Some(2000));
+    assert_eq!(call(&["agent", "last-turn", "p2", "--redact"], None).params.get("redact").and_then(JsonValue::as_bool), Some(true));
     let c = call(&["agent", "last-turn", "@agy", "--max-bytes", "500"], None);
     assert_eq!(c.method, "agent.last_turn");
     assert_eq!(c.params.get("max_bytes").and_then(JsonValue::as_i64), Some(500));

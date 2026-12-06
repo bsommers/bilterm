@@ -167,7 +167,7 @@ impl LiveRpcHandler {
             return;
         }
         std::mem::swap(&mut self.plane.wm, wm);
-        self.waiters.poll(&self.plane);
+        self.waiters.poll(&mut self.plane);
         std::mem::swap(&mut self.plane.wm, wm);
     }
 }

@@ -22,6 +22,7 @@ pub(super) fn parse_agent_ops(head: &str, parts: &[&str]) -> Option<Result<Colon
         "deny" if parts.len() == 2 => Some(Ok(Action::AgentGate(AgentGateOp::Deny))),
         "approve" | "deny" => Some(Err("Usage: :agent approve|deny".to_string())),
         "guide" => Some(parse_guide(&parts[2..])),
+        "interrupt" => Some(parse_interrupt(&parts[2..])),
         _ => None,
     }
 }
@@ -53,6 +54,18 @@ fn parse_swarm(args: &[&str]) -> Result<ColonCommand, String> {
         _ => return Err(bad()),
     };
     Ok(Action::Swarm(op))
+}
+
+pub const AGENT_INTERRUPT_USAGE: &str = "Usage: :agent interrupt [<pane-id>]";
+
+/// `:agent interrupt [<pane-id>]`: no argument targets the focused pane.
+fn parse_interrupt(args: &[&str]) -> Result<ColonCommand, String> {
+    let pane = match args {
+        [] => None,
+        [id] => Some(id.trim_start_matches('#').parse().map_err(|_| AGENT_INTERRUPT_USAGE.to_string())?),
+        _ => return Err(AGENT_INTERRUPT_USAGE.to_string()),
+    };
+    Ok(Action::AgentInterrupt { pane, source: None })
 }
 
 pub const AGENT_GUIDE_USAGE: &str = "Usage: :agent guide [<pane-id>|all|--print]";
@@ -111,6 +124,9 @@ mod tests {
     fn parses_gate_and_rejects_bad() {
         assert_eq!(p(":agent approve"), Some(Ok(Action::AgentGate(AgentGateOp::Approve))));
         assert_eq!(p(":agent deny"), Some(Ok(Action::AgentGate(AgentGateOp::Deny))));
+        assert_eq!(p(":agent interrupt"), Some(Ok(Action::AgentInterrupt { pane: None, source: None })));
+        assert_eq!(p(":agent interrupt #3"), Some(Ok(Action::AgentInterrupt { pane: Some(3), source: None })));
+        assert!(matches!(p(":agent interrupt x"), Some(Err(_))));
         assert!(p(":agent queue drop x").unwrap().is_err());
         assert_eq!(p(":agent queue add"), Some(Ok(Action::AgentQueue(AgentQueueOp::Add(String::new())))));
         assert!(p(":agent approve now").unwrap().is_err());

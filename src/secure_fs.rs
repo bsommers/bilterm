@@ -15,6 +15,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 
+mod private_secret;
+pub use private_secret::{MAX_PRIVATE_SECRET_BYTES, PrivateSecret, read_private_secret};
+
 pub const MIN_SECRET_LEN: usize = 16;
 static SEQ: AtomicU64 = AtomicU64::new(0);
 

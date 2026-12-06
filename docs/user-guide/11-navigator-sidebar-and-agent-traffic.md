@@ -327,6 +327,15 @@ enabled = false
 
 or for the running session with `:agent enable off` (`:agent enable on` switches it back).
 
+Tools that follow agents (for example a chat bridge) can long-poll state changes with RPC
+`agent.events` (`bilterm agent events`). Short `working <-> idle` flaps are collapsed; the window
+is configurable:
+
+```toml
+[agents.events]
+debounce_ms = 2000   # 0 = report every flip; max 60000
+```
+
 Every pane gets a mailbox name when it opens, so no setup is needed before agents can talk:
 
 - The name is `<kind>-<serial>`: `shell-1`, `claude-2`, `codex-4`, `ssh-buildbox-3`, `editor-5`.

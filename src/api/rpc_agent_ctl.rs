@@ -30,6 +30,18 @@ fn s(v: &str) -> JsonValue {
     JsonValue::String(v.to_string())
 }
 
+/// Replacement for a secret-looking line in `agent.last_turn {redact: true}` (chat egress, CB0).
+const REDACTED: &str = "[redacted]";
+
+fn is_secret(line: &str) -> bool {
+    crate::pane::redact::classify(line) == Some(crate::pane::redact::Exclusion::Secret)
+}
+
+/// Joins `lines`, replacing every line `pane::redact::classify` calls `Secret` with `[redacted]`.
+pub(super) fn redact_lines(lines: &[String]) -> String {
+    lines.iter().map(|l| if is_secret(l) { REDACTED } else { l.as_str() }).collect::<Vec<_>>().join("\n")
+}
+
 fn need_text(params: &JsonValue) -> Result<&str, String> {
     let t = params
         .get("text")
@@ -110,6 +122,23 @@ impl AutomationControlPlane {
         ]))
     }
 
+    /// `agent.interrupt`: Ctrl-C to the selected pane, lowered to `Action::AgentInterrupt` (PROT
+    /// and `!ECHO LOCK` refuse; no override). `source` is an audit label (e.g. `discord`).
+    pub(super) fn rpc_agent_interrupt(&mut self, params: &JsonValue) -> Result<JsonValue, String> {
+        let id = self.target_pane(params)?;
+        let source = match params.get("source") {
+            None | Some(JsonValue::Null) => None,
+            Some(v) => Some(v.as_str().ok_or_else(|| "'source' must be a string".to_string())?.to_string()),
+        };
+        if let Some(src) = &source {
+            crate::wm::agent_interrupt::validate_source(src)?;
+        }
+        self.wm.take_command_data();
+        self.apply_trusted(Action::AgentInterrupt { pane: Some(id), source })?;
+        let data = self.wm.take_command_data().ok_or_else(|| "no agent.interrupt data".to_string())?;
+        JsonValue::parse(&data).ok_or_else(|| "invalid agent.interrupt data".to_string())
+    }
+
     /// `agent.wait` selector form: one non-blocking state check (`met` / `pending`). Clients
     /// (`bilterm agent wait`) poll until their own deadline.
     pub(super) fn rpc_agent_wait_state(&mut self, params: &JsonValue) -> Result<JsonValue, String> {
@@ -141,6 +170,7 @@ impl AutomationControlPlane {
             .get("max_bytes")
             .and_then(JsonValue::as_usize)
             .map_or(LAST_TURN_MAX_BYTES, |m| m.clamp(1, LAST_TURN_MAX_BYTES));
+        let redact = params.get("redact").and_then(JsonValue::as_bool).unwrap_or(false);
         let pane = self.wm.pane(id).ok_or_else(|| format!("pane #{id} not found"))?;
         let (rows, _) = pane.vt().size();
         let lines: Vec<String> = (0..rows).map(|r| pane.vt().row_text(r).trim_end().to_string()).collect();
@@ -150,7 +180,8 @@ impl AutomationControlPlane {
             .as_ref()
             .and_then(|a| lines.iter().rposition(|l| l.contains(a.as_str())))
             .map_or(0, |i| i + 1);
-        let mut response = lines[start.min(lines.len())..].join("\n").trim().to_string();
+        let tail = &lines[start.min(lines.len())..];
+        let mut response = if redact { redact_lines(tail) } else { tail.join("\n") }.trim().to_string();
         if response.len() > max {
             let mut cut = response.len() - max;
             while !response.is_char_boundary(cut) {
@@ -160,7 +191,7 @@ impl AutomationControlPlane {
         }
         let (command, exit_code, duration_ms) = match &block {
             Some(b) => (
-                JsonValue::String(b.command.clone()),
+                JsonValue::String(if redact && is_secret(&b.command) { REDACTED.to_string() } else { b.command.clone() }),
                 b.exit_code.map_or(JsonValue::Null, |c| JsonValue::Number(i64::from(c))),
                 b.duration_ms.map_or(JsonValue::Null, |d| JsonValue::Number(d as i64)),
             ),
@@ -176,6 +207,7 @@ impl AutomationControlPlane {
             ("exit_code", exit_code),
             ("duration_ms", duration_ms),
             ("anchored", JsonValue::Bool(anchor.is_some() && start > 0)),
+            ("redacted", JsonValue::Bool(redact)),
             ("response", JsonValue::String(response)),
         ]))
     }
@@ -191,6 +223,8 @@ impl AutomationControlPlane {
             let (rows, cols) = pane.vt().size();
             out.push(JsonValue::obj([
                 ("id", num(id)),
+                ("pane_key", self.wm.pane_key(id).map_or(JsonValue::Null, JsonValue::String)),
+                ("host_ptys", JsonValue::Bool(self.pane_host_ptys(id))),
                 ("ref", JsonValue::String(format!("w1:p{id}"))),
                 ("title", JsonValue::String(pane.title().to_string())),
                 ("focused", JsonValue::Bool(id == active)),
@@ -206,6 +240,11 @@ impl AutomationControlPlane {
             ]));
         }
         Ok(JsonValue::obj([("workspace", s("w1")), ("active_pane_id", num(active)), ("panes", JsonValue::Array(out))]))
+    }
+
+    /// Per-pane `host_ptys`: host-owned PTY on a session host started with `--host-ptys`.
+    pub(super) fn pane_host_ptys(&self, id: PaneId) -> bool {
+        self.no_pty_daemon.is_none() && self.wm.pane_host_ptys(id)
     }
 
     fn apply_trusted(&mut self, action: Action) -> Result<(), String> {

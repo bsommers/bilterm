@@ -31,6 +31,18 @@ pub(super) fn execute_agent_guide(wm: &mut WindowManager, op: AgentGuideOp) -> b
     false
 }
 
+/// Executes `:agent interrupt [PANE]` (Ctrl-C to the pane); always returns `false` (never quits).
+pub(super) fn execute_agent_interrupt(wm: &mut WindowManager, pane: Option<usize>, source: Option<&str>) -> bool {
+    match wm.agent_interrupt_apply(pane, source) {
+        Ok(msg) => wm.active_pane_mut().set_status_message(Some(msg)),
+        Err(err) => {
+            wm.record_automation_error(err.clone());
+            wm.active_pane_mut().set_status_message(Some(format!("Agent interrupt error: {err}")));
+        }
+    }
+    false
+}
+
 /// Executes `:mail status|ack`; always returns `false` (never quits).
 pub(super) fn execute_pane_mail_command(wm: &mut WindowManager, op: crate::wm::pane_mail::PaneMailOp) -> bool {
     match wm.pane_mail_apply(&op) {

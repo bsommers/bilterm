@@ -7,7 +7,18 @@ use crate::wm::coordinates::{CoordDisplayStyle, TargetCoord};
 
 impl AutomationControlPlane {
     /// `coords.resolve` `{coord}` -> `{panes:[id], coords:["d0:w1:main:y2"]}`.
+    /// With `pane_key` instead of `coord`, resolves that exact pane (refused when it was closed,
+    /// its id reused, or the key is from another host process) and adds `pane_key` to the result.
     pub(super) fn rpc_coords_resolve(&mut self, params: &JsonValue) -> Result<JsonValue, String> {
+        if let Some(key) = params.get("pane_key").and_then(JsonValue::as_str) {
+            let id = self.wm.resolve_pane_key(key)?;
+            let coords: Vec<JsonValue> = self.wm.coord_of(id).map(|c| JsonValue::String(c.to_path())).into_iter().collect();
+            return Ok(JsonValue::obj([
+                ("panes", JsonValue::Array(vec![JsonValue::Number(id as i64)])),
+                ("coords", JsonValue::Array(coords)),
+                ("pane_key", JsonValue::String(key.trim().to_string())),
+            ]));
+        }
         let text = params
             .get("coord")
             .and_then(JsonValue::as_str)

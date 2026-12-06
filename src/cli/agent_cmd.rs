@@ -88,15 +88,36 @@ pub(super) fn parse_agent(p: &Parsed, env: &CliEnv) -> Result<RpcCall, String> {
             };
             Ok(call("agent.guide", base_params(env, e)))
         }
-        "interrupt" => Ok(call(
-            "pane.send",
-            base_params(env, vec![selector()?, ("text", str_val("\u{3}"))]),
-        )),
+        "interrupt" => {
+            let mut e = vec![selector()?];
+            if let Some(s) = p.flag("source") {
+                e.push(("source", str_val(s)));
+            }
+            Ok(call("agent.interrupt", base_params(env, e)))
+        }
+        "events" => {
+            let mut e = Vec::new();
+            if let Some(s) = p.flag("since") {
+                let n = s.parse::<i64>().map_err(|_| format!("invalid --since '{s}'"))?;
+                e.push(("since", JsonValue::Number(n)));
+            }
+            if let Some(t) = p.flag("timeout-ms") {
+                let n = t.parse::<i64>().map_err(|_| format!("invalid --timeout-ms '{t}'"))?;
+                e.push(("timeout_ms", JsonValue::Number(n)));
+            }
+            if let Some(st) = p.flag("states") {
+                e.push(("states", str_val(st)));
+            }
+            Ok(call("agent.events", base_params(env, e)))
+        }
         "last-turn" | "last_turn" => {
             let mut e = vec![selector()?];
             if let Some(m) = p.flag("max-bytes") {
                 let n = m.parse::<i64>().map_err(|_| format!("invalid --max-bytes '{m}'"))?;
                 e.push(("max_bytes", JsonValue::Number(n)));
+            }
+            if p.has("redact") {
+                e.push(("redact", JsonValue::Bool(true)));
             }
             Ok(call("agent.last_turn", base_params(env, e)))
         }

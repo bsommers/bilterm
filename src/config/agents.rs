@@ -159,7 +159,27 @@ impl AgentMailConfig {
     }
 }
 
-/// The `[agents]` table: `[agents.watchdog]`, `[agents.mail]` plus the free-form `[agents.<name>]` profiles.
+/// `[agents.events]`: the `agent.events` transition feed (chat bridge CB0). `debounce_ms`
+/// collapses `working <-> idle` flaps shorter than this window (default 2000, max 60000).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentEventsConfig {
+    pub debounce_ms: u64,
+}
+
+impl Default for AgentEventsConfig {
+    fn default() -> Self {
+        Self { debounce_ms: 2000 }
+    }
+}
+
+impl AgentEventsConfig {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The `[agents]` table: `[agents.watchdog]`, `[agents.mail]`, `[agents.events]` plus the free-form `[agents.<name>]` profiles.
 ///
 /// Derefs to the profile map so profile lookups read as before.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +191,9 @@ pub struct AgentsSection {
     /// Agent mailbox settings (`[agents.mail]`).
     #[serde(skip_serializing_if = "AgentMailConfig::is_default")]
     pub mail: AgentMailConfig,
+    /// `agent.events` feed settings (`[agents.events]`).
+    #[serde(skip_serializing_if = "AgentEventsConfig::is_default")]
+    pub events: AgentEventsConfig,
     /// Recognition profiles (`[agents.<name>]`).
     #[serde(flatten)]
     pub profiles: std::collections::BTreeMap<String, AgentProfile>,
@@ -185,7 +208,7 @@ impl AgentsWatchdogConfig {
 impl AgentsSection {
     /// True when nothing is configured (the section is then not serialised).
     pub fn is_empty(&self) -> bool {
-        self.profiles.is_empty() && self.watchdog.is_default() && self.mail.is_default()
+        self.profiles.is_empty() && self.watchdog.is_default() && self.mail.is_default() && self.events.is_default()
     }
 }
 
