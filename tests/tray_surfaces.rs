@@ -252,9 +252,61 @@ fn the_gui_draws_one_vector_chip_per_item_from_the_same_layout() {
             assert_eq!(*w, u32::from(c.rect.width) * 9);
             assert_eq!(*h, 14);
         }
-        let tex = bilterm::ui::tray_gui::draw_tray_vector(&wm, ws, 9, 18).expect("texture");
+        let tex = bilterm::ui::tray_gui::draw_tray_vector(&wm, ws, AREA, 9, 18).expect("texture");
         assert_eq!((tex.width_px, tex.height_px), (u32::from(layout.strip.width) * 9, 18));
         assert_eq!(tex.rgba_bytes.len(), (tex.width_px * tex.height_px * 4) as usize);
+        assert_eq!((tex.x_px, tex.y_px), (u32::from(layout.strip.x) * 9, u32::from(layout.strip.y) * 18), "at the strip's pixels");
+    });
+}
+
+fn gui_images(wm: &mut WindowManager) -> Vec<bilterm::ui::renderer::GuiImageTexture> {
+    use bilterm::ui::renderer::{GuiFrameSurface, GuiWorkspaceRenderer};
+    wm.set_gui_surface(true);
+    let mut surface = GuiFrameSurface::default();
+    GuiWorkspaceRenderer::new(9, 18).render_workspace_with_cell_size(wm, AREA, 9, 18, &mut surface);
+    surface.images
+}
+
+fn alpha_at(t: &bilterm::ui::renderer::GuiImageTexture, x: u32, y: u32) -> u8 {
+    t.rgba_bytes[((y * t.width_px + x) * 4 + 3) as usize]
+}
+
+#[test]
+fn the_gui_surface_carries_the_tray_texture_only_while_the_tray_has_items() {
+    use bilterm::ui::tray_gui::TRAY_TEXTURE_ID;
+    isolated(|| {
+        let mut wm = fixture(3, true);
+        assert!(gui_images(&mut wm).iter().all(|t| t.id != TRAY_TEXTURE_ID), "empty tray: no strip, no texture");
+        colon(&mut wm, ":window minimize 3");
+        let ws = ws_of(&wm);
+        let strip = wm.tray_strip_rect(ws).unwrap();
+        let imgs = gui_images(&mut wm);
+        let t = imgs.iter().find(|t| t.id == TRAY_TEXTURE_ID).expect("tray texture");
+        assert_eq!((t.x_px, t.y_px), (u32::from(strip.x) * 9, u32::from(strip.y) * 18));
+        assert_eq!((t.width_px, t.height_px), (u32::from(strip.width) * 9, 18));
+        assert_eq!(alpha_at(t, 0, 0), 255);
+        assert_eq!(imgs.last().map(|t| t.id), Some(TRAY_TEXTURE_ID), "kept above the pane canvases");
+        colon(&mut wm, ":tray restore 1");
+        assert!(gui_images(&mut wm).iter().all(|t| t.id != TRAY_TEXTURE_ID), "restored: texture gone");
+    });
+}
+
+#[test]
+fn a_modal_over_the_strip_clips_the_tray_texture() {
+    use bilterm::ui::tray_gui::TRAY_TEXTURE_ID;
+    isolated(|| {
+        let mut wm = fixture(3, true);
+        colon(&mut wm, ":window minimize 3");
+        let ws = ws_of(&wm);
+        let strip = wm.tray_strip_rect(ws).unwrap();
+        wm.apply(Action::HelpToggle).unwrap();
+        let modal = wm.active_modal_rect(ws).expect("help modal is open");
+        assert!(modal.y <= strip.y && strip.y < modal.y + modal.height, "the modal covers the strip row: {modal:?} {strip:?}");
+        let imgs = gui_images(&mut wm);
+        let t = imgs.iter().find(|t| t.id == TRAY_TEXTURE_ID).expect("strip part outside the modal stays");
+        let inside = u32::from(modal.x.max(strip.x) - strip.x) * 9 + 1;
+        assert_eq!(alpha_at(t, inside, 0), 0, "pixels under the modal are transparent");
+        assert_eq!(alpha_at(t, 0, 0), 255, "label pixels outside it stay");
     });
 }
 

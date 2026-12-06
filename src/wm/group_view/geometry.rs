@@ -81,6 +81,13 @@ impl GroupViewLayout {
         Self { outer, inner, header_y: inner.y, rows_y, rows_h, footer_y: rows_y + rows_h, tree, detail, badges }
     }
 
+    /// The tree rows drawn for a list of `total` rows scrolled to `scroll`: `(row index, absolute y)`.
+    /// The one place the row geometry lives; the TUI renderer and the GUI vector layer both use it.
+    pub fn visible_rows(&self, scroll: usize, total: usize) -> impl Iterator<Item = (usize, u16)> + use<> {
+        let (y0, h) = (self.tree.y, usize::from(self.rows_h));
+        (0..h).map(move |i| (scroll + i, y0 + i as u16)).take_while(move |(idx, _)| *idx < total)
+    }
+
     /// Pure classification of a cell. `rows` are the visible rows' `(is_session)` flags, `scroll`
     /// the first displayed row.
     pub fn hit(&self, col: u16, row: u16, rows: &[bool], scroll: usize) -> GroupHit {

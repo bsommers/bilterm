@@ -317,6 +317,49 @@ fn host_rendered_agents_graph_matches_the_in_process_texture() {
     assert_eq!(ours.rgba_bytes, theirs.rgba_bytes, "identical graph pixels");
 }
 
+/// TR1 / AV0: the tray strip and GROUPS textures reach the thin client through the same top-layer
+/// path as the agents graph and are pixel-identical to the in-process ones.
+#[test]
+fn host_rendered_tray_and_groups_textures_match_the_in_process_ones() {
+    use crate::attach::gui_layer::GUI_TOP_ID_BASE;
+    use crate::attach::sideband::{SurfaceSync, SurfaceTracker};
+    use crate::wm::host_compose::ComposeSurface;
+    use crate::ui::group_view_gui::GROUP_VIEW_TEXTURE_ID;
+    use crate::ui::tray_gui::TRAY_TEXTURE_ID;
+    use crate::ui::agents_gui::GRAPH_TEXTURE_ID;
+    let (cols, rows) = (120, 40);
+    let area = Rect::new(0, 0, cols, rows);
+    let mut wm = WindowManager::new_headless(rows, cols);
+    wm.config_mut().tray.enabled = Some(true);
+    wm.config_mut().layout_autosave = false;
+    wm.split_focused(crate::wm::SplitDirection::Vertical).unwrap();
+    wm.split_focused(crate::wm::SplitDirection::Vertical).unwrap();
+    wm.set_tui_cell_grid_mode(true);
+    wm.resize_all(area).unwrap();
+    wm.report_agent_state(1, Some(crate::wm::agent_state::AgentState::Working));
+    wm.report_agent_state(2, Some(crate::wm::agent_state::AgentState::Blocked));
+    wm.update_agent_states(Instant::now());
+    wm.apply(crate::action::Action::Tray(crate::wm::tray::TrayOp::Minimize { target: Some(crate::wm::tray::TrayTarget::Window(3)) })).unwrap();
+    wm.apply(crate::action::Action::GroupView(crate::wm::group_view::op::GroupViewOp::Open)).unwrap();
+    let mut f = wm.host_view().compose_for(cols, rows, ComposeSurface::Gui);
+    let cands = wm.host_view().gui_agents_candidates(area, 8, 16, &mut f.cells);
+    let set = SurfaceTracker::default().build(cols, rows, cands, Instant::now());
+    let (HostMsg::Surfaces { screen_cols, screen_rows, items }, _) = wire(&SurfaceSync::new().next(Some(&set), Instant::now()).unwrap()) else { panic!() };
+    let mut s = GuiSurfaces::default();
+    s.apply(screen_cols, screen_rows, &items).unwrap();
+    let mut ours = Vec::new();
+    s.push_textures(8, 16, &mut ours);
+    wm.set_gui_surface(true);
+    let mut inproc = GuiFrameSurface::default();
+    GuiWorkspaceRenderer::new(8, 16).render_workspace_with_cell_size(&wm, area, 8, 16, &mut inproc);
+    for id in [TRAY_TEXTURE_ID, GROUP_VIEW_TEXTURE_ID] {
+        let theirs = inproc.images.iter().find(|t| t.id == id).unwrap_or_else(|| panic!("in-process texture {id}"));
+        let mine = ours.iter().find(|t| t.id == GUI_TOP_ID_BASE + (id - GRAPH_TEXTURE_ID)).unwrap_or_else(|| panic!("thin texture {id}"));
+        assert_eq!((mine.x_px, mine.y_px, mine.width_px, mine.height_px), (theirs.x_px, theirs.y_px, theirs.width_px, theirs.height_px), "id {id}");
+        assert_eq!(mine.rgba_bytes, theirs.rgba_bytes, "identical pixels for id {id}");
+    }
+}
+
 /// A headless workspace with coloured output in two panes (what a `ls --color` + prompt looks like).
 fn busy_wm(rows: u16, cols: u16) -> WindowManager {
     let mut wm = WindowManager::new_headless(rows, cols);
