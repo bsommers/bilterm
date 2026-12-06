@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://w3id.org/bilterm/onto/schemas/0.1.0/team.schema.json",
+  "title": "bilterm team",
+  "description": "A group with kind 'team', a charter and role assignments with exactly one lead (bilterm:Team).",
+  "allOf": [
+    { "$ref": "group.schema.json" },
+    { "properties": { "kind": { "const": "team" } }, "required": ["kind"] }
+  ],
+  "$defs": {
+    "charter": {
+      "description": "bilterm:TeamCharter.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["goal"],
+      "properties": {
+        "goal": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "links": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "type": "string", "maxLength": 512 }
+        },
+        "expires_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "role_assignment": {
+      "description": "One (member, role) pair; the member is a pane key or an agent-mail name. Roles: taxonomy tax:TeamRoleKind.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role"],
+      "properties": {
+        "role": { "enum": ["lead", "worker", "reviewer", "observer"] },
+        "pane_key": { "$ref": "member.schema.json#/$defs/pane_key" },
+        "agent_name": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
+      },
+      "oneOf": [ { "required": ["pane_key"] }, { "required": ["agent_name"] } ]
+    },
+    "team_rules": {
+      "required": ["charter", "roles"],
+      "properties": {
+        "roles": {
+          "contains": { "properties": { "role": { "const": "lead" } } },
+          "minContains": 1,
+          "maxContains": 1
+        }
+      }
+    }
+  }
+}

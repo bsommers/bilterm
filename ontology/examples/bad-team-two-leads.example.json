@@ -1,0 +1,49 @@
+{
+  "format_version": 1,
+  "name": "default",
+  "groups": [
+    {
+      "path": "t",
+      "kind": "team",
+      "charter": {
+        "goal": "x"
+      },
+      "members": [
+        {
+          "pane_key": "ab.1.1"
+        },
+        {
+          "selector": {
+            "agent_state": "blocked"
+          }
+        }
+      ],
+      "roles": [
+        {
+          "role": "lead",
+          "pane_key": "ab.1.1"
+        },
+        {
+          "role": "lead",
+          "agent_name": "other"
+        }
+      ]
+    },
+    {
+      "path": "empty",
+      "kind": "adhoc",
+      "members": []
+    },
+    {
+      "path": "../escape",
+      "kind": "adhoc",
+      "members": [
+        {
+          "selector": {
+            "agent_kind": "claude"
+          }
+        }
+      ]
+    }
+  ]
+}

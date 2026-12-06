@@ -1,0 +1,118 @@
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix cco:     <http://www.ontologyrepository.com/CommonCoreOntologies/> .
+@prefix bilterm: <https://w3id.org/bilterm/onto#> .
+@prefix tax:     <https://w3id.org/bilterm/onto/taxonomy#> .
+@prefix i:       <urn:bilterm:3f9a0c1d2e4b5a67:> .
+
+# Tier 4 example: the RDF form of examples/grouping-session.example.json.
+# Instance IRIs are URNs built from the random host instance id (plan 8.3).
+
+i:daemon a bilterm:BiltermDaemon ;
+    bilterm:name "d0" .
+
+i:workspace-w1 a bilterm:Workspace ; bilterm:runtimePartOf i:daemon .
+i:session-main a bilterm:Session ; bilterm:name "main" ; bilterm:runtimePartOf i:workspace-w1 .
+
+# --- panes, their keys, PTYs, agents and states ---------------------------------
+
+i:pane-1.11 a bilterm:Pane ;
+    bilterm:paneId 1 ;
+    bilterm:runtimePartOf i:session-main ;
+    bilterm:hasPaneKey i:key-1.11 ;
+    bilterm:hasCoordinate i:coord-y1 ;
+    bilterm:hasPseudoTerminal i:pty-1 ;
+    bilterm:hostsAgent i:agent-lead-1 .
+i:key-1.11 a bilterm:PaneKey ; bilterm:paneKeyText "3f9a0c1d2e4b5a67.1.11" ; bilterm:memberStatus "live" ;
+    bilterm:designates i:pane-1.11 .
+i:coord-y1 a bilterm:Coordinate ; bilterm:coordinateText "d0:w1:main:y1" .
+i:pty-1 a bilterm:PseudoTerminal .
+i:proc-1 a bilterm:AgentProcess ; bilterm:attachedTo i:pty-1 .
+i:agent-lead-1 a bilterm:AIAgent ;
+    bilterm:name "lead-1" ;
+    bilterm:hasAgentKind tax:agent-claude ;
+    cco:has_quality i:q-lead-1 ;
+    cco:agent_in i:proc-1 .
+i:q-lead-1 a bilterm:WorkingQuality .
+
+i:pane-2.12 a bilterm:Pane ;
+    bilterm:paneId 2 ;
+    bilterm:runtimePartOf i:session-main ;
+    bilterm:hasPaneKey i:key-2.12 ;
+    bilterm:hasPseudoTerminal i:pty-2 ;
+    bilterm:hostsAgent i:agent-worker-1 .
+i:key-2.12 a bilterm:PaneKey ; bilterm:paneKeyText "3f9a0c1d2e4b5a67.2.12" ; bilterm:memberStatus "live" ;
+    bilterm:designates i:pane-2.12 .
+i:pty-2 a bilterm:PseudoTerminal .
+i:agent-worker-1 a bilterm:AIAgent ;
+    bilterm:name "worker-1" ;
+    bilterm:hasAgentKind tax:agent-codex ;
+    cco:has_quality i:q-worker-1 .
+i:q-worker-1 a bilterm:BlockedQuality .
+
+i:pane-3.13 a bilterm:Pane ;
+    bilterm:paneId 3 ;
+    bilterm:runtimePartOf i:session-main ;
+    bilterm:hasPaneKey i:key-3.13 ;
+    bilterm:hostsAgent i:agent-reviewer-1 .
+i:key-3.13 a bilterm:PaneKey ; bilterm:paneKeyText "3f9a0c1d2e4b5a67.3.13" ; bilterm:memberStatus "live" .
+i:agent-reviewer-1 a bilterm:AIAgent ;
+    bilterm:name "reviewer-1" ;
+    bilterm:hasAgentKind tax:agent-claude ;
+    cco:has_quality i:q-reviewer-1 .
+i:q-reviewer-1 a bilterm:DoneQuality .
+
+# A stale static member: the pane closed; only its key and rebind hint remain.
+i:key-5.20 a bilterm:PaneKey ; bilterm:paneKeyText "3f9a0c1d2e4b5a67.5.20" ; bilterm:memberStatus "stale:closed" ;
+    bilterm:hasRebindHint i:hint-5.20 .
+i:hint-5.20 a bilterm:RebindHint ; bilterm:coordinateText "d0:w1:main:y5" ; bilterm:name "worker-2" .
+
+# --- grouping session, groups, team --------------------------------------------
+
+i:gs-default a bilterm:AgentGroupingSession ;
+    bilterm:name "default" ;
+    bilterm:hasGroupKind tax:kind-grouping-session ;
+    bilterm:groupingSessionOf i:daemon ;
+    bilterm:hasSubgroup i:group-bilterm-dev , i:group-needs-me .
+
+i:group-bilterm-dev a bilterm:AgentGroup ;
+    bilterm:groupPath "bilterm-dev" ;
+    bilterm:hasGroupKind tax:kind-project ;
+    bilterm:hasMembershipSelector i:sel-dev ;
+    bilterm:hasSubgroup i:group-bilterm-dev-cb1 ;
+    bilterm:specifiedBy i:spec-bilterm-dev .
+i:sel-dev a bilterm:CoordinateSelector ; bilterm:coordinateText "d0:w1:main:*" .
+i:spec-bilterm-dev a bilterm:GroupSpecification .
+
+i:group-bilterm-dev-cb1 a bilterm:Team ;
+    bilterm:groupPath "bilterm-dev/cb1" ;
+    bilterm:hasGroupKind tax:kind-team ;
+    bilterm:hasCharter i:charter-cb1 ;
+    bilterm:hasMemberPane i:pane-1.11 , i:pane-2.12 , i:pane-3.13 ;
+    bilterm:hasStaticMemberKey i:key-1.11 , i:key-2.12 , i:key-5.20 ;
+    bilterm:hasMembershipSelector i:sel-reviewer ;
+    bilterm:liveMemberCount 3 .
+i:sel-reviewer a bilterm:AgentNameSelector ; bilterm:name "reviewer-1" ;
+    bilterm:designates i:pane-3.13 .
+i:charter-cb1 a bilterm:TeamCharter ;
+    bilterm:charterText "Land the chat-bridge CB1 skeleton with mock-transport tests." .
+
+i:role-cb1-lead a bilterm:LeadRole ; bilterm:roleInTeam i:group-bilterm-dev-cb1 ; cco:inheres_in i:agent-lead-1 .
+i:role-cb1-worker a bilterm:WorkerRole ; bilterm:roleInTeam i:group-bilterm-dev-cb1 ; cco:inheres_in i:agent-worker-1 .
+i:role-cb1-reviewer a bilterm:ReviewerRole ; bilterm:roleInTeam i:group-bilterm-dev-cb1 ; cco:inheres_in i:agent-reviewer-1 .
+
+i:group-needs-me a bilterm:AgentGroup ;
+    bilterm:groupPath "needs-me" ;
+    bilterm:hasGroupKind tax:kind-adhoc ;
+    bilterm:hasMembershipSelector i:sel-needs-me .
+i:sel-needs-me a bilterm:GroupRefSelector ; bilterm:groupRefPath "bilterm-dev" ; bilterm:agentStateFilter "attention" .
+
+# --- rollup and one event ------------------------------------------------------
+
+i:rollup-cb1 a bilterm:GroupStatusRollup ; bilterm:worstState "blocked" .
+
+i:transition-42 a bilterm:AgentStateTransition .
+i:event-42 a bilterm:AgentEventRecord ;
+    bilterm:eventSeq 42 ;
+    bilterm:recordsTransition i:transition-42 .

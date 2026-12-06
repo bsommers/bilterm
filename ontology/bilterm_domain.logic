@@ -1,0 +1,175 @@
+;; ============================================================================
+;; TIER 3: bilterm domain ontology, OntoLogic DSL projection.
+;; Tri-modal companion of bilterm_domain.ttl (RDF) and bilterm_binding.cql
+;; (OpenCypher). Written against the OntoLogic grammar (def-concept,
+;; def-relation, def-property, def-axiom, namespace, import). The import names
+;; the CCO standard library of the DarkOS 4-tier realist framework, resolved
+;; from the OntoLogic library path (--lib-path); it is not vendored here.
+;; Checked at authoring time with the OntoLogic toolchain: `-t lint` passes and
+;; `--solve` reports SAT with all concepts satisfiable. Automating that check is
+;; plan phase OG9.
+;; ============================================================================
+
+(import "cco_core.logic")
+
+(namespace bilterm "https://w3id.org/bilterm/onto#")
+
+;; ----------------------------------------------------------------------------
+;; Runtime artifacts
+;; ----------------------------------------------------------------------------
+(def-concept bilterm:RuntimeArtifact cco:Artifact)
+(def-concept bilterm:BiltermDaemon cco:EngineeredSystem)
+(def-concept bilterm:Workspace bilterm:RuntimeArtifact)
+(def-concept bilterm:Session bilterm:RuntimeArtifact)
+(def-concept bilterm:Window bilterm:RuntimeArtifact)
+(def-concept bilterm:Pane bilterm:RuntimeArtifact)
+(def-concept bilterm:TmuxPane bilterm:Pane)
+(def-concept bilterm:PseudoTerminal cco:Artifact)
+(def-concept bilterm:Worktree cco:InformationBearingArtifact)
+(def-concept bilterm:ChatBridge cco:EngineeredSystem)
+
+;; ----------------------------------------------------------------------------
+;; Agents, groups, teams
+;; ----------------------------------------------------------------------------
+(def-concept bilterm:AIAgent cco:AutonomousSoftwareAgent)
+(def-concept bilterm:HumanOperator cco:Person)
+(def-concept bilterm:AgentGroup bfo:MaterialEntity)
+(def-concept bilterm:Team bilterm:AgentGroup)
+(def-concept bilterm:AgentGroupingSession bilterm:AgentGroup)
+
+;; ----------------------------------------------------------------------------
+;; Roles
+;; ----------------------------------------------------------------------------
+(def-concept bilterm:TeamRole cco:AgentRole)
+(def-concept bilterm:LeadRole bilterm:TeamRole)
+(def-concept bilterm:WorkerRole bilterm:TeamRole)
+(def-concept bilterm:ReviewerRole bilterm:TeamRole)
+(def-concept bilterm:ObserverRole bilterm:TeamRole)
+
+;; ----------------------------------------------------------------------------
+;; Qualities
+;; ----------------------------------------------------------------------------
+(def-concept bilterm:AgentActivityQuality bfo:Quality)
+(def-concept bilterm:WorkingQuality bilterm:AgentActivityQuality)
+(def-concept bilterm:IdleQuality bilterm:AgentActivityQuality)
+(def-concept bilterm:AttentionDemandingQuality bilterm:AgentActivityQuality)
+(def-concept bilterm:BlockedQuality bilterm:AttentionDemandingQuality)
+(def-concept bilterm:ErroredQuality bilterm:AttentionDemandingQuality)
+(def-concept bilterm:DoneQuality bilterm:AttentionDemandingQuality)
+(def-concept bilterm:PaneProtectionQuality bfo:Quality)
+(def-concept bilterm:ReadOnlyProtQuality bilterm:PaneProtectionQuality)
+(def-concept bilterm:EchoLockQuality bilterm:PaneProtectionQuality)
+
+;; ----------------------------------------------------------------------------
+;; Processes and boundaries
+;; ----------------------------------------------------------------------------
+(def-concept bilterm:DaemonProcess bfo:Process)
+(def-concept bilterm:TerminalProcess bfo:Process)
+(def-concept bilterm:ShellProcess bilterm:TerminalProcess)
+(def-concept bilterm:AgentProcess bilterm:TerminalProcess)
+(def-concept bilterm:AgentRun cco:Act)
+(def-concept bilterm:AgentTurn bfo:Process)
+(def-concept bilterm:AgentStateTransition bfo:ProcessBoundary)
+(def-concept bilterm:ActionApplication cco:Act)
+(def-concept bilterm:FanoutExecution cco:Act)
+(def-concept bilterm:SwarmRun bfo:Process)
+(def-concept bilterm:SwarmNodeRun bfo:Process)
+(def-concept bilterm:ChatBridgeProcess bfo:Process)
+
+;; ----------------------------------------------------------------------------
+;; Information content entities
+;; ----------------------------------------------------------------------------
+(def-concept bilterm:Coordinate cco:DesignativeICE)
+(def-concept bilterm:PaneKey cco:DesignativeICE)
+(def-concept bilterm:MembershipSelector cco:DesignativeICE)
+(def-concept bilterm:CoordinateSelector bilterm:MembershipSelector)
+(def-concept bilterm:AgentKindSelector bilterm:MembershipSelector)
+(def-concept bilterm:AgentNameSelector bilterm:MembershipSelector)
+(def-concept bilterm:GroupRefSelector bilterm:MembershipSelector)
+(def-concept bilterm:RebindHint cco:DescriptiveICE)
+(def-concept bilterm:GroupSpecification cco:DirectiveICE)
+(def-concept bilterm:TeamCharter cco:DirectiveICE)
+(def-concept bilterm:SessionSpecification cco:DirectiveICE)
+(def-concept bilterm:AgentProfile cco:DirectiveICE)
+(def-concept bilterm:Action cco:DirectiveICE)
+(def-concept bilterm:ColonCommand cco:DirectiveICE)
+(def-concept bilterm:FanoutPlan cco:DirectiveICE)
+(def-concept bilterm:SwarmPlan cco:DirectiveICE)
+(def-concept bilterm:SwarmPlanNode cco:DirectiveICE)
+(def-concept bilterm:AgentMailMessage bfo:InformationContentEntity)
+(def-concept bilterm:AgentEventRecord cco:DescriptiveICE)
+(def-concept bilterm:GroupStatusRollup cco:DescriptiveICE)
+(def-concept bilterm:ChatAlert cco:DescriptiveICE)
+(def-concept bilterm:ChatCommand cco:DirectiveICE)
+(def-concept bilterm:BridgeWritePolicy cco:DirectiveICE)
+
+;; ----------------------------------------------------------------------------
+;; Relations
+;; ----------------------------------------------------------------------------
+(def-relation bilterm:runtime_part_of bilterm:RuntimeArtifact bfo:Entity)
+(def-relation bilterm:has_pseudo_terminal bilterm:Pane bilterm:PseudoTerminal :cardinality 0..1)
+(def-relation bilterm:attached_to bilterm:TerminalProcess bilterm:PseudoTerminal)
+(def-relation bilterm:hosts_agent bilterm:Pane bilterm:AIAgent)
+(def-relation bilterm:has_pane_key bilterm:Pane bilterm:PaneKey :cardinality 0..1)
+(def-relation bilterm:has_coordinate bilterm:Pane bilterm:Coordinate)
+(def-relation bilterm:has_member_pane bilterm:AgentGroup bilterm:Pane)
+(def-relation bilterm:has_subgroup bilterm:AgentGroup bilterm:AgentGroup)
+(def-relation bilterm:ancestor_of bilterm:AgentGroup bilterm:AgentGroup)
+(def-relation bilterm:has_membership_selector bilterm:AgentGroup bilterm:MembershipSelector)
+(def-relation bilterm:has_static_member_key bilterm:AgentGroup bilterm:PaneKey)
+(def-relation bilterm:grouping_session_of bilterm:AgentGroupingSession bilterm:BiltermDaemon :cardinality 0..1)
+(def-relation bilterm:has_charter bilterm:Team bilterm:TeamCharter :cardinality 1..1)
+(def-relation bilterm:role_in_team bilterm:TeamRole bilterm:Team :cardinality 1..1)
+(def-relation bilterm:records_transition bilterm:AgentEventRecord bilterm:AgentStateTransition)
+(def-relation bilterm:lowers_to cco:DirectiveICE bilterm:Action)
+(def-relation bilterm:plans_target bilterm:FanoutPlan bilterm:PaneKey)
+(def-relation bilterm:uses_worktree bilterm:SwarmNodeRun bilterm:Worktree)
+(def-relation bilterm:depends_on_node bilterm:SwarmPlanNode bilterm:SwarmPlanNode)
+
+;; ----------------------------------------------------------------------------
+;; Properties
+;; ----------------------------------------------------------------------------
+(def-property bilterm:group_path bilterm:AgentGroup String :cardinality 0..1)
+(def-property bilterm:pane_key_text bilterm:PaneKey String :cardinality 1..1)
+(def-property bilterm:coordinate_text bilterm:Coordinate String)
+(def-property bilterm:pane_id bilterm:Pane Integer)
+(def-property bilterm:charter_text bilterm:TeamCharter String :cardinality 1..1)
+(def-property bilterm:live_member_count bilterm:AgentGroup Integer)
+(def-property bilterm:event_seq bilterm:AgentEventRecord Integer)
+
+;; ----------------------------------------------------------------------------
+;; Axioms (same rules as shapes/bilterm_groups.shacl.ttl)
+;; ----------------------------------------------------------------------------
+
+;; Containment: a subgroup is a descendant; descent is transitive and irreflexive.
+(def-axiom "subgroup-implies-ancestor"
+  (forall (a b) (implies (bilterm:has_subgroup a b) (bilterm:ancestor_of a b))))
+(def-axiom "ancestor-transitive"
+  (forall (a b c) (implies (and (bilterm:ancestor_of a b) (bilterm:ancestor_of b c)) (bilterm:ancestor_of a c))))
+(def-axiom "containment-acyclic"
+  (forall (a) (not (bilterm:ancestor_of a a))))
+
+;; Tree: at most one parent per group.
+(def-axiom "single-parent"
+  (forall (a b c) (implies (and (bilterm:has_subgroup a c) (bilterm:has_subgroup b c)) (= a b))))
+
+;; A grouping session is a root.
+(def-axiom "grouping-session-is-root"
+  (forall (s p) (implies (bilterm:AgentGroupingSession s) (not (bilterm:has_subgroup p s)))))
+
+;; Exactly one lead per team.
+(def-axiom "team-has-a-lead"
+  (forall (t) (implies (bilterm:Team t) (exists (r) (and (bilterm:LeadRole r) (bilterm:role_in_team r t))))))
+(def-axiom "team-lead-unique"
+  (forall (r1 r2 t)
+    (implies (and (bilterm:LeadRole r1) (bilterm:LeadRole r2) (bilterm:role_in_team r1 t) (bilterm:role_in_team r2 t))
+             (= r1 r2))))
+
+;; Non-empty membership.
+(def-axiom "group-non-empty"
+  (forall (g)
+    (implies (bilterm:AgentGroup g)
+             (or (exists (p) (bilterm:has_member_pane g p))
+                 (exists (k) (bilterm:has_static_member_key g k))
+                 (exists (s) (bilterm:has_membership_selector g s))
+                 (exists (c) (bilterm:has_subgroup g c))))))

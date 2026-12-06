@@ -1,0 +1,158 @@
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix sh:      <http://www.w3.org/ns/shacl#> .
+@prefix cco:     <http://www.ontologyrepository.com/CommonCoreOntologies/> .
+@prefix bilterm: <https://w3id.org/bilterm/onto#> .
+@prefix shapes:  <https://w3id.org/bilterm/onto/shapes#> .
+
+# =============================================================================
+# Tier 4: SHACL shapes for bilterm groups, teams and grouping sessions.
+# Mirrors the rules the Rust model enforces (plan sections 3.2, 3.3, 3.5).
+# =============================================================================
+
+<https://w3id.org/bilterm/onto/shapes> a owl:Ontology ;
+    owl:imports <https://w3id.org/bilterm/onto> ;
+    owl:versionInfo "0.1.0" ;
+    rdfs:label "Bilterm group and team SHACL shapes" ;
+    sh:declare [ sh:prefix "bilterm" ; sh:namespace "https://w3id.org/bilterm/onto#"^^xsd:anyURI ] .
+
+shapes:GroupShape a sh:NodeShape ;
+    rdfs:label "Agent group shape" ;
+    sh:targetClass bilterm:AgentGroup , bilterm:Team , bilterm:AgentGroupingSession ;
+    sh:property [
+        sh:path [ sh:alternativePath ( bilterm:hasMemberPane bilterm:hasSubgroup bilterm:hasMembershipSelector bilterm:hasStaticMemberKey ) ] ;
+        sh:minCount 1 ;
+        sh:message "A group MUST have at least one member, static key, selector or subgroup." ;
+    ] ;
+    sh:property [
+        sh:path [ sh:inversePath bilterm:hasSubgroup ] ;
+        sh:maxCount 1 ;
+        sh:message "A group MUST have at most one parent group (containment is a tree)." ;
+    ] ;
+    sh:property [
+        sh:path bilterm:groupPath ;
+        sh:datatype xsd:string ;
+        sh:maxCount 1 ;
+        sh:pattern "^[A-Za-z0-9._-]{1,64}(/[A-Za-z0-9._-]{1,64}){0,7}$" ;
+        sh:message "groupPath MUST be 1-8 safe segments separated by '/'." ;
+    ] ;
+    sh:property [
+        sh:path bilterm:groupPath ;
+        sh:not [ sh:pattern "(^|/)[.]{1,2}(/|$)" ] ;
+        sh:message "groupPath MUST NOT contain '.' or '..' segments." ;
+    ] ;
+    sh:property [
+        sh:path bilterm:hasMembershipSelector ;
+        sh:class bilterm:MembershipSelector ;
+        sh:message "hasMembershipSelector MUST point at a typed membership selector." ;
+    ] ;
+    sh:sparql [
+        a sh:SPARQLConstraint ;
+        sh:message "Group containment MUST be acyclic: this group is its own ancestor." ;
+        sh:prefixes <https://w3id.org/bilterm/onto/shapes> ;
+        sh:select """
+            SELECT $this WHERE {
+                $this bilterm:hasSubgroup+ $this .
+            }
+        """ ;
+    ] .
+
+shapes:GroupingSessionShape a sh:NodeShape ;
+    rdfs:label "Agent grouping session shape" ;
+    sh:targetClass bilterm:AgentGroupingSession ;
+    sh:property [
+        sh:path [ sh:inversePath bilterm:hasSubgroup ] ;
+        sh:maxCount 0 ;
+        sh:message "An agent grouping session is a root: it MUST NOT be a subgroup." ;
+    ] ;
+    sh:property [
+        sh:path bilterm:groupingSessionOf ;
+        sh:maxCount 1 ;
+        sh:class bilterm:BiltermDaemon ;
+        sh:message "A grouping session belongs to at most one daemon." ;
+    ] .
+
+shapes:TeamShape a sh:NodeShape ;
+    rdfs:label "Team shape" ;
+    sh:targetClass bilterm:Team ;
+    sh:property [
+        sh:path [ sh:inversePath bilterm:roleInTeam ] ;
+        sh:qualifiedValueShape [ sh:class bilterm:LeadRole ] ;
+        sh:qualifiedMinCount 1 ;
+        sh:qualifiedMaxCount 1 ;
+        sh:message "A team MUST have exactly one lead role." ;
+    ] ;
+    sh:property [
+        sh:path bilterm:hasCharter ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class bilterm:TeamCharter ;
+        sh:message "A team MUST have exactly one charter." ;
+    ] .
+
+shapes:TeamCharterShape a sh:NodeShape ;
+    sh:targetClass bilterm:TeamCharter ;
+    sh:property [
+        sh:path bilterm:charterText ;
+        sh:datatype xsd:string ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:minLength 1 ;
+        sh:maxLength 2048 ;
+        sh:message "A charter MUST have one goal text of 1-2048 characters." ;
+    ] .
+
+shapes:TeamRoleShape a sh:NodeShape ;
+    rdfs:label "Team role assignment shape" ;
+    sh:targetSubjectsOf bilterm:roleInTeam ;
+    sh:property [
+        sh:path bilterm:roleInTeam ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class bilterm:Team ;
+        sh:message "A team role is scoped to exactly one team." ;
+    ] ;
+    sh:property [
+        sh:path cco:inheres_in ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:message "A team role MUST inhere in exactly one bearer (an agent or a pane)." ;
+    ] .
+
+shapes:PaneKeyShape a sh:NodeShape ;
+    sh:targetClass bilterm:PaneKey ;
+    sh:property [
+        sh:path bilterm:paneKeyText ;
+        sh:datatype xsd:string ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:pattern "^[0-9a-f]{1,32}\\.[0-9]{1,10}\\.[0-9]{1,20}$" ;
+        sh:message "A pane key MUST be <hex instance>.<pane id>.<generation>." ;
+    ] .
+
+shapes:CoordinateSelectorShape a sh:NodeShape ;
+    sh:targetClass bilterm:CoordinateSelector ;
+    sh:property [
+        sh:path bilterm:coordinateText ;
+        sh:datatype xsd:string ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:minLength 1 ;
+        sh:message "A coordinate selector MUST carry one coordinate pattern." ;
+    ] .
+
+shapes:PaneShape a sh:NodeShape ;
+    sh:targetClass bilterm:Pane ;
+    sh:property [
+        sh:path bilterm:hasPaneKey ;
+        sh:maxCount 1 ;
+        sh:class bilterm:PaneKey ;
+        sh:message "A pane has at most one pane key." ;
+    ] ;
+    sh:property [
+        sh:path bilterm:hasPseudoTerminal ;
+        sh:maxCount 1 ;
+        sh:message "A pane has at most one pseudo-terminal." ;
+    ] .

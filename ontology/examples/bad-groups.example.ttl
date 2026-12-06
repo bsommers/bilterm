@@ -1,0 +1,30 @@
+@prefix cco:     <http://www.ontologyrepository.com/CommonCoreOntologies/> .
+@prefix bilterm: <https://w3id.org/bilterm/onto#> .
+@prefix i:       <urn:bilterm:00000000000000aa:> .
+
+# Deliberately INVALID example. scripts/ontology-check.py expects every
+# violation below to be reported by ontology/shapes/bilterm_groups.shacl.ttl.
+
+# 1. A team with two leads (TeamShape: exactly one lead).
+i:team a bilterm:Team ;
+    bilterm:groupPath "t" ;
+    bilterm:hasCharter i:charter ;
+    bilterm:hasMemberPane i:p1 , i:p2 .
+i:charter a bilterm:TeamCharter ; bilterm:charterText "goal" .
+i:p1 a bilterm:Pane .
+i:p2 a bilterm:Pane .
+i:lead-a a bilterm:LeadRole ; bilterm:roleInTeam i:team ; cco:inheres_in i:p1 .
+i:lead-b a bilterm:LeadRole ; bilterm:roleInTeam i:team ; cco:inheres_in i:p2 .
+
+# 2. A containment cycle a -> b -> a (GroupShape: acyclic).
+i:a a bilterm:AgentGroup ; bilterm:groupPath "a" ; bilterm:hasSubgroup i:b .
+i:b a bilterm:AgentGroup ; bilterm:groupPath "a/b" ; bilterm:hasSubgroup i:a .
+
+# 3. An empty group (GroupShape: non-empty membership).
+i:empty a bilterm:AgentGroup ; bilterm:groupPath "empty" .
+
+# 4. A malformed pane key (PaneKeyShape).
+i:badkey a bilterm:PaneKey ; bilterm:paneKeyText "not-a-key" .
+
+# 5. A path with a '..' segment (GroupShape: safe path segments).
+i:dotdot a bilterm:AgentGroup ; bilterm:groupPath "../etc" ; bilterm:hasMemberPane i:p1 .

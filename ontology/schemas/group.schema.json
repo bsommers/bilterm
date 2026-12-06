@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://w3id.org/bilterm/onto/schemas/0.1.0/group.schema.json",
+  "title": "bilterm agent group",
+  "description": "Wire shape of one group node and its subtree (bilterm:AgentGroup / bilterm:GroupSpecification). A group with kind 'team' must also satisfy the team rules (charter, roles, exactly one lead).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["path", "kind"],
+  "properties": {
+    "path": { "$ref": "selector.schema.json#/$defs/group_path" },
+    "kind": {
+      "description": "Taxonomy tax:GroupKind notation; grouping-session is only valid at the root object.",
+      "enum": ["adhoc", "project", "wave", "swarm", "team"]
+    },
+    "title": { "type": "string", "maxLength": 128 },
+    "members": {
+      "type": "array",
+      "maxItems": 256,
+      "items": { "$ref": "member.schema.json" }
+    },
+    "subgroups": {
+      "type": "array",
+      "maxItems": 256,
+      "items": { "$ref": "#" }
+    },
+    "charter": { "$ref": "team.schema.json#/$defs/charter" },
+    "roles": {
+      "type": "array",
+      "maxItems": 256,
+      "items": { "$ref": "team.schema.json#/$defs/role_assignment" }
+    },
+    "resolved": {
+      "description": "Read-only, present in exports: live pane keys after dedup.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "live": {
+          "type": "array",
+          "maxItems": 512,
+          "items": { "$ref": "member.schema.json#/$defs/pane_key" }
+        },
+        "stale": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "rollup": { "$ref": "#/$defs/rollup" }
+  },
+  "anyOf": [
+    { "required": ["members"], "properties": { "members": { "minItems": 1 } } },
+    { "required": ["subgroups"], "properties": { "subgroups": { "minItems": 1 } } }
+  ],
+  "if": { "properties": { "kind": { "const": "team" } } },
+  "then": { "$ref": "team.schema.json#/$defs/team_rules" },
+  "else": { "not": { "anyOf": [ { "required": ["charter"] }, { "required": ["roles"] } ] } },
+  "$defs": {
+    "rollup": {
+      "description": "bilterm:GroupStatusRollup.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["worst"],
+      "properties": {
+        "worst": { "enum": ["errored", "blocked", "done", "working", "idle", "none"] },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "working": { "type": "integer", "minimum": 0 },
+            "blocked": { "type": "integer", "minimum": 0 },
+            "idle": { "type": "integer", "minimum": 0 },
+            "done": { "type": "integer", "minimum": 0 },
+            "errored": { "type": "integer", "minimum": 0 },
+            "no_agent": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "attention": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

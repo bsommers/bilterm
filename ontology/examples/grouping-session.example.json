@@ -1,0 +1,63 @@
+{
+  "format_version": 1,
+  "ontology_version": "0.1.0",
+  "name": "default",
+  "kind": "grouping-session",
+  "instance": "3f9a0c1d2e4b5a67",
+  "active": true,
+  "home_session": "main",
+  "exported_at": "2026-12-05T12:00:00Z",
+  "groups": [
+    {
+      "path": "bilterm-dev",
+      "kind": "project",
+      "title": "Everything working on the bilterm repo",
+      "members": [
+        { "selector": { "coord": "d0:w1:main:*", "agent_kind": "claude" } }
+      ],
+      "subgroups": [
+        {
+          "path": "bilterm-dev/cb1",
+          "kind": "team",
+          "title": "Chat bridge CB1",
+          "charter": {
+            "goal": "Land the chat-bridge CB1 skeleton with mock-transport tests.",
+            "links": ["docs/plans/chat-bridge-discord-slack.md"]
+          },
+          "members": [
+            { "pane_key": "3f9a0c1d2e4b5a67.1.11", "status": "live",
+              "hint": { "coord": "d0:w1:main:y1", "agent_name": "lead-1", "agent_kind": "claude", "title": "lead" } },
+            { "pane_key": "3f9a0c1d2e4b5a67.2.12", "status": "live",
+              "hint": { "coord": "d0:w1:main:y2", "agent_name": "worker-1", "agent_kind": "codex" } },
+            { "pane_key": "3f9a0c1d2e4b5a67.5.20", "status": "stale:closed",
+              "hint": { "coord": "d0:w1:main:y5", "agent_name": "worker-2", "agent_kind": "claude" } },
+            { "selector": { "agent_name": "reviewer-1" } }
+          ],
+          "roles": [
+            { "role": "lead", "pane_key": "3f9a0c1d2e4b5a67.1.11" },
+            { "role": "worker", "pane_key": "3f9a0c1d2e4b5a67.2.12" },
+            { "role": "reviewer", "agent_name": "reviewer-1" },
+            { "role": "observer", "agent_name": "watcher" }
+          ],
+          "resolved": {
+            "live": ["3f9a0c1d2e4b5a67.1.11", "3f9a0c1d2e4b5a67.2.12", "3f9a0c1d2e4b5a67.3.13"],
+            "stale": 1
+          },
+          "rollup": {
+            "worst": "blocked",
+            "counts": { "working": 1, "blocked": 1, "idle": 0, "done": 1, "errored": 0, "no_agent": 0 },
+            "attention": 2
+          }
+        }
+      ]
+    },
+    {
+      "path": "needs-me",
+      "kind": "adhoc",
+      "members": [
+        { "selector": { "group_ref": "bilterm-dev", "agent_state": "attention" } }
+      ]
+    }
+  ],
+  "rollup": { "worst": "blocked", "attention": 2 }
+}
