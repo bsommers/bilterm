@@ -81,7 +81,7 @@ pub fn short_label(action: &Action) -> String {
         Action::AgentsList(_) => "Agents".into(),
         Action::AgentsHud(_) => "HUD".into(),
         Action::Find(_) => "Find".into(),
-        Action::Browser(crate::action::BrowserOp::Window { .. }) => "Browser window".into(),
+        Action::Browser(crate::action::BrowserOp::Window { .. }) => "Browser".into(),
         other => catalog_label(other),
     }
 }
