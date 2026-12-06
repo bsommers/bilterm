@@ -65,6 +65,7 @@ fn meta(level: NavigatorLevel, detail: Option<&str>) -> crate::wm::drawer::Navig
 
 fn row(kind: DrawerRowKind, m: crate::wm::drawer::NavigatorRowMeta) -> DrawerRow {
     DrawerRow {
+        activity: String::new(),
         kind,
         connector: "",
         focus_rank_badge: String::new(),

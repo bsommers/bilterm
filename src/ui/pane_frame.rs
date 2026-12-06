@@ -4,12 +4,12 @@
 //! The id chip carries what `:` commands, RPC and MCP address a pane by: `#N` (pane id, which is
 //! also the window id / `window_id` and the `yN` coordinate), the tmux `%M` pane when the window is
 //! bridged, and the pane's agent-mail name when it has one. On a narrow pane the pieces drop in
-//! reverse priority: title first, then the `ACTIVE` word, then the mail name, then the id, and the
-//! focus marker last. Layout is a pure function ([`plan`]) so tests can pin it without a buffer.
+//! reverse priority: title first, then the agent / process badge, then the `ACTIVE` word, then the
+//! mail name, then the id, and the focus marker last. Layout is a pure function ([`plan`]) so tests can pin it without a buffer.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 
 use crate::pane::PaneId;
@@ -37,6 +37,8 @@ pub struct TopBar<'a> {
     pub lights: bool,
     /// `false` hides the id and status chips (`:chrome title none`, `--minimal`).
     pub chips: bool,
+    /// `<glyph> <label>` of the agent or foreground program, with its accent colour.
+    pub badge: Option<(&'a str, Color)>,
 }
 
 /// How the status chip is drawn.
@@ -55,6 +57,7 @@ pub struct Plan {
     pub lights: bool,
     pub id: bool,
     pub name: bool,
+    pub badge: bool,
     pub status: Status,
     pub title: Option<String>,
 }
@@ -116,6 +119,9 @@ impl Plan {
         if self.status != Status::None {
             v.push(status_text(self.status, marker));
         }
+        if let (true, Some((t, _))) = (self.badge, bar.badge) {
+            v.push(t.to_string());
+        }
         if let Some(t) = &self.title {
             v.push(t.clone());
         }
@@ -133,7 +139,7 @@ impl Plan {
 /// Fits the top bar into `avail` columns by priority: focus marker, id, mail name, `ACTIVE` word,
 /// then as much of the title as fits (at least two columns, else none), then the modern lights.
 pub fn plan(avail: u16, bar: &TopBar, marker: &str) -> Plan {
-    let mut p = Plan { lights: false, id: false, name: false, status: Status::None, title: None };
+    let mut p = Plan { lights: false, id: false, name: false, badge: false, status: Status::None, title: None };
     let fits = |p: &Plan| p.width(bar, marker) <= avail;
     let try_step = |p: &mut Plan, f: &dyn Fn(&mut Plan)| {
         let mut next = p.clone();
@@ -153,6 +159,9 @@ pub fn plan(avail: u16, bar: &TopBar, marker: &str) -> Plan {
         if p.status == Status::Marker {
             try_step(&mut p, &|p| p.status = Status::Full);
         }
+    }
+    if bar.badge.is_some() {
+        try_step(&mut p, &|p| p.badge = true);
     }
     if !bar.title.is_empty() {
         let used = p.width(bar, marker);
@@ -245,6 +254,9 @@ pub fn render_top_bar(outer: Rect, bar: &TopBar, palette: &ThemePalette, glyphs:
     if p.status != Status::None {
         put(buf, &mut x, y, limit, &status_text(p.status, marker), status_style);
     }
+    if let (true, Some((t, color))) = (p.badge, bar.badge) {
+        put(buf, &mut x, y, limit, t, Style::default().fg(color).bg(bg).add_modifier(Modifier::BOLD));
+    }
     if let Some(t) = &p.title {
         put(buf, &mut x, y, limit, t, title_style);
     }
@@ -256,7 +268,7 @@ mod tests {
     use super::*;
 
     fn bar<'a>(active: bool, name: Option<&'a str>, title: &'a str) -> TopBar<'a> {
-        TopBar { id: 2, tmux: None, name, title, active, lights: false, chips: true }
+        TopBar { id: 2, tmux: None, name, title, active, lights: false, chips: true, badge: None }
     }
 
     #[test]
@@ -285,6 +297,20 @@ mod tests {
         let p = plan(3, &b, "●");
         assert!(!p.id);
         assert_eq!(p.status, Status::Marker);
+    }
+
+    #[test]
+    fn badge_sits_between_status_and_title_and_yields_before_the_id() {
+        let mut b = bar(true, Some("claude-2"), "title");
+        b.badge = Some(("✺ claude", Color::Red));
+        let p = plan(60, &b, "●");
+        assert!(p.badge && p.id && p.name);
+        assert_eq!(p.segments(&b, "●"), vec!["#2 claude-2", "● ACTIVE", "✺ claude", "title"]);
+        // Narrow: the title goes first, the id stays; the badge only appears when it fits.
+        assert!(!plan(30, &b, "●").badge && plan(38, &b, "●").badge);
+        assert!(plan(30, &b, "●").id);
+        let p = plan(8, &b, "●");
+        assert!(!p.badge && p.id);
     }
 
     #[test]

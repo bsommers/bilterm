@@ -735,10 +735,12 @@ impl Widget for WorkspaceWidget<'_> {
                     &frame_palette, &glyphs, buf,
                 );
                 let tmux = self.wm.tmux_pane_of(id);
+                let badge = self.wm.pane_badge(id).map(|b| (b.text(), b.color()));
                 let bar = pane_frame::TopBar {
                     id, tmux: tmux.as_deref(), name: self.wm.agent_mail().frame_name_for_pane(id), title: &frame_title,
                     active: is_active, lights: cfg.is_modern(),
                     chips: emphasis,
+                    badge: badge.as_ref().map(|b| (b.0.as_str(), b.1)),
                 };
                 let bar_end = pane_frame::render_top_bar(outer, &bar, &frame_palette, &glyphs, buf);
                 drag_zones::render_grip(self.wm, id, outer, &frame_palette, &glyphs, buf);

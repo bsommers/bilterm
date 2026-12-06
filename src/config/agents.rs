@@ -19,6 +19,12 @@ pub struct AgentProfile {
     pub working: Vec<String>,
     /// Case-insensitive substrings of the visible tail that mean the agent is blocked on the user.
     pub blocked: Vec<String>,
+    /// Badge label shown in the drawer, tray and title bar (default: the registry label or the profile name).
+    pub label: Option<String>,
+    /// Badge glyph: one cell wide (default: the registry glyph, else a generic dot).
+    pub icon: Option<String>,
+    /// Badge colour as `#rrggbb`.
+    pub color: Option<String>,
 }
 
 fn clean(list: &[String]) -> Vec<String> {
@@ -36,6 +42,9 @@ impl AgentProfile {
             matches: clean(&self.matches),
             working: clean(&self.working),
             blocked: clean(&self.blocked),
+            label: self.label.as_deref().map(str::trim).filter(|l| !l.is_empty()).map(|l| l.chars().take(16).collect()),
+            icon: self.icon.as_deref().map(str::trim).filter(|l| !l.is_empty()).map(|l| l.chars().take(2).collect()),
+            color: self.color.as_deref().map(str::trim).filter(|l| !l.is_empty()).map(|l| l.chars().take(7).collect()),
         }
     }
 }
@@ -159,6 +168,28 @@ impl AgentMailConfig {
     }
 }
 
+/// `[agents.badges]`: the agent / process badge (`<glyph> <label>`) in the drawer, tray, pane title
+/// bar and RPC `activity` fields. On by default; `enabled = false` hides it from the TUI and GUI
+/// surfaces (the RPC `activity` data stays).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentBadgesConfig {
+    /// Show the badges (default `true`).
+    pub enabled: bool,
+}
+
+impl Default for AgentBadgesConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+impl AgentBadgesConfig {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// `[agents.events]`: the `agent.events` transition feed (chat bridge CB0). `debounce_ms`
 /// collapses `working <-> idle` flaps shorter than this window (default 2000, max 60000).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,6 +225,9 @@ pub struct AgentsSection {
     /// `agent.events` feed settings (`[agents.events]`).
     #[serde(skip_serializing_if = "AgentEventsConfig::is_default")]
     pub events: AgentEventsConfig,
+    /// Agent / process badges (`[agents.badges]`).
+    #[serde(skip_serializing_if = "AgentBadgesConfig::is_default")]
+    pub badges: AgentBadgesConfig,
     /// Recognition profiles (`[agents.<name>]`).
     #[serde(flatten)]
     pub profiles: std::collections::BTreeMap<String, AgentProfile>,
@@ -208,7 +242,11 @@ impl AgentsWatchdogConfig {
 impl AgentsSection {
     /// True when nothing is configured (the section is then not serialised).
     pub fn is_empty(&self) -> bool {
-        self.profiles.is_empty() && self.watchdog.is_default() && self.mail.is_default() && self.events.is_default()
+        self.profiles.is_empty()
+            && self.watchdog.is_default()
+            && self.mail.is_default()
+            && self.events.is_default()
+            && self.badges.is_default()
     }
 }
 

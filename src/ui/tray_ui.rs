@@ -1,5 +1,6 @@
 //! TUI renderer of the minimize tray strip (`TR1`). Draws only from [`TrayLayout`]; never
-//! computes its own rect. ASCII only; titles are sanitised by the layout.
+//! computes its own rect. Titles are sanitised by the layout; the leading agent / program badge
+//! glyph is one cell wide (ASCII under the ASCII and CP437 glyph packs).
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

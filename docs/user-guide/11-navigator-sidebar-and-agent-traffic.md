@@ -341,8 +341,8 @@ Every pane gets a mailbox name when it opens, so no setup is needed before agent
 
 - The name is `<kind>-<serial>`: `shell-1`, `claude-2`, `codex-4`, `ssh-buildbox-3`, `editor-5`.
   The serial is a workspace-wide counter that is never handed out twice, so names are unique.
-- `kind` is what runs in the pane: a known agent CLI (`claude`, `codex`, `gemini`, `aider`,
-  `opencode`, `goose`, `amp`, `cursor-agent`, `qwen`, `crush`, `copilot`, `ollama`) or the name
+- `kind` is what runs in the pane: a known agent CLI (`claude`, `codex`, `gemini`, `agy`, `grok`,
+  `pi`, `aider`, `opencode`, `goose`, `amp`, `cursor-agent`, `qwen`, `crush`, `copilot`, `ollama`) or the name
   of one of your `[agents.<name>]` profiles; `ssh-<host>`, `tmux-<host>` or `remote-<host>` for
   remote panes; `editor` for editor windows; otherwise `shell`.
 - A name does not change while the pane lives, with one exception: a pane that still has its
@@ -365,6 +365,32 @@ per inbox, a reply chain of at most 8 hops, and nothing is typed into a password
 full-screen program. The mailbox is only reachable through Bilterm's local control surfaces
 (the private `0600` socket, the loopback HTTP transport with its token file, MCP over stdio,
 attach clients of the same user).
+
+## Agent and program badges
+
+Every window shows what runs in it as `<glyph> <label>`: the agent CLI when one is running
+(`✺ claude`, `◈ codex`, `✦ gemini`, `▲ agy`, `➤ cursor`, `⊗ grok`, `π pi`, `◧ opencode`, `⌘ aider`,
+`❦ goose`, `∿ amp`, `◐ qwen`, `❖ crush`, `◉ copilot`, `◍ ollama`), else the foreground program
+(`$ bash`, `✎ vim`, `⇄ ssh`, `› python`). The badge appears in the drawer window rows, the minimize
+tray chips and the pane title bar (after the `ACTIVE` chip, dropped before the id on narrow windows)
+and in the `activity` object of RPC `workspace.status` and `pane.list`
+(`agent`, `process`, `label`, `icon`, `color`, `badge`; also for MCP). The glyphs are generic symbols
+with an accent colour, not vendor logos; the ASCII and CP437 glyph packs use a letter instead.
+
+Detection uses the foreground process of the window's terminal (Linux and macOS; on Windows only
+the running command and window title are available), refreshed about once a second for every
+window. Interpreter wrappers are seen through (`node .../gemini`). Short names such as `pi` and
+`amp` match only as an exact program name, never inside a window title.
+
+```toml
+[agents.badges]
+enabled = false          # hide the badges (default true); RPC data stays
+
+[agents.mytool]          # a profile gets a badge too
+label = "mytool"         # optional, at most 16 characters
+icon  = "@"              # optional, one cell wide
+color = "#44aa99"        # optional
+```
 
 ## Communication indicators
 

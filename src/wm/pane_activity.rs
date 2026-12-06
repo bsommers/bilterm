@@ -1,0 +1,118 @@
+//! Per-pane activity: which agent CLI (if any) and which foreground program a pane runs, and the
+//! badge (`<glyph> <label>`) every surface shows for it (drawer, tray, pane title bar, RPC).
+//!
+//! The probe runs on the throttled tick in `pane_names::upgrade_auto_pane_names` for every pane,
+//! not only automatically named ones. Detection is the pure [`detect_activity`] over the same
+//! [`KindSignals`] automatic names use; the registry of agents is `agent_registry`.
+
+use std::collections::HashMap;
+
+use crate::api::JsonValue;
+use crate::config::agents::AgentProfile;
+use crate::pane::{PaneActivity, PaneId};
+use crate::ui::glyphs::GlyphPack;
+use crate::vt::sanitize_display;
+use crate::wm::WindowManager;
+use crate::wm::agent_registry::{self, Badge};
+use crate::wm::fg_probe::{Foreground, LABEL_CAP, probe_foreground};
+use crate::wm::pane_names::{KindSignals, detect_agent, head_word, slug};
+
+/// Activity from the pane's signals: the agent (none in an editor window) and the foreground
+/// program (the probed label, else the running command's program, else empty).
+pub fn detect_activity(s: &KindSignals<'_>, profiles: &[String]) -> PaneActivity {
+    let agent = if s.editor { None } else { detect_agent(s, profiles) };
+    let process = if !s.process.is_empty() {
+        s.process.to_string()
+    } else {
+        sanitize_display(s.running_command.map(head_word).unwrap_or(""), LABEL_CAP)
+    };
+    PaneActivity { agent, process }
+}
+
+impl WindowManager {
+    /// Probes every window pane and stores its activity; returns the foreground probes for the
+    /// automatic-name upgrade that runs in the same tick.
+    pub(crate) fn refresh_pane_activity(&mut self, profiles: &[String]) -> HashMap<PaneId, Foreground> {
+        let mut fgs = HashMap::new();
+        let mut updates = Vec::new();
+        for (&id, pane) in self.window_panes() {
+            let fg = probe_foreground(pane);
+            let running = pane.resolve_running_command();
+            let activity = detect_activity(
+                &KindSignals {
+                    editor: pane.editor().is_some(),
+                    origin: None,
+                    foreground: &fg.names,
+                    running_command: running.as_deref(),
+                    title: pane.title(),
+                    process: &fg.process,
+                },
+                profiles,
+            );
+            updates.push((id, activity));
+            fgs.insert(id, fg);
+        }
+        for (id, activity) in updates {
+            if let Some(p) = self.panes.get_mut(&id) {
+                p.set_activity(activity);
+            }
+        }
+        fgs
+    }
+
+    fn badge_ascii(&self) -> bool {
+        matches!(self.config.glyphs, GlyphPack::Ascii | GlyphPack::Cp437)
+    }
+
+    fn profile_for(&self, id: &str) -> Option<&AgentProfile> {
+        self.config.agents.profiles.iter().find(|(k, _)| slug(k, 32) == id).map(|(_, v)| v)
+    }
+
+    /// The badge of a pane regardless of the `[agents.badges]` toggle (RPC data).
+    pub fn pane_badge_data(&self, id: PaneId) -> Option<Badge> {
+        let act = self.panes.get(&id)?.activity();
+        let ascii = self.badge_ascii();
+        match (&act.agent, act.process.as_str()) {
+            (Some(agent), _) => Some(agent_registry::agent_badge(agent, self.profile_for(agent), ascii)),
+            (None, p) if !p.is_empty() => Some(agent_registry::process_badge(p, ascii)),
+            _ => None,
+        }
+    }
+
+    /// The badge drawn on TUI/GUI surfaces; `None` when hidden by `[agents.badges] enabled = false`.
+    pub fn pane_badge(&self, id: PaneId) -> Option<Badge> {
+        if !self.config.agents.badges.enabled {
+            return None;
+        }
+        self.pane_badge_data(id)
+    }
+
+    /// `<glyph> <label>` of the pane's badge, if shown.
+    pub fn pane_badge_text(&self, id: PaneId) -> Option<String> {
+        self.pane_badge(id).map(|b| b.text())
+    }
+
+    /// `activity` object of RPC / MCP pane listings: `agent` (id or null), `process`, `label`,
+    /// `icon` (the glyph), `color` (`#rrggbb`) and `badge` (`<icon> <label>`). Additive; present
+    /// whatever the badge toggle says.
+    pub fn pane_activity_json(&self, id: PaneId) -> JsonValue {
+        let act = self.panes.get(&id).map(|p| p.activity().clone()).unwrap_or_default();
+        let badge = self.pane_badge_data(id);
+        let text = |s: Option<String>| s.map_or(JsonValue::Null, JsonValue::String);
+        JsonValue::obj([
+            ("agent", text(act.agent.clone())),
+            ("process", JsonValue::String(act.process.clone())),
+            ("label", text(badge.as_ref().map(|b| b.label.clone()))),
+            ("icon", text(badge.as_ref().map(|b| b.glyph.clone()))),
+            (
+                "color",
+                text(badge.as_ref().map(|b| format!("#{:02x}{:02x}{:02x}", b.color.0, b.color.1, b.color.2))),
+            ),
+            ("badge", text(badge.as_ref().map(Badge::text))),
+        ])
+    }
+}
+
+#[cfg(test)]
+#[path = "pane_activity_tests.rs"]
+mod tests;

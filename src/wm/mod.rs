@@ -7,6 +7,9 @@ mod agent_mail_apply;
 pub mod pane_mail;
 pub mod pane_origin;
 pub mod pane_names;
+pub mod agent_registry;
+pub mod fg_probe;
+pub mod pane_activity;
 #[cfg(test)]
 mod pane_mail_tests;
 #[cfg(test)]

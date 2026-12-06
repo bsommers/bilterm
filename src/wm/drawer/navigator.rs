@@ -375,6 +375,9 @@ impl WalkCtx<'_> {
                     session_name: Some(self.active.to_string()),
                 },
             ));
+            if let (Some(row), Some(badge)) = (rows.last_mut(), self.wm.pane_badge_text(id)) {
+                row.activity = badge;
+            }
         }
     }
 
@@ -424,6 +427,7 @@ fn kind_tagged_title(pane: &crate::pane::CompositePane) -> String {
 /// Builds a navigator row with every classic-only field neutral.
 fn navigator_row(kind: DrawerRowKind, title: String, is_focused_pane: bool, meta: NavigatorRowMeta) -> DrawerRow {
     DrawerRow {
+        activity: String::new(),
         kind,
         connector: "",
         focus_rank_badge: String::new(),

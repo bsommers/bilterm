@@ -196,8 +196,9 @@ fn format_liquid_drawer_card(row: &DrawerRow, is_sel: bool, pane_count: usize) -
         }
         DrawerRowKind::Pane(pid) => {
             let dot = if row.is_focused_pane { "●" } else { "○" };
+            let act = if row.activity.is_empty() { String::new() } else { format!("{} · ", row.activity) };
             let top = format!(
-                " {bar} {dot} #{pid} · {}  {}",
+                " {bar} {dot} #{pid} · {act}{}  {}",
                 row.title, row.cmd_badge
             );
             let mut tags = Vec::new();

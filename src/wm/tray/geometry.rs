@@ -157,7 +157,9 @@ impl WindowManager {
             .map(|it| {
                 let TrayTarget::Window(id) = it.target;
                 let raw = self.panes.get(&id).map(|p| p.title().to_string()).unwrap_or_default();
-                (id, sanitize_display(&raw, TITLE_CHARS))
+                let title = sanitize_display(&raw, TITLE_CHARS);
+                // `<glyph> <label> <title>`: the agent or program leads the chip.
+                (id, self.pane_badge_text(id).map_or(title.clone(), |b| format!("{b} {title}")))
             })
             .collect();
         Some(TrayLayout::compute(strip, &titles, self.window_manage.tray.cursor))
