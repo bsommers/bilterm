@@ -1,6 +1,6 @@
 # Release 3.7.0 readiness plan
 
-Status: PLAN. Date: 2026-12-06. Base: main after wave 1 (QT1, DW1, BW1, TR1, AV0 merged), last tag v3.6.0.
+Status: PLAN (G6 and G7 done in the release PR; G2-G5 and tagging remain). Date: 2026-12-06. Base: main after wave 1 (QT1, DW1, BW1, TR1, AV0 merged), last tag v3.6.0.
 Version choice: 3.7.0 (new user-visible features, no breaking changes; the thin-GUI default flip stays out).
 
 ## 1. What ships
@@ -19,9 +19,9 @@ plus the ontology and milestone plans (docs only).
 | G3 | macOS build + test of the touched suites (`phase63_window_mode_and_menu`, `group_view_surfaces`, thin GUI tests) | Mac | to run |
 | G4 | Mac GUI check (section 3) | Mac, interactive | to do |
 | G5 | Windows x64 and ARM64 build + unit tests | Windows VMs | to run |
-| G6 | CHANGELOG `[Unreleased]` covers every wave-1 feature, then renamed `[3.7.0]` | repo | to do |
-| G7 | Version bump in Cargo.toml and lockfile, docs/USER_GUIDE chapters for QT, TR, BW, GROUPS | repo | to do |
-| G8 | Owner decisions in section 5 | owner | open |
+| G6 | CHANGELOG `[Unreleased]` covers every wave-1 feature, then renamed `[3.7.0]` | repo | DONE (release PR) |
+| G7 | Version bump in Cargo.toml, lockfile, flake and man page; user guide sections for QT, TR, BW, GROUPS | repo | DONE (release PR) |
+| G8 | Owner decisions in section 5 | owner | DECIDED: 3.7.0, wave 1 on, chat bridge opt-in, thin-GUI flip deferred, Windows unverified |
 
 ## 3. Mac GUI check (new)
 

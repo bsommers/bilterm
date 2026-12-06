@@ -17,11 +17,11 @@
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bsommers/bilterm/main/scripts/install.sh | bash
-# Prerelease or a pinned tag (v3.7.0-rc.1 is a macOS Apple silicon test build):
-curl -fsSL https://raw.githubusercontent.com/bsommers/bilterm/main/scripts/install.sh | bash -s -- --tag v3.7.0-rc.1
+# A pinned tag:
+curl -fsSL https://raw.githubusercontent.com/bsommers/bilterm/main/scripts/install.sh | bash -s -- --tag v3.7.0
 ```
 
-Linux and macOS (x86_64 and arm64). It downloads the prebuilt `bilterm-<target>.tar.gz` from GitHub Releases, verifies it against `SHA256SUMS`, installs to `~/.local/bin` (no sudo; add `--prefix DIR` to change it), and clears the macOS quarantine flag. Latest release: **v3.6.0**. Version 3.7.0 is in progress and not released yet.
+Linux and macOS (x86_64 and arm64). It downloads the prebuilt `bilterm-<target>.tar.gz` from GitHub Releases, verifies it against `SHA256SUMS`, installs to `~/.local/bin` (no sudo; add `--prefix DIR` to change it), and clears the macOS quarantine flag. Latest release: **v3.7.0**. The Windows archives of 3.7.0 are unverified on a real display.
 
 ## About
 
@@ -47,21 +47,23 @@ Linux and macOS (x86_64 and arm64). It downloads the prebuilt `bilterm-<target>.
 
 ---
 
-## What's New in Bilterm v3.6 (released) and v3.7 (in progress)
+## What's New in Bilterm v3.7 and v3.6
+
+**v3.7.0 (released 2026-12-06)**, session UX wave 1 (on by default; see the [Changelog](CHANGELOG.md)):
+- **DW1 Drawer drag-to-session**: drag a window onto another session in the drawer (`[move to <session>]` chip).
+- **QT1 Quick terminal**: per-session `:quake` terminal with size presets and a cwd selector.
+- **TR1 Minimize tray**: minimize windows into a tray inside the session window (`:window minimize|restore|shade`, `:tray`).
+- **BW1 Browser window**: the browser as its own PTY-less window (`:browser window`).
+- **AV0 GROUPS window**: a tree of groups over sessions (`:groupview`).
+- **Agent badges**: the agent CLI or foreground program shown in the drawer, tray and title bars.
+- **Thin GUI (opt-in)**, live host upgrade, one-line installer. The chat bridge stays opt-in, the thin-GUI default flip is deferred, and Windows is unverified.
+- Known gaps: GUI vector badge shapes are not rendered yet, no Windows foreground-process probe, badges toggle only through `[agents.badges] enabled`.
 
 **v3.6.0 (released 2026-12-03)**
 - **Tabbed layout**: a third layout next to Tiled and Stacked (`:layout tabbed`, `Alt+1..9` selects a tab).
 - **Clickable URLs**: click a URL in a pane to open it; right click for a browser menu.
 - **Thin client by default (Linux, macOS)**: bare `bilterm` attaches to a per-user host, so terminals survive the UI closing. `bilterm --remote [USER@]HOST` attaches over ssh.
 - **Journal-backed crash recovery** for the session host, and auto-reattach of kept sessions.
-
-**v3.7.0 (in progress, not released; the `[Unreleased]` section of the [Changelog](CHANGELOG.md) is authoritative)**, session UX wave 1:
-- **DW1 Drawer drag-to-session**: drag a window onto another session in the drawer (`[move to <session>]` chip).
-- **QT1 Quick terminal**: per-session `:quake` terminal with size presets and a cwd selector.
-- **TR1 Minimize tray**: minimize windows into a tray inside the session window (`:window minimize|restore|shade`, `:tray`).
-- **BW1 Browser window**: the browser as its own PTY-less window (`:browser window`).
-- **AV0 GROUPS window**: a tree of groups over sessions (`:groupview`).
-- Known gaps: tray and group-view GUI draws are terminal-UI only for now; macOS GUI QA is pending (see [`docs/plans/release-3.7.0.md`](docs/plans/release-3.7.0.md)).
 
 ---
 
@@ -109,7 +111,7 @@ Linux and macOS (x86_64 and arm64). It downloads the prebuilt `bilterm-<target>.
 # One-line installer (Linux / macOS) — downloads a prebuilt binary (no Rust needed), manpage & completions.
 # It never builds from source unless you pass --from-source (needs Rust).
 curl -fsSL https://raw.githubusercontent.com/bsommers/bilterm/main/scripts/install.sh | bash
-# Pin a release or prerelease:  ... | bash -s -- --tag v3.6.0  (or v3.7.0-rc.1)     Build instead: ... | bash -s -- --from-source
+# Pin a release or prerelease:  ... | bash -s -- --tag v3.7.0     Build instead: ... | bash -s -- --from-source
 
 # Or build & install from source (Rust 1.88+, Edition 2024)
 cargo build --release && install -m 0755 target/release/bilterm ~/.local/bin/bilterm
