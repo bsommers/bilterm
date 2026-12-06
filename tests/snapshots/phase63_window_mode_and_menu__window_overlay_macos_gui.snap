@@ -25,10 +25,10 @@ expression: "overlay(KeyEnv::new(HostOs::MacOs, Surface::Gui), KeyProfileName::A
 │         ║h/Left      Focus left    n/Tab       Deck          a           Agents        ║         ║
 │         ║j/Down      Focus down    p/BackTab   Deck back     /           Find          ║         ║
 │         ║k/Up        Focus up      z           Zoom          :           Palette       ║         ║
-│         ║l/Right     Focus right   s           Stack         <           Resize left   ║         ║
-│         ║1           Pane 1        t           Tile          >           Resize right  ║         ║
-│         ║2           Pane 2        b           Tabs          J           Move down     ║         ║
-│         ║3           Pane 3        Space       Layout        K           Move up       ║         ║
-│         ║4           Pane 4        -/"         SplitH                                  ║         ║
+│         ║l/Right     Focus right   s           Stack         W           Browser       ║         ║
+│         ║1           Pane 1        t           Tile          <           Resize left   ║         ║
+│         ║2           Pane 2        b           Tabs          >           Resize right  ║         ║
+│         ║3           Pane 3        Space       Layout        J           Move down     ║         ║
+│         ║4           Pane 4        -/"         SplitH        K           Move up       ║         ║
 │3270-OIA│║5           Pane 5        |/%         SplitV                                  ║ADY │ INP║
 └─────────╚══════════════════════════════════════════════════════════════════════════════◢═════════◢
