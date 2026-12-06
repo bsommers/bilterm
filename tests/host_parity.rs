@@ -53,7 +53,10 @@ fn api_rpc_serves_a_host() {
 
 #[test]
 fn quick_terminal_owns_a_real_shell() {
-    let h = host();
+    let mut h = host();
+    // The shell spawns lazily on the first toggle (QT1), not at host start.
+    assert!(h.plane.wm.quick_terminal().pane.child_pid().is_none(), "no idle quake shell before first toggle");
+    h.plane.wm.apply(bilterm::action::Action::QuakeToggle).unwrap();
     assert!(h.plane.wm.quick_terminal().pane.child_pid().is_some(), "quake terminal must be a live shell in a host");
 }
 

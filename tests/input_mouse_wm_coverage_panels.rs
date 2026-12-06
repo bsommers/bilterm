@@ -393,17 +393,16 @@ fn quick_terminal_close_and_minimize_badges_hide_it() {
 }
 
 #[test]
-fn quick_terminal_zoom_badge_toggles_between_tall_and_default_height() {
+fn quick_terminal_zoom_badge_toggles_between_full_and_drop() {
+    use bilterm::wm::quick_terminal::QuickPreset;
     let (mut wm, outer) = quick_wm();
-    let initial = wm.quick_terminal().height_pct;
     click_badge(&mut wm, outer, 1);
-    let tall = wm.quick_terminal().height_pct;
-    assert_eq!(tall, 90);
+    assert_eq!(wm.quick_terminal().preset, QuickPreset::Full);
     assert!(wm.quick_terminal().visible);
     let outer = wm.quick_terminal().overlay_rect(AREA);
     click_badge(&mut wm, outer, 1);
+    assert_eq!(wm.quick_terminal().preset, QuickPreset::Drop);
     assert_eq!(wm.quick_terminal().height_pct, 40);
-    let _ = initial;
 }
 
 #[test]
