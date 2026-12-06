@@ -1,4 +1,5 @@
 pub mod agents_gui;
+pub mod app_icon;
 pub mod attention_ui;
 pub mod drag_zones;
 pub mod find_flash;

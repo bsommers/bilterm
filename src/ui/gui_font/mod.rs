@@ -25,7 +25,9 @@ pub mod macos_ct;
 pub const EMBEDDED_APP_ICON_PNG: &[u8] =
     include_bytes!("../../../docs/assets/icons/bilterm-256.png");
 
-/// Sets the running macOS `NSApplication` Dock & Cmd+Tab icon from [`EMBEDDED_APP_ICON_PNG`].
+/// Sets the running macOS `NSApplication` Dock & Cmd+Tab icon from [`EMBEDDED_APP_ICON_PNG`]
+/// (legacy `--gui` and `--thin-gui`). Skipped inside a `.app` bundle, whose `Bilterm.icns`
+/// (`CFBundleIconFile`) has sharper large sizes ([`crate::ui::app_icon::should_set_dock_icon`]).
 #[cfg(target_os = "macos")]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn apply_macos_dock_icon(ns_app: *mut std::ffi::c_void) {
@@ -36,6 +38,10 @@ pub fn apply_macos_dock_icon(ns_app: *mut std::ffi::c_void) {
         fn objc_msgSend();
     }
     if ns_app.is_null() {
+        return;
+    }
+    let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    if !crate::ui::app_icon::should_set_dock_icon(&exe) {
         return;
     }
     unsafe {

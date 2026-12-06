@@ -134,6 +134,7 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
     let title = CString::new("bilterm").unwrap_or_default();
     unsafe {
         (api.x_store_name)(dpy, win, title.as_ptr());
+        super::wm_icon::apply_wm_icon_and_class(&api, dpy, win);
         (api.x_set_wm_protocols)(dpy, win, &mut wm_delete, 1);
         (api.x_select_input)(dpy, win, KEY_PRESS_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK);
         (api.x_map_window)(dpy, win);

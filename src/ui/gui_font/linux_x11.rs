@@ -24,6 +24,7 @@ use crate::ui::renderer::{GuiFrameSurface, GuiWorkspaceRenderer};
 
 /// GUI thin-client spike window (`--thin-gui`, PR 11).
 pub mod thin_x11;
+mod wm_icon;
 
 const KEY_PRESS_MASK: c_long = 1 << 0; const BUTTON_PRESS_MASK: c_long = 1 << 2;
 const BUTTON_RELEASE_MASK: c_long = 1 << 3; const POINTER_MOTION_MASK: c_long = 1 << 6;
@@ -746,6 +747,7 @@ pub fn run_x11_gui_window(mut app: App) -> Result<()> {
     let mut wm_delete = unsafe { (api.x_intern_atom)(dpy, c"WM_DELETE_WINDOW".as_ptr(), 0) };
     unsafe {
         (api.x_store_name)(dpy, win, title.as_ptr());
+        wm_icon::apply_wm_icon_and_class(&api, dpy, win);
         (api.x_set_wm_protocols)(dpy, win, &mut wm_delete, 1);
         (api.x_select_input)(dpy, win, KEY_PRESS_MASK | BUTTON_PRESS_MASK | BUTTON_RELEASE_MASK | POINTER_MOTION_MASK | EXPOSURE_MASK | STRUCTURE_NOTIFY_MASK);
         (api.x_map_window)(dpy, win);

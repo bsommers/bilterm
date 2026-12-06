@@ -31,12 +31,16 @@
 #
 # Output: target/release-dist/<tag>/ (same names the installers expect:
 #   bilterm-<triple>.tar.gz|zip  and  bilterm-<tag>-<triple>.tar.gz|zip)
+# macOS archives also carry Bilterm.app (Info.plist + Bilterm.icns) and icons/; Windows
+# archives carry icons/bilterm.ico (the exe embeds it too, via build.rs).
 # ==============================================================================
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/release-dos.sh
 source "$REPO_ROOT/scripts/lib/release-dos.sh"
+# shellcheck source=lib/release-icons.sh
+source "$REPO_ROOT/scripts/lib/release-icons.sh"
 REPO="${BILTERM_GITHUB_REPO:-bsommers/bilterm}"
 TAG=""; UPLOAD=0; BUILD=1; WIN_TRIPLES=(); DRY=0
 for a in "$@"; do
@@ -94,6 +98,7 @@ pkg_unix() {
         codesign --force --sign - "$DIST/$name/bilterm" >/dev/null 2>&1 || true
     fi
     cp "$WT"/{README.md,LICENSE,CHANGELOG.md} "$DIST/$name/"
+    release_stage_icons "$WT" "$DIST/$name" macos "$TAG"
     tar -czf "$DIST/$name.tar.gz" -C "$DIST" "$name"
     if [[ -n "$alias_n" ]]; then cp "$DIST/$name.tar.gz" "$DIST/$alias_n.tar.gz"; fi
     rm -rf "${DIST:?}/$name"
@@ -107,6 +112,7 @@ pkg_windows() {
     mkdir -p "$DIST/$name"
     cp "$TGT/$triple/release/bilterm.exe" "$DIST/$name/"
     cp "$WT"/{README.md,LICENSE,CHANGELOG.md} "$DIST/$name/"
+    release_stage_icons "$WT" "$DIST/$name" windows "$TAG"
     local d="$DIST"; command -v cygpath >/dev/null && d="$(cygpath -m "$DIST")"   # Git Bash -> native Windows path
     # Zip with '/' separators. First Python that really runs (python3 is often the Microsoft
     # Store stub), else Windows' bsdtar. Never Compress-Archive: PowerShell 5.1 writes '\' names.

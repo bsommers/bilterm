@@ -145,5 +145,27 @@ reset_www
 run_install --dry-run
 if [ $RC -eq 0 ] && [ ! -e "$T/prefix/bin/bilterm" ] && [ ! -f "$T/cargo.called" ]; then ok "--dry-run"; else fail "--dry-run"; fi
 
+# 8. Linux desktop install takes the icons/ dir shipped in the release archive
+if [ "$OSPART" = "unknown-linux-gnu" ]; then
+    reset_www; b="$T/pkg-icons"; mkdir -p "$b/icons" "$R/download/v2.1.0"
+    printf '#!/bin/sh\necho "bilterm 2.1.0"\n' > "$b/bilterm"; chmod +x "$b/bilterm"
+    for sz in 16 24 32 48 64 128 256 512; do printf 'png%s' "$sz" > "$b/icons/bilterm-${sz}.png"; done
+    printf '<svg/>' > "$b/icons/bilterm.svg"
+    tar -czf "$R/download/v2.1.0/${ASSET}" -C "$b" bilterm icons
+    sums "$R/download/v2.1.0"; latest_from v2.1.0
+    rm -rf "${T:?}/home" "${T:?}/prefix"; mkdir -p "$T/home"
+    HOME="$T/home" PATH="$T/fakebin:$PATH" XDG_DATA_HOME="$T/home/share" \
+    BILTERM_RELEASE_BASE_URL="${BASE}/releases" BILTERM_API_BASE_URL="${BASE}/api" \
+        bash "$T/standalone/scripts/install.sh" --prefix "$T/prefix" --force >"$T/out" 2>&1
+    RC=$?
+    H="$T/prefix/share/icons/hicolor"
+    if [ $RC -eq 0 ] && [ "$(cat "$H/16x16/apps/bilterm.png" 2>/dev/null)" = png16 ] \
+        && [ "$(cat "$H/24x24/apps/bilterm.png" 2>/dev/null)" = png24 ] && [ -f "$H/scalable/apps/bilterm.svg" ]; then
+        ok "desktop install uses the archive's icons (incl. small 16/24)"
+    else
+        fail "desktop install uses the archive's icons (incl. small 16/24)"
+    fi
+fi
+
 echo "$((N-FAILS))/$N passed"
 [ "$FAILS" -eq 0 ]

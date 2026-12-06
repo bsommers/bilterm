@@ -195,6 +195,16 @@ TARGET_MAN="${MAN_DIR}/bilterm.1"
 TARGET_DESKTOP="${DESKTOP_DIR}/bilterm.desktop"
 TARGET_ICON="${ICON_DIR}/bilterm.png"
 TARGET_MAC_APP="${MAC_APPS_DIR}/Bilterm.app"
+# App icons: the checkout's docs/assets/icons, or the icons/ dir of a downloaded release
+# archive (fetch_and_install keeps it in ARCHIVE_ICON_DIR until the script exits).
+ARCHIVE_ICON_DIR=""
+icon_src_dir() {
+    if [[ -f "${REPO_ROOT}/docs/assets/icons/bilterm-256.png" ]]; then
+        printf '%s\n' "${REPO_ROOT}/docs/assets/icons"
+    elif [[ -n "$ARCHIVE_ICON_DIR" && -d "$ARCHIVE_ICON_DIR" ]]; then
+        printf '%s\n' "$ARCHIVE_ICON_DIR"
+    fi
+}
 COMP_DIR="${DATA_DIR}/completions"
 
 check_write_access() {
@@ -327,6 +337,13 @@ fetch_and_install() {
         exit 1
     fi
     install_bin_file "$found_bin" "$dest_bin"
+    local archive_icons
+    archive_icons="$(find "$tmp_dir" -type d -name icons | head -n 1 || true)"
+    if [[ -n "$archive_icons" ]]; then
+        ARCHIVE_ICON_DIR="$(mktemp -d)"
+        cp -R "$archive_icons"/. "$ARCHIVE_ICON_DIR"/
+        trap 'rm -rf "$ARCHIVE_ICON_DIR"' EXIT
+    fi
     rm -rf "$tmp_dir"
     return 0
 }
@@ -506,20 +523,20 @@ if [[ "$NO_DESKTOP" -eq 0 ]]; then
         if [[ "$DRY_RUN" -eq 1 ]]; then
             printf '  [dry-run] install desktop launcher "%s"\n' "$TARGET_DESKTOP" >&2
         else
-            if [[ -f "${REPO_ROOT}/docs/assets/icons/bilterm-256.png" ]]; then
-                cp -f "${REPO_ROOT}/docs/assets/icons/bilterm-256.png" "$TARGET_ICON"
-                for sz in 16 32 48 64 128 256 512; do
-                    if [[ -f "${REPO_ROOT}/docs/assets/icons/bilterm-${sz}.png" ]]; then
+            ICON_SRC="$(icon_src_dir)"
+            if [[ -n "$ICON_SRC" ]]; then
+                # 16/24/32 are the simplified small-size artwork; the rest is the full icon.
+                cp -f "${ICON_SRC}/bilterm-256.png" "$TARGET_ICON"
+                for sz in 16 24 32 48 64 128 256 512; do
+                    if [[ -f "${ICON_SRC}/bilterm-${sz}.png" ]]; then
                         mkdir -p "${SHARE_ROOT}/icons/hicolor/${sz}x${sz}/apps"
-                        cp -f "${REPO_ROOT}/docs/assets/icons/bilterm-${sz}.png" "${SHARE_ROOT}/icons/hicolor/${sz}x${sz}/apps/bilterm.png"
+                        cp -f "${ICON_SRC}/bilterm-${sz}.png" "${SHARE_ROOT}/icons/hicolor/${sz}x${sz}/apps/bilterm.png"
                     fi
                 done
-                if [[ -f "${REPO_ROOT}/docs/assets/icons/bilterm.svg" ]]; then
+                if [[ -f "${ICON_SRC}/bilterm.svg" ]]; then
                     mkdir -p "${SHARE_ROOT}/icons/hicolor/scalable/apps"
-                    cp -f "${REPO_ROOT}/docs/assets/icons/bilterm.svg" "${SHARE_ROOT}/icons/hicolor/scalable/apps/bilterm.svg"
+                    cp -f "${ICON_SRC}/bilterm.svg" "${SHARE_ROOT}/icons/hicolor/scalable/apps/bilterm.svg"
                 fi
-            elif [[ -f "${REPO_ROOT}/docs/assets/bilterm-logo.png" ]]; then
-                cp -f "${REPO_ROOT}/docs/assets/bilterm-logo.png" "$TARGET_ICON"
             fi
             if ! "$TARGET_BIN" --desktop-file > "$TARGET_DESKTOP" 2>/dev/null; then
                 cat > "$TARGET_DESKTOP" <<DESK_EOF
@@ -555,8 +572,9 @@ DESK_EOF
         if [[ "$DRY_RUN" -eq 1 ]]; then
             printf '  [dry-run] create macOS app bundle "%s"\n' "$TARGET_MAC_APP" >&2
         else
-            if [[ -f "${REPO_ROOT}/docs/assets/icons/bilterm.icns" ]]; then
-                cp -f "${REPO_ROOT}/docs/assets/icons/bilterm.icns" "${TARGET_MAC_APP}/Contents/Resources/Bilterm.icns"
+            ICON_SRC="$(icon_src_dir)"
+            if [[ -n "$ICON_SRC" && -f "${ICON_SRC}/bilterm.icns" ]]; then
+                cp -f "${ICON_SRC}/bilterm.icns" "${TARGET_MAC_APP}/Contents/Resources/Bilterm.icns"
             fi
             cat > "${TARGET_MAC_APP}/Contents/Info.plist" <<PLIST_EOF
 <?xml version="1.0" encoding="UTF-8"?>
