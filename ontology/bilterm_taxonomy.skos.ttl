@@ -1,0 +1,195 @@
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix skos:    <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix bilterm: <https://w3id.org/bilterm/onto#> .
+@prefix tax:     <https://w3id.org/bilterm/onto/taxonomy#> .
+
+# =============================================================================
+# Tier 4: SKOS taxonomy for bilterm hierarchy levels, group kinds, team roles,
+# agent kinds, agent states, member forms and group operations.
+# Concepts point at their tier 3 class with rdfs:seeAlso where one exists.
+# =============================================================================
+
+<https://w3id.org/bilterm/onto/taxonomy> a owl:Ontology ;
+    owl:imports <https://w3id.org/bilterm/onto> ;
+    owl:versionInfo "0.1.0" ;
+    rdfs:label "Bilterm taxonomy (tier 4, SKOS)" .
+
+tax:scheme a skos:ConceptScheme ;
+    skos:prefLabel "Bilterm taxonomy"@en ;
+    dcterms:description "Controlled vocabularies used in bilterm group, team and agent wire formats."@en ;
+    skos:hasTopConcept tax:HierarchyLevel , tax:GroupKind , tax:TeamRoleKind , tax:AgentKind ,
+        tax:AgentState , tax:MemberForm , tax:GroupOperation .
+
+# --- Hierarchy levels: the coordinate tuple plus the grouping overlay --------
+
+tax:HierarchyLevel a skos:Concept ; skos:inScheme tax:scheme ; skos:topConceptOf tax:scheme ;
+    skos:prefLabel "hierarchy level"@en ;
+    skos:definition "A level of bilterm's addressing hierarchy D:(W,S,Y,P), or of the group overlay."@en .
+
+tax:level-daemon a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:HierarchyLevel ;
+    skos:prefLabel "daemon"@en ; skos:notation "D" ; rdfs:seeAlso bilterm:BiltermDaemon ;
+    skos:definition "Coordinate level D: one bilterm host."@en .
+tax:level-workspace a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:HierarchyLevel ;
+    skos:prefLabel "workspace"@en ; skos:notation "W" ; rdfs:seeAlso bilterm:Workspace ;
+    skos:definition "Coordinate level W: one window manager."@en .
+tax:level-session a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:HierarchyLevel ;
+    skos:prefLabel "session"@en ; skos:notation "S" ; rdfs:seeAlso bilterm:Session ;
+    skos:definition "Coordinate level S: a named arrangement of windows."@en .
+tax:level-window a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:HierarchyLevel ;
+    skos:prefLabel "window"@en ; skos:notation "Y" ; rdfs:seeAlso bilterm:Window ;
+    skos:definition "Coordinate level Y: one composite pane on screen."@en .
+tax:level-pane a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:HierarchyLevel ;
+    skos:prefLabel "pane"@en ; skos:notation "P" ; rdfs:seeAlso bilterm:Pane ;
+    skos:definition "Coordinate level P: a tmux pane inside a linked window, or the implicit single pane."@en .
+tax:level-group a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:HierarchyLevel ;
+    skos:prefLabel "group"@en ; rdfs:seeAlso bilterm:AgentGroup ;
+    skos:definition "Overlay level: any group or team of terminals, nested to any allowed depth."@en .
+tax:level-grouping-session a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:HierarchyLevel ;
+    skos:prefLabel "grouping session"@en ; rdfs:seeAlso bilterm:AgentGroupingSession ;
+    skos:definition "Overlay level: the root of a daemon's group tree."@en .
+
+# --- Group kinds ---------------------------------------------------------------
+
+tax:GroupKind a skos:Concept ; skos:inScheme tax:scheme ; skos:topConceptOf tax:scheme ;
+    skos:prefLabel "group kind"@en ; rdfs:seeAlso bilterm:AgentGroup ;
+    skos:definition "A display and filtering label for a group."@en .
+
+tax:kind-adhoc a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:GroupKind ;
+    skos:prefLabel "ad hoc"@en ; skos:notation "adhoc" ;
+    skos:definition "A user-made set of terminals with no further meaning."@en .
+tax:kind-project a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:GroupKind ;
+    skos:prefLabel "project"@en ; skos:notation "project" ;
+    skos:definition "Terminals working on the same repository or directory."@en .
+tax:kind-wave a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:GroupKind ;
+    skos:prefLabel "wave"@en ; skos:notation "wave" ; rdfs:seeAlso bilterm:SwarmRun ;
+    skos:definition "Terminals running the nodes of one swarm wave."@en .
+tax:kind-swarm a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:GroupKind ;
+    skos:prefLabel "swarm"@en ; skos:notation "swarm" ; rdfs:seeAlso bilterm:SwarmRun ;
+    skos:definition "Terminals of one swarm run; its waves are subgroups."@en .
+tax:kind-team a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:GroupKind ;
+    skos:prefLabel "team"@en ; skos:notation "team" ; rdfs:seeAlso bilterm:Team ;
+    skos:definition "A group with a charter and roles."@en .
+tax:kind-grouping-session a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:GroupKind ;
+    skos:prefLabel "grouping session"@en ; skos:notation "grouping-session" ; rdfs:seeAlso bilterm:AgentGroupingSession ;
+    skos:definition "The root group of a daemon."@en .
+
+# --- Team roles ------------------------------------------------------------------
+
+tax:TeamRoleKind a skos:Concept ; skos:inScheme tax:scheme ; skos:topConceptOf tax:scheme ;
+    skos:prefLabel "team role"@en ; rdfs:seeAlso bilterm:TeamRole ;
+    skos:definition "A role a member can hold within one team."@en .
+
+tax:role-lead a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:TeamRoleKind ;
+    skos:prefLabel "lead"@en ; skos:altLabel "arbiter"@en ; skos:notation "lead" ; rdfs:seeAlso bilterm:LeadRole ;
+    skos:definition "Arbitrates the team; exactly one per team."@en .
+tax:role-worker a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:TeamRoleKind ;
+    skos:prefLabel "worker"@en ; skos:notation "worker" ; rdfs:seeAlso bilterm:WorkerRole ;
+    skos:definition "Carries out dispatched work."@en .
+tax:role-reviewer a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:TeamRoleKind ;
+    skos:prefLabel "reviewer"@en ; skos:notation "reviewer" ; rdfs:seeAlso bilterm:ReviewerRole ;
+    skos:definition "Adversarially reviews submitted work."@en .
+tax:role-observer a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:TeamRoleKind ;
+    skos:prefLabel "observer"@en ; skos:notation "observer" ; rdfs:seeAlso bilterm:ObserverRole ;
+    skos:definition "Read-only; never a write target."@en .
+
+# --- Agent kinds (open list: any [agents.<name>] profile adds a kind) ------------
+
+tax:AgentKind a skos:Concept ; skos:inScheme tax:scheme ; skos:topConceptOf tax:scheme ;
+    skos:prefLabel "agent kind"@en ; rdfs:seeAlso bilterm:AgentProfile ;
+    skos:definition "The kind of program in a pane, given by the matching agent profile name. The list is open: a user profile adds a kind with notation equal to its profile name."@en .
+
+tax:agent-claude a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:AgentKind ;
+    skos:prefLabel "claude"@en ; skos:notation "claude" ;
+    skos:definition "Claude Code agent profile."@en .
+tax:agent-codex a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:AgentKind ;
+    skos:prefLabel "codex"@en ; skos:notation "codex" ;
+    skos:definition "Codex CLI agent profile."@en .
+tax:agent-gemini a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:AgentKind ;
+    skos:prefLabel "gemini"@en ; skos:notation "gemini" ;
+    skos:definition "Gemini CLI agent profile."@en .
+tax:agent-custom a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:AgentKind ;
+    skos:prefLabel "custom profile"@en ; skos:notation "custom" ;
+    skos:definition "Placeholder for a user-defined agent profile; exports use the profile name as notation."@en .
+tax:agent-none a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:AgentKind ;
+    skos:prefLabel "no agent (shell)"@en ; skos:notation "shell" ;
+    skos:definition "A pane with no detected agent: a shell or another program."@en .
+
+# --- Agent states -------------------------------------------------------------------
+
+tax:AgentState a skos:Concept ; skos:inScheme tax:scheme ; skos:topConceptOf tax:scheme ;
+    skos:prefLabel "agent state"@en ; rdfs:seeAlso bilterm:AgentActivityQuality ;
+    skos:definition "Detected activity state of an agent; ordered for rollups errored > blocked > done > working > idle."@en .
+
+tax:state-attention a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:AgentState ;
+    skos:prefLabel "attention"@en ; rdfs:seeAlso bilterm:AttentionDemandingQuality ;
+    skos:definition "States that want a human or the lead."@en .
+tax:state-errored a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:state-attention ;
+    skos:prefLabel "errored"@en ; skos:notation "errored" ; rdfs:seeAlso bilterm:ErroredQuality ;
+    skos:definition "Last turn ended in an error. Rollup rank 1."@en .
+tax:state-blocked a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:state-attention ;
+    skos:prefLabel "blocked"@en ; skos:notation "blocked" ; rdfs:seeAlso bilterm:BlockedQuality ;
+    skos:definition "Waiting on an approval or question. Rollup rank 2."@en .
+tax:state-done a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:state-attention ;
+    skos:prefLabel "done"@en ; skos:notation "done" ; rdfs:seeAlso bilterm:DoneQuality ;
+    skos:definition "Finished and reported completion. Rollup rank 3."@en .
+tax:state-working a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:AgentState ;
+    skos:prefLabel "working"@en ; skos:notation "working" ; rdfs:seeAlso bilterm:WorkingQuality ;
+    skos:definition "Producing output or running tools. Rollup rank 4."@en .
+tax:state-idle a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:AgentState ;
+    skos:prefLabel "idle"@en ; skos:notation "idle" ; rdfs:seeAlso bilterm:IdleQuality ;
+    skos:definition "Waiting for input. Rollup rank 5."@en .
+
+# --- Member forms -------------------------------------------------------------------
+
+tax:MemberForm a skos:Concept ; skos:inScheme tax:scheme ; skos:topConceptOf tax:scheme ;
+    skos:prefLabel "member form"@en ;
+    skos:definition "How a group names a member."@en .
+
+tax:member-pane-key a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:MemberForm ;
+    skos:prefLabel "pane key (static)"@en ; skos:notation "pane_key" ; rdfs:seeAlso bilterm:PaneKey ;
+    skos:definition "One exact pane; goes stale when the pane closes or the host restarts."@en .
+tax:member-coord a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:MemberForm ;
+    skos:prefLabel "coordinate pattern"@en ; skos:notation "coord" ; rdfs:seeAlso bilterm:CoordinateSelector ;
+    skos:definition "Panes matching a coordinate with wildcards."@en .
+tax:member-agent-kind a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:MemberForm ;
+    skos:prefLabel "agent kind"@en ; skos:notation "agent_kind" ; rdfs:seeAlso bilterm:AgentKindSelector ;
+    skos:definition "Panes running an agent of one kind."@en .
+tax:member-agent-name a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:MemberForm ;
+    skos:prefLabel "agent name"@en ; skos:notation "agent_name" ; rdfs:seeAlso bilterm:AgentNameSelector ;
+    skos:definition "The pane registered under one agent-mail name."@en .
+tax:member-agent-state a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:MemberForm ;
+    skos:prefLabel "agent state filter"@en ; skos:notation "agent_state" ;
+    skos:definition "Narrows another selector by state; never a selector on its own."@en .
+tax:member-group-ref a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:MemberForm ;
+    skos:prefLabel "group reference"@en ; skos:notation "group_ref" ; rdfs:seeAlso bilterm:GroupRefSelector ;
+    skos:definition "The resolved members of another group, by reference."@en .
+tax:member-subgroup a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:MemberForm ;
+    skos:prefLabel "subgroup"@en ; skos:notation "subgroup" ;
+    skos:definition "A group nested in this one (containment, single parent)."@en .
+
+# --- Group operations ---------------------------------------------------------------
+
+tax:GroupOperation a skos:Concept ; skos:inScheme tax:scheme ; skos:topConceptOf tax:scheme ;
+    skos:prefLabel "group operation"@en ; rdfs:seeAlso bilterm:Action ;
+    skos:definition "An operation that applies to any node (pane or group)."@en .
+
+tax:op-read a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:GroupOperation ;
+    skos:prefLabel "read operation"@en ;
+    skos:definition "Never writes to a terminal; no confirmation."@en .
+tax:op-write a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:GroupOperation ;
+    skos:prefLabel "write fan-out operation"@en ; rdfs:seeAlso bilterm:FanoutPlan ;
+    skos:definition "Delivers to terminals; plan, confirm and caps apply."@en .
+
+tax:op-status a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:op-read ; skos:prefLabel "status"@en ; skos:notation "status" ; skos:definition "Rollup of member states."@en .
+tax:op-events a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:op-read ; skos:prefLabel "events"@en ; skos:notation "events" ; skos:definition "Agent events filtered by group."@en .
+tax:op-focus a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:op-read ; skos:prefLabel "focus"@en ; skos:notation "focus" ; skos:definition "Focus the first attention member."@en .
+tax:op-reveal a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:op-read ; skos:prefLabel "reveal"@en ; skos:notation "reveal" ; skos:definition "Show where the members are."@en .
+tax:op-layout a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:op-read ; skos:prefLabel "layout"@en ; skos:notation "layout" ; skos:definition "Transient tiled view of the members."@en .
+tax:op-export a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:op-read ; skos:prefLabel "export"@en ; skos:notation "export" ; skos:definition "Serialize as JSON, JSON-LD, Turtle or Cypher."@en .
+tax:op-send a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:op-write ; skos:prefLabel "send"@en ; skos:notation "send" ; skos:definition "Send text or keys to each member."@en .
+tax:op-prompt a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:op-write ; skos:prefLabel "prompt"@en ; skos:notation "prompt" ; skos:definition "Prompt each member agent."@en .
+tax:op-interrupt a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:op-write ; skos:prefLabel "interrupt"@en ; skos:notation "interrupt" ; skos:definition "Interrupt each member agent."@en .
+tax:op-mail a skos:Concept ; skos:inScheme tax:scheme ; skos:broader tax:op-write ; skos:prefLabel "mail"@en ; skos:notation "mail" ; skos:definition "Mail each named member agent."@en .

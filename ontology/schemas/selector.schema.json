@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://w3id.org/bilterm/onto/schemas/0.1.0/selector.schema.json",
+  "title": "bilterm membership selector",
+  "description": "Dynamic group member. Fields inside one selector are AND-ed; a group's selectors are OR-ed. agent_state is a filter and never valid alone. Ontology class: bilterm:MembershipSelector.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "coord": {
+      "description": "Coordinate pattern (bilterm:CoordinateSelector); colon path or tuple form, '*' or omitted level = wildcard.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9_.:%#*(),= -]+$"
+    },
+    "agent_kind": {
+      "description": "Agent profile name (bilterm:AgentKindSelector); taxonomy tax:AgentKind notation.",
+      "$ref": "#/$defs/safe_name"
+    },
+    "agent_name": {
+      "description": "Agent-mail name (bilterm:AgentNameSelector).",
+      "$ref": "#/$defs/safe_name"
+    },
+    "agent_state": {
+      "description": "Filter on detected state; taxonomy tax:AgentState notation.",
+      "enum": ["working", "blocked", "idle", "done", "errored", "attention"]
+    },
+    "group_ref": {
+      "description": "Path of another group in the same grouping session (bilterm:GroupRefSelector).",
+      "$ref": "#/$defs/group_path"
+    }
+  },
+  "anyOf": [
+    { "required": ["coord"] },
+    { "required": ["agent_kind"] },
+    { "required": ["agent_name"] },
+    { "required": ["group_ref"] }
+  ],
+  "$defs": {
+    "safe_name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "not": { "enum": [".", ".."] }
+    },
+    "group_path": {
+      "type": "string",
+      "maxLength": 520,
+      "pattern": "^[A-Za-z0-9._-]{1,64}(/[A-Za-z0-9._-]{1,64}){0,7}$",
+      "not": { "pattern": "(^|/)\\.{1,2}(/|$)" }
+    }
+  }
+}

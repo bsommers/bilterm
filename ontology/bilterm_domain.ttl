@@ -1,0 +1,707 @@
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos:    <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix bfo:     <http://purl.obolibrary.org/obo/BFO_> .
+@prefix cco:     <http://www.ontologyrepository.com/CommonCoreOntologies/> .
+@prefix bilterm: <https://w3id.org/bilterm/onto#> .
+
+# =============================================================================
+# Tier 3: bilterm domain ontology.
+# Tier 1 (BFO 2020) and tier 2 (Common Core Ontologies mid-level) are imported by
+# IRI, not vendored. Every bfo: and cco: term used here is declared in the
+# normative files of the DarkOS 4-tier realist framework; see ontology/README.md
+# for the IRI mapping and for the published CCO 2.0 equivalents.
+# =============================================================================
+
+<https://w3id.org/bilterm/onto> a owl:Ontology ;
+    owl:imports <http://purl.obolibrary.org/obo/bfo.owl> ,
+                <http://www.ontologyrepository.com/CommonCoreOntologies/MidLevelOntology> ;
+    owl:versionIRI <https://w3id.org/bilterm/onto/0.1.0> ;
+    owl:versionInfo "0.1.0" ;
+    rdfs:label "Bilterm domain ontology (tier 3)" ;
+    dcterms:description "Realist domain ontology for the bilterm terminal multiplexer: runtime artifacts (daemon, workspace, session, window, pane, PTY), terminal processes, AI coding agents, agent groups, teams, roles, states and the information content entities bilterm exchanges (coordinates, pane keys, selectors, actions, mail, events)." ;
+    dcterms:license <https://opensource.org/licenses/MIT> .
+
+bilterm:ontologyVersion a owl:AnnotationProperty ;
+    rdfs:label "ontology version" ;
+    skos:definition "Version of the bilterm ontology an exported graph conforms to." .
+
+# -----------------------------------------------------------------------------
+# Runtime artifacts (material entities: the configured portion of a computing
+# device that functions as the named software thing while it runs).
+# -----------------------------------------------------------------------------
+
+bilterm:RuntimeArtifact a owl:Class ;
+    rdfs:subClassOf cco:Artifact ;
+    rdfs:label "bilterm runtime artifact" ;
+    skos:definition "An artifact that exists while a bilterm host process runs: the portion of a computing device configured by bilterm to function as a daemon, workspace, session, window or pane." .
+
+bilterm:BiltermDaemon a owl:Class ;
+    rdfs:subClassOf cco:SoftwareSystem ;
+    rdfs:label "bilterm daemon" ;
+    skos:altLabel "bilterm host" ;
+    skos:definition "A running bilterm host (coordinate level D) that owns a JSON-RPC endpoint and, when started with host PTYs, the pseudo-terminals of its panes." .
+
+bilterm:Workspace a owl:Class ;
+    rdfs:subClassOf bilterm:RuntimeArtifact ;
+    rdfs:label "workspace" ;
+    skos:definition "A runtime artifact (coordinate level W) consisting of one window manager instance and everything it manages." .
+
+bilterm:Session a owl:Class ;
+    rdfs:subClassOf bilterm:RuntimeArtifact ;
+    rdfs:label "session" ;
+    skos:definition "A runtime artifact (coordinate level S): a named arrangement of windows within a workspace, live or parked." .
+
+bilterm:Window a owl:Class ;
+    rdfs:subClassOf bilterm:RuntimeArtifact ;
+    rdfs:label "window" ;
+    skos:definition "A runtime artifact (coordinate level Y) that frames one composite pane on screen and is addressed as y<pane id>." .
+
+bilterm:Pane a owl:Class ;
+    rdfs:subClassOf bilterm:RuntimeArtifact ;
+    rdfs:label "pane" ;
+    skos:altLabel "terminal" , "composite pane" ;
+    skos:definition "The atomic managed unit of bilterm: one terminal surface bound to one pseudo-terminal, with its output canvas, floating prompt and status line; identified by a pane key." ;
+    owl:disjointWith bilterm:AgentGroup .
+
+bilterm:TmuxPane a owl:Class ;
+    rdfs:subClassOf bilterm:Pane ;
+    rdfs:label "tmux pane" ;
+    skos:definition "A pane that is a tmux pane (coordinate level P, %N) inside a tmux-linked window." .
+
+bilterm:PseudoTerminal a owl:Class ;
+    rdfs:subClassOf cco:Artifact ;
+    rdfs:label "pseudo-terminal" ;
+    skos:altLabel "PTY" ;
+    skos:definition "An operating-system pseudo-terminal device pair (master and slave) through which a pane exchanges bytes with the processes running in it." .
+
+bilterm:Worktree a owl:Class ;
+    rdfs:subClassOf cco:InformationBearingArtifact ;
+    rdfs:label "git worktree" ;
+    skos:definition "A filesystem directory checked out from a git repository, bearing the working copy a swarm node or agent edits." .
+
+bilterm:ChatBridge a owl:Class ;
+    rdfs:subClassOf cco:SoftwareSystem ;
+    rdfs:label "chat bridge" ;
+    skos:definition "A running bilterm bridge client that relays agent alerts to a chat platform and lowers allowlisted chat commands to bilterm RPC calls." .
+
+# -----------------------------------------------------------------------------
+# Agents
+# -----------------------------------------------------------------------------
+
+bilterm:AIAgent a owl:Class ;
+    rdfs:subClassOf cco:AutonomousSoftwareAgent ;
+    rdfs:label "AI coding agent" ;
+    skos:definition "An autonomous software agent (for example claude, codex or gemini) running in a pane, whose kind is given by the matching agent profile." .
+
+bilterm:HumanOperator a owl:Class ;
+    rdfs:subClassOf cco:Person ;
+    rdfs:label "human operator" ;
+    skos:definition "A person who drives a pane directly, for example the lead or observer of a team." .
+
+# -----------------------------------------------------------------------------
+# Groups, teams and the grouping session (object aggregates)
+# -----------------------------------------------------------------------------
+
+bilterm:AgentGroup a owl:Class ;
+    rdfs:subClassOf bfo:0000040 ;
+    rdfs:label "agent group" ;
+    skos:altLabel "group" ;
+    skos:definition "A material entity that is an aggregate of one or more panes (and the agents and processes in them) and of other agent groups, determined by static pane keys and dynamic membership selectors." .
+
+bilterm:Team a owl:Class ;
+    rdfs:subClassOf bilterm:AgentGroup ;
+    rdfs:label "team" ;
+    skos:definition "An agent group that has a team charter and whose members bear team roles, exactly one of which is a lead role." .
+
+bilterm:AgentGroupingSession a owl:Class ;
+    rdfs:subClassOf bilterm:AgentGroup ;
+    rdfs:label "agent grouping session" ;
+    skos:definition "The top-level agent group of one bilterm daemon: the root of a tree of groups and teams, overlaid on the daemon's workspaces and sessions." .
+
+# -----------------------------------------------------------------------------
+# Roles (realizable entities borne by agents or panes, scoped to one team)
+# -----------------------------------------------------------------------------
+
+bilterm:TeamRole a owl:Class ;
+    rdfs:subClassOf cco:AgentRole ;
+    rdfs:label "team role" ;
+    skos:definition "An agent role that inheres in the agent of a pane (or in the pane) because it was assigned to it within one team." .
+
+bilterm:LeadRole a owl:Class ;
+    rdfs:subClassOf bilterm:TeamRole ;
+    rdfs:label "lead role" ;
+    skos:altLabel "arbiter role" ;
+    skos:definition "A team role whose bearer arbitrates the team: dispatches bounded work, evaluates results and decides; exactly one per team." ;
+    owl:disjointWith bilterm:WorkerRole , bilterm:ReviewerRole , bilterm:ObserverRole .
+
+bilterm:WorkerRole a owl:Class ;
+    rdfs:subClassOf bilterm:TeamRole ;
+    rdfs:label "worker role" ;
+    skos:definition "A team role whose bearer carries out work dispatched by the lead in isolation and reports results back." ;
+    owl:disjointWith bilterm:ReviewerRole , bilterm:ObserverRole .
+
+bilterm:ReviewerRole a owl:Class ;
+    rdfs:subClassOf bilterm:TeamRole ;
+    rdfs:label "reviewer role" ;
+    skos:definition "A team role whose bearer adversarially reviews work submitted to the lead." ;
+    owl:disjointWith bilterm:ObserverRole .
+
+bilterm:ObserverRole a owl:Class ;
+    rdfs:subClassOf bilterm:TeamRole ;
+    rdfs:label "observer role" ;
+    skos:definition "A team role whose bearer receives team status and events but is never a target of team write operations." .
+
+# -----------------------------------------------------------------------------
+# Qualities (agent activity states, pane protection)
+# -----------------------------------------------------------------------------
+
+bilterm:AgentActivityQuality a owl:Class ;
+    rdfs:subClassOf cco:Quality ;
+    rdfs:label "agent activity quality" ;
+    skos:altLabel "agent state" ;
+    skos:definition "A quality of an AI agent that bilterm detects from its pane: working, blocked, idle, done or errored." .
+
+bilterm:WorkingQuality a owl:Class ;
+    rdfs:subClassOf bilterm:AgentActivityQuality ;
+    rdfs:label "working" ;
+    skos:definition "An agent activity quality of an agent that is producing output or executing tools." .
+
+bilterm:IdleQuality a owl:Class ;
+    rdfs:subClassOf bilterm:AgentActivityQuality ;
+    rdfs:label "idle" ;
+    skos:definition "An agent activity quality of an agent that waits for input without asking for anything." .
+
+bilterm:AttentionDemandingQuality a owl:Class ;
+    rdfs:subClassOf bilterm:AgentActivityQuality ;
+    rdfs:label "attention-demanding" ;
+    skos:definition "An agent activity quality that calls for a human or lead: blocked, errored or done." .
+
+bilterm:BlockedQuality a owl:Class ;
+    rdfs:subClassOf bilterm:AttentionDemandingQuality ;
+    rdfs:label "blocked" ;
+    skos:definition "An attention-demanding quality of an agent that waits on an approval or question." .
+
+bilterm:ErroredQuality a owl:Class ;
+    rdfs:subClassOf bilterm:AttentionDemandingQuality ;
+    rdfs:label "errored" ;
+    skos:definition "An attention-demanding quality of an agent whose last turn ended in an error." .
+
+bilterm:DoneQuality a owl:Class ;
+    rdfs:subClassOf bilterm:AttentionDemandingQuality ;
+    rdfs:label "done" ;
+    skos:definition "An attention-demanding quality of an agent that finished its task and reported completion." .
+
+bilterm:PaneProtectionQuality a owl:Class ;
+    rdfs:subClassOf cco:Quality ;
+    rdfs:label "pane protection quality" ;
+    skos:definition "A quality of a pane that makes bilterm refuse to write into it." .
+
+bilterm:ReadOnlyProtQuality a owl:Class ;
+    rdfs:subClassOf bilterm:PaneProtectionQuality ;
+    rdfs:label "read-only (PROT)" ;
+    skos:definition "A pane protection quality of a pane locked read-only by the user." .
+
+bilterm:EchoLockQuality a owl:Class ;
+    rdfs:subClassOf bilterm:PaneProtectionQuality ;
+    rdfs:label "echo lock" ;
+    skos:definition "A pane protection quality of a pane whose terminal has echo off, typically at a password prompt." .
+
+# -----------------------------------------------------------------------------
+# Processes and process boundaries
+# -----------------------------------------------------------------------------
+
+bilterm:DaemonProcess a owl:Class ;
+    rdfs:subClassOf cco:AutomatedProcess ;
+    rdfs:label "daemon process" ;
+    skos:definition "An automated process in which a bilterm daemon serves panes and RPC clients from start to exit." .
+
+bilterm:TerminalProcess a owl:Class ;
+    rdfs:subClassOf cco:AutomatedProcess ;
+    rdfs:label "terminal process" ;
+    skos:definition "An automated process of an operating-system program that runs attached to the slave side of a pane's pseudo-terminal." .
+
+bilterm:ShellProcess a owl:Class ;
+    rdfs:subClassOf bilterm:TerminalProcess ;
+    rdfs:label "shell process" ;
+    skos:definition "A terminal process of a command shell." .
+
+bilterm:AgentProcess a owl:Class ;
+    rdfs:subClassOf bilterm:TerminalProcess ;
+    rdfs:label "agent process" ;
+    skos:definition "A terminal process of an AI coding agent program, in which the agent participates." .
+
+bilterm:AgentRun a owl:Class ;
+    rdfs:subClassOf cco:Act ;
+    rdfs:label "agent run" ;
+    skos:definition "An act of an AI agent pursuing a task in a pane, made of turns." .
+
+bilterm:AgentTurn a owl:Class ;
+    rdfs:subClassOf cco:ProcessStep ;
+    rdfs:label "agent turn" ;
+    skos:definition "A process step of an agent run from one prompt to the agent's next stop." .
+
+bilterm:AgentStateTransition a owl:Class ;
+    rdfs:subClassOf bfo:0000035 ;
+    rdfs:label "agent state transition" ;
+    skos:definition "A process boundary at which an agent's activity quality changes from one determinate to another." .
+
+bilterm:ActionApplication a owl:Class ;
+    rdfs:subClassOf cco:Act ;
+    rdfs:label "action application" ;
+    skos:definition "An act in which a bilterm window manager applies one action, whatever surface the action came from." .
+
+bilterm:FanoutExecution a owl:Class ;
+    rdfs:subClassOf cco:Act ;
+    rdfs:label "fan-out execution" ;
+    skos:definition "An act that delivers one write operation to every target of a confirmed fan-out plan, one target at a time." .
+
+bilterm:SwarmRun a owl:Class ;
+    rdfs:subClassOf cco:AutomatedProcess ;
+    rdfs:label "swarm run" ;
+    skos:definition "An automated process that schedules the nodes of a swarm plan in waves over git worktrees." .
+
+bilterm:SwarmNodeRun a owl:Class ;
+    rdfs:subClassOf cco:ProcessStep ;
+    rdfs:label "swarm node run" ;
+    skos:definition "A process step of a swarm run that executes one swarm plan node in its worktree." .
+
+bilterm:ChatBridgeProcess a owl:Class ;
+    rdfs:subClassOf cco:AutomatedProcess ;
+    rdfs:label "chat bridge process" ;
+    skos:definition "An automated process in which a chat bridge relays alerts and commands between a chat platform and a bilterm daemon." .
+
+# -----------------------------------------------------------------------------
+# Information content entities
+# -----------------------------------------------------------------------------
+
+bilterm:Coordinate a owl:Class ;
+    rdfs:subClassOf cco:DesignativeInformationContentEntity ;
+    rdfs:label "coordinate" ;
+    skos:definition "A designative ICE of the form D:(W,S,Y,P) that designates a pane or window by its place in the daemon, workspace, session, window, pane hierarchy." .
+
+bilterm:PaneKey a owl:Class ;
+    rdfs:subClassOf cco:DesignativeInformationContentEntity ;
+    rdfs:label "pane key" ;
+    skos:definition "A designative ICE <instance>.<pane id>.<generation> that designates exactly one pane object of one host process and designates nothing once that pane is gone." .
+
+bilterm:MembershipSelector a owl:Class ;
+    rdfs:subClassOf cco:DesignativeInformationContentEntity ;
+    rdfs:label "membership selector" ;
+    skos:definition "A designative ICE that designates the panes that are members of a group at the time it is evaluated." .
+
+bilterm:CoordinateSelector a owl:Class ;
+    rdfs:subClassOf bilterm:MembershipSelector ;
+    rdfs:label "coordinate selector" ;
+    skos:definition "A membership selector given as a coordinate pattern in which unspecified levels are wildcards." .
+
+bilterm:AgentKindSelector a owl:Class ;
+    rdfs:subClassOf bilterm:MembershipSelector ;
+    rdfs:label "agent kind selector" ;
+    skos:definition "A membership selector that designates the panes running an agent of one agent kind." .
+
+bilterm:AgentNameSelector a owl:Class ;
+    rdfs:subClassOf bilterm:MembershipSelector ;
+    rdfs:label "agent name selector" ;
+    skos:definition "A membership selector that designates the pane registered under one agent-mail name." .
+
+bilterm:GroupRefSelector a owl:Class ;
+    rdfs:subClassOf bilterm:MembershipSelector ;
+    rdfs:label "group reference selector" ;
+    skos:definition "A membership selector that designates the resolved members of another group without making that group a subgroup." .
+
+bilterm:RebindHint a owl:Class ;
+    rdfs:subClassOf cco:DescriptiveInformationContentEntity ;
+    rdfs:label "rebind hint" ;
+    skos:definition "A descriptive ICE recording the last coordinate, agent name, agent kind and title of a static member, used to propose a new pane after its pane key went stale." .
+
+bilterm:GroupSpecification a owl:Class ;
+    rdfs:subClassOf cco:DirectiveInformationContentEntity ;
+    rdfs:label "group specification" ;
+    skos:definition "A directive ICE, persisted and exchanged by bilterm, that prescribes the path, kind, static members, selectors and subgroups of an agent group." .
+
+bilterm:TeamCharter a owl:Class ;
+    rdfs:subClassOf cco:DirectiveInformationContentEntity ;
+    rdfs:label "team charter" ;
+    skos:definition "A directive ICE stating the goal of a team and optional links to the issue, plan or branch it serves." .
+
+bilterm:SessionSpecification a owl:Class ;
+    rdfs:subClassOf cco:DirectiveInformationContentEntity ;
+    rdfs:label "session specification" ;
+    skos:definition "A directive ICE (a saved session file) that prescribes the windows and layout a session is restored with." .
+
+bilterm:AgentProfile a owl:Class ;
+    rdfs:subClassOf cco:DirectiveInformationContentEntity ;
+    rdfs:label "agent profile" ;
+    skos:definition "A directive ICE (an [agents.<name>] configuration table) that prescribes how bilterm detects and treats one agent kind." .
+
+bilterm:Action a owl:Class ;
+    rdfs:subClassOf cco:DirectiveInformationContentEntity ;
+    rdfs:label "action" ;
+    skos:definition "A directive ICE that prescribes one window-manager operation; every key binding, colon command, palette entry, RPC call and MCP tool call lowers to one." .
+
+bilterm:ColonCommand a owl:Class ;
+    rdfs:subClassOf cco:DirectiveInformationContentEntity ;
+    rdfs:label "colon command" ;
+    skos:definition "A directive ICE in the bilterm command grammar (:verb args) that lowers to an action." .
+
+bilterm:FanoutPlan a owl:Class ;
+    rdfs:subClassOf cco:DirectiveInformationContentEntity ;
+    rdfs:label "fan-out plan" ;
+    skos:definition "A directive ICE that prescribes one write operation over a frozen list of pane keys and expires unless confirmed." .
+
+bilterm:SwarmPlan a owl:Class ;
+    rdfs:subClassOf cco:DirectiveInformationContentEntity ;
+    rdfs:label "swarm plan" ;
+    skos:definition "A directive ICE (a TOML DAG of nodes with dependencies, caps and retries) that prescribes a swarm run." .
+
+bilterm:SwarmPlanNode a owl:Class ;
+    rdfs:subClassOf cco:DirectiveInformationContentEntity ;
+    rdfs:label "swarm plan node" ;
+    skos:altLabel "worktree node" ;
+    skos:definition "A directive ICE, part of a swarm plan, that prescribes one unit of work in its own worktree." .
+
+bilterm:AgentMailMessage a owl:Class ;
+    rdfs:subClassOf cco:InformationContentEntity ;
+    rdfs:label "agent mail message" ;
+    skos:definition "An ICE sent from one agent or pane to another agent, pane or group through the bilterm mailbox." .
+
+bilterm:AgentEventRecord a owl:Class ;
+    rdfs:subClassOf cco:DescriptiveInformationContentEntity ;
+    rdfs:label "agent event record" ;
+    skos:definition "A descriptive ICE in the agent events ring that describes one agent state transition with its sequence number, pane key, coordinate and from/to states." .
+
+bilterm:GroupStatusRollup a owl:Class ;
+    rdfs:subClassOf cco:DescriptiveInformationContentEntity ;
+    rdfs:label "group status rollup" ;
+    skos:definition "A descriptive ICE that describes the counts of agent activity qualities over the members of a group and its worst state." .
+
+bilterm:ChatAlert a owl:Class ;
+    rdfs:subClassOf cco:DescriptiveInformationContentEntity ;
+    rdfs:label "chat alert" ;
+    skos:definition "A descriptive ICE posted by a chat bridge that describes an agent needing attention and carries its coordinate and pane reference." .
+
+bilterm:ChatCommand a owl:Class ;
+    rdfs:subClassOf cco:DirectiveInformationContentEntity ;
+    rdfs:label "chat command" ;
+    skos:definition "A directive ICE received by a chat bridge from an allowlisted user that prescribes one bridge verb." .
+
+bilterm:BridgeWritePolicy a owl:Class ;
+    rdfs:subClassOf cco:DirectiveInformationContentEntity ;
+    rdfs:label "bridge write policy" ;
+    skos:definition "A directive ICE that prescribes which chat-originated writes a bridge may perform (allowlists, host PTY requirement, shell and group targets)." .
+
+# -----------------------------------------------------------------------------
+# Object properties
+# -----------------------------------------------------------------------------
+
+bilterm:runtimePartOf a owl:ObjectProperty , owl:TransitiveProperty ;
+    rdfs:label "runtime part of" ;
+    rdfs:domain bilterm:RuntimeArtifact ;
+    skos:definition "Relates a runtime artifact to the runtime artifact or daemon it is contained in (pane in window, window in session, session in workspace, workspace in daemon)." .
+
+bilterm:hasPseudoTerminal a owl:ObjectProperty ;
+    rdfs:label "has pseudo-terminal" ;
+    rdfs:domain bilterm:Pane ;
+    rdfs:range bilterm:PseudoTerminal ;
+    skos:definition "Relates a pane to the pseudo-terminal it reads from and writes to." .
+
+bilterm:attachedTo a owl:ObjectProperty ;
+    rdfs:label "attached to" ;
+    rdfs:domain bilterm:TerminalProcess ;
+    rdfs:range bilterm:PseudoTerminal ;
+    skos:definition "Relates a terminal process to the pseudo-terminal whose slave side is its controlling terminal." .
+
+bilterm:hostsAgent a owl:ObjectProperty ;
+    rdfs:label "hosts agent" ;
+    rdfs:domain bilterm:Pane ;
+    rdfs:range bilterm:AIAgent ;
+    skos:definition "Relates a pane to the AI agent running in it." .
+
+bilterm:hasAgentKind a owl:ObjectProperty ;
+    rdfs:label "has agent kind" ;
+    rdfs:domain bilterm:AIAgent ;
+    rdfs:range skos:Concept ;
+    skos:definition "Relates an AI agent to its agent-kind concept in the bilterm taxonomy." .
+
+bilterm:designates a owl:ObjectProperty ;
+    rdfs:label "designates" ;
+    rdfs:domain cco:DesignativeInformationContentEntity ;
+    skos:definition "Relates a designative ICE (coordinate, pane key, selector) to an entity it currently picks out." .
+
+bilterm:hasPaneKey a owl:ObjectProperty ;
+    rdfs:label "has pane key" ;
+    rdfs:domain bilterm:Pane ;
+    rdfs:range bilterm:PaneKey ;
+    skos:definition "Relates a pane to the pane key that designates it." .
+
+bilterm:hasCoordinate a owl:ObjectProperty ;
+    rdfs:label "has coordinate" ;
+    rdfs:domain bilterm:Pane ;
+    rdfs:range bilterm:Coordinate ;
+    skos:definition "Relates a pane to its current fully specified coordinate." .
+
+bilterm:hasMember a owl:ObjectProperty ;
+    rdfs:label "has member" ;
+    rdfs:domain bilterm:AgentGroup ;
+    skos:definition "Relates an agent group to a pane or agent group that is one of its members." .
+
+bilterm:hasMemberPane a owl:ObjectProperty ;
+    rdfs:subPropertyOf bilterm:hasMember ;
+    rdfs:label "has member pane" ;
+    rdfs:domain bilterm:AgentGroup ;
+    rdfs:range bilterm:Pane ;
+    skos:definition "Relates an agent group to a pane that is one of its direct members." .
+
+bilterm:hasSubgroup a owl:ObjectProperty ;
+    rdfs:subPropertyOf bilterm:hasMember ;
+    owl:inverseOf bilterm:subgroupOf ;
+    rdfs:label "has subgroup" ;
+    rdfs:domain bilterm:AgentGroup ;
+    rdfs:range bilterm:AgentGroup ;
+    skos:definition "Relates an agent group to a group nested directly in it. Every group has at most one parent and the relation is acyclic." .
+
+bilterm:subgroupOf a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "subgroup of" ;
+    skos:definition "Relates a nested agent group to its single parent group." .
+
+bilterm:hasMembershipSelector a owl:ObjectProperty ;
+    rdfs:label "has membership selector" ;
+    rdfs:domain bilterm:AgentGroup ;
+    rdfs:range bilterm:MembershipSelector ;
+    skos:definition "Relates an agent group to a selector that determines part of its membership when evaluated." .
+
+bilterm:hasStaticMemberKey a owl:ObjectProperty ;
+    rdfs:label "has static member key" ;
+    rdfs:domain bilterm:AgentGroup ;
+    rdfs:range bilterm:PaneKey ;
+    skos:definition "Relates an agent group to a pane key listed as a static member, whether or not the pane is still alive." .
+
+bilterm:hasRebindHint a owl:ObjectProperty ;
+    rdfs:label "has rebind hint" ;
+    rdfs:domain bilterm:PaneKey ;
+    rdfs:range bilterm:RebindHint ;
+    skos:definition "Relates a static member pane key to the hint used to rebind it after it goes stale." .
+
+bilterm:hasGroupKind a owl:ObjectProperty ;
+    rdfs:label "has group kind" ;
+    rdfs:domain bilterm:AgentGroup ;
+    rdfs:range skos:Concept ;
+    skos:definition "Relates an agent group to its group-kind concept in the bilterm taxonomy." .
+
+bilterm:specifiedBy a owl:ObjectProperty ;
+    rdfs:label "specified by" ;
+    rdfs:domain bilterm:AgentGroup ;
+    rdfs:range bilterm:GroupSpecification ;
+    skos:definition "Relates an agent group to the group specification bilterm persists for it." .
+
+bilterm:groupingSessionOf a owl:ObjectProperty ;
+    rdfs:label "grouping session of" ;
+    rdfs:domain bilterm:AgentGroupingSession ;
+    rdfs:range bilterm:BiltermDaemon ;
+    skos:definition "Relates an agent grouping session to the daemon that owns it." .
+
+bilterm:hasCharter a owl:ObjectProperty ;
+    rdfs:label "has charter" ;
+    rdfs:domain bilterm:Team ;
+    rdfs:range bilterm:TeamCharter ;
+    skos:definition "Relates a team to its charter." .
+
+bilterm:roleInTeam a owl:ObjectProperty ;
+    rdfs:label "role in team" ;
+    rdfs:domain bilterm:TeamRole ;
+    rdfs:range bilterm:Team ;
+    skos:definition "Relates a team role to the one team within which it was assigned." .
+
+bilterm:recordsTransition a owl:ObjectProperty ;
+    rdfs:label "records transition" ;
+    rdfs:domain bilterm:AgentEventRecord ;
+    rdfs:range bilterm:AgentStateTransition ;
+    skos:definition "Relates an agent event record to the state transition it describes." .
+
+bilterm:lowersTo a owl:ObjectProperty ;
+    rdfs:label "lowers to" ;
+    rdfs:range bilterm:Action ;
+    skos:definition "Relates a colon command, chat command or other surface input to the action it is translated into." .
+
+bilterm:plansTarget a owl:ObjectProperty ;
+    rdfs:label "plans target" ;
+    rdfs:domain bilterm:FanoutPlan ;
+    rdfs:range bilterm:PaneKey ;
+    skos:definition "Relates a fan-out plan to one of the frozen pane keys it targets." .
+
+bilterm:addressedTo a owl:ObjectProperty ;
+    rdfs:label "addressed to" ;
+    rdfs:domain bilterm:AgentMailMessage ;
+    skos:definition "Relates a mail message to the agent, pane or group it was sent to." .
+
+bilterm:usesWorktree a owl:ObjectProperty ;
+    rdfs:label "uses worktree" ;
+    rdfs:domain bilterm:SwarmNodeRun ;
+    rdfs:range bilterm:Worktree ;
+    skos:definition "Relates a swarm node run to the worktree it executes in." .
+
+bilterm:dependsOnNode a owl:ObjectProperty ;
+    rdfs:label "depends on node" ;
+    rdfs:domain bilterm:SwarmPlanNode ;
+    rdfs:range bilterm:SwarmPlanNode ;
+    skos:definition "Relates a swarm plan node to a node that must finish before it starts." .
+
+# -----------------------------------------------------------------------------
+# Datatype properties (wire-level literals)
+# -----------------------------------------------------------------------------
+
+bilterm:name a owl:DatatypeProperty ;
+    rdfs:label "name" ;
+    rdfs:range xsd:string ;
+    skos:definition "A safe identifier ([A-Za-z0-9._-], 1-64 characters) naming a group, team, grouping session or agent." .
+
+bilterm:groupPath a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:label "group path" ;
+    rdfs:domain bilterm:AgentGroup ;
+    rdfs:range xsd:string ;
+    skos:definition "The slash-separated path of a group below its grouping session." .
+
+bilterm:paneKeyText a owl:DatatypeProperty ;
+    rdfs:label "pane key text" ;
+    rdfs:domain bilterm:PaneKey ;
+    rdfs:range xsd:string ;
+    skos:definition "The serialized pane key <instance>.<pane id>.<generation>." .
+
+bilterm:coordinateText a owl:DatatypeProperty ;
+    rdfs:label "coordinate text" ;
+    rdfs:range xsd:string ;
+    skos:definition "The canonical colon path of a coordinate or coordinate pattern, for example d0:w1:main:y2." .
+
+bilterm:paneId a owl:DatatypeProperty ;
+    rdfs:label "pane id" ;
+    rdfs:domain bilterm:Pane ;
+    rdfs:range xsd:nonNegativeInteger ;
+    skos:definition "The numeric pane id within its host process." .
+
+bilterm:charterText a owl:DatatypeProperty ;
+    rdfs:label "charter text" ;
+    rdfs:domain bilterm:TeamCharter ;
+    rdfs:range xsd:string ;
+    skos:definition "The goal statement of a team charter (at most 2048 bytes)." .
+
+bilterm:memberStatus a owl:DatatypeProperty ;
+    rdfs:label "member status" ;
+    rdfs:domain bilterm:PaneKey ;
+    rdfs:range xsd:string ;
+    skos:definition "Resolution status of a static member key: live, or stale with a reason (closed, reused, foreign-instance)." .
+
+bilterm:liveMemberCount a owl:DatatypeProperty ;
+    rdfs:label "live member count" ;
+    rdfs:domain bilterm:AgentGroup ;
+    rdfs:range xsd:nonNegativeInteger ;
+    skos:definition "Number of distinct live panes a group resolved to when exported." .
+
+bilterm:worstState a owl:DatatypeProperty ;
+    rdfs:label "worst state" ;
+    rdfs:domain bilterm:GroupStatusRollup ;
+    rdfs:range xsd:string ;
+    skos:definition "Highest-priority agent state among a group's members (errored > blocked > done > working > idle > none)." .
+
+bilterm:eventSeq a owl:DatatypeProperty ;
+    rdfs:label "event sequence number" ;
+    rdfs:domain bilterm:AgentEventRecord ;
+    rdfs:range xsd:nonNegativeInteger ;
+    skos:definition "Monotonic sequence number of an agent event within one host instance." .
+
+# -----------------------------------------------------------------------------
+# Wire-level properties used by the JSON-LD context (context.jsonld), so the JSON
+# wire shape maps onto declared terms. Exports may also emit the precise
+# realist form (role individuals, selector individuals) shown in examples/*.ttl.
+# -----------------------------------------------------------------------------
+
+bilterm:formatVersion a owl:DatatypeProperty ;
+    rdfs:label "format version" ;
+    rdfs:range xsd:integer ;
+    skos:definition "Version of the JSON wire or persistence format of a grouping session document." .
+
+bilterm:exportedAt a owl:DatatypeProperty ;
+    rdfs:label "exported at" ;
+    rdfs:range xsd:dateTime ;
+    skos:definition "Time at which a grouping session document was exported." .
+
+bilterm:hasMemberEntry a owl:ObjectProperty ;
+    rdfs:label "has member entry" ;
+    rdfs:domain bilterm:AgentGroup ;
+    skos:definition "Relates a group in wire form to one member entry: a static pane key with optional hint, or a selector." .
+
+bilterm:agentKindName a owl:DatatypeProperty ;
+    rdfs:label "agent kind name" ;
+    rdfs:range xsd:string ;
+    skos:definition "Agent profile name used in a selector or hint; equal to the notation of a tax:AgentKind concept." .
+
+bilterm:agentName a owl:DatatypeProperty ;
+    rdfs:label "agent name" ;
+    rdfs:range xsd:string ;
+    skos:definition "Agent-mail name used in a selector, role assignment or hint." .
+
+bilterm:agentStateFilter a owl:DatatypeProperty ;
+    rdfs:label "agent state filter" ;
+    rdfs:range xsd:string ;
+    skos:definition "State name a selector narrows its matches to; equal to the notation of a tax:AgentState concept, or 'attention'." .
+
+bilterm:groupRefPath a owl:DatatypeProperty ;
+    rdfs:label "group reference path" ;
+    rdfs:range xsd:string ;
+    skos:definition "Path of the group a group reference selector refers to." .
+
+bilterm:hasRoleAssignment a owl:ObjectProperty ;
+    rdfs:label "has role assignment" ;
+    rdfs:domain bilterm:Team ;
+    skos:definition "Relates a team in wire form to one (member, role) assignment; the realist form is a team role individual with roleInTeam and inheres_in." .
+
+bilterm:roleKind a owl:ObjectProperty ;
+    rdfs:label "role kind" ;
+    rdfs:range skos:Concept ;
+    skos:definition "Relates a role assignment in wire form to its tax:TeamRoleKind concept." .
+
+bilterm:hasRollup a owl:ObjectProperty ;
+    rdfs:label "has rollup" ;
+    rdfs:range bilterm:GroupStatusRollup ;
+    skos:definition "Relates a group or grouping session to the status rollup computed for it at export time." .
+
+bilterm:activeGroupingSession a owl:DatatypeProperty ;
+    rdfs:label "active grouping session" ;
+    rdfs:range xsd:boolean ;
+    skos:definition "Whether a grouping session is the active one of its daemon." .
+
+bilterm:homeSession a owl:DatatypeProperty ;
+    rdfs:label "home session" ;
+    rdfs:range xsd:string ;
+    skos:definition "Name of the bilterm session used as the default for revealing a grouping session's members." .
+
+bilterm:hostInstanceId a owl:DatatypeProperty ;
+    rdfs:label "host instance id" ;
+    rdfs:range xsd:string ;
+    skos:definition "Random hex id of the host process the static pane keys of a document belong to." .
+
+bilterm:charterLink a owl:DatatypeProperty ;
+    rdfs:label "charter link" ;
+    rdfs:range xsd:string ;
+    skos:definition "A reference (issue, plan path, branch) attached to a team charter." .
+
+bilterm:expiresAt a owl:DatatypeProperty ;
+    rdfs:label "expires at" ;
+    rdfs:range xsd:dateTime ;
+    skos:definition "Time after which a team charter or fan-out plan is no longer in force." .
+
+bilterm:resolution a owl:DatatypeProperty ;
+    rdfs:label "resolution" ;
+    skos:definition "JSON literal with the live pane keys and stale count a group resolved to at export time." .
+
+bilterm:stateCounts a owl:DatatypeProperty ;
+    rdfs:label "state counts" ;
+    skos:definition "JSON literal with the number of members per agent state in a status rollup." .
+
+bilterm:attentionCount a owl:DatatypeProperty ;
+    rdfs:label "attention count" ;
+    rdfs:range xsd:nonNegativeInteger ;
+    skos:definition "Number of members in an attention-demanding state (blocked, errored, done) in a status rollup." .

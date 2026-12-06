@@ -363,7 +363,7 @@ parity tests for every surface the phase adds.
 | OG6 | UI: drawer Groups section, AGENTS window tree/hull, confirm modal, keys, mouse (click, menu, drag window onto group), focus/reveal, inspector tab; `layout` view. | Goldens (TUI + GUI renderer), mouse/key parity tests, real TUI drive. |
 | OG7 | Export: `export.rs` (json, jsonld, ttl, cypher); `bilterm://groups` resource; optional `ontology-check` stage in verify (if DECISION 7 says so). | Exported example passes `scripts/ontology-check.py` (SHACL + schemas) in a test that skips cleanly when `uv` is absent. |
 | OG8 | Chat bridge group targets (after CB3): `@group:<path>` targets, `!confirm <plan>`, `allow_group_targets` default false. | Bridge mock-transport tests for plan/confirm, refusal when disabled, per-target policy. |
-| OG9 | Cross-daemon grouping sessions over the fleet (D/W levels real in `coord_of`), OntoLogic lint of `bilterm_domain.logic` in the checker when an `ontologic` binary is available. | Fleet tests; logic lint stage. |
+| OG9 | Cross-daemon grouping sessions over the fleet (D/W levels real in `coord_of`); automated OntoLogic lint/solve of `bilterm_domain.logic` in the checker when an `ontologic` binary is available. | Fleet tests; logic lint stage. |
 
 ## 10. Test strategy
 
@@ -406,10 +406,12 @@ parity tests for every surface the phase adds.
     configured portion of the computing device) rather than as ICEs. Recommended as modeled; the stored layout or spec of
     the same thing is a separate directive ICE (`bilterm:SessionSpecification`, `bilterm:GroupSpecification`). The
     alternative (software objects as generically dependent continuants) loses "this pane, now, on this host" identity.
-11. **Groups as material aggregates.** A group is modeled as an aggregate of the artifacts/agents it currently
-    contains, with its definition as an ICE. Contested because an empty or all-stale group still "exists" in bilterm;
-    in the ontology only the definition exists in that case. Recommended as modeled; the export emits a
-    `bilterm:GroupSpecification` always and the aggregate only when it has live members.
+11. **Groups as material aggregates.** A group is modeled as an aggregate of the artifacts/agents it contains
+    (`bilterm:AgentGroup` under `bfo:MaterialEntity`), with its persisted definition as a separate directive ICE
+    (`bilterm:GroupSpecification`, linked by `bilterm:specifiedBy`). Contested because an all-stale group still
+    "exists" in bilterm while, strictly, only its specification does. Recommended as modeled for v1: exports keep the
+    group node and report `bilterm:liveMemberCount 0`; a strict profile that re-types such groups as specifications only
+    can be added to the exporter later.
 12. **Agent states as qualities.** `blocked`/`done`/`errored` could be argued to be dispositions or process outcomes.
     Modeled as determinate qualities of the agent (`bilterm:AgentActivityQuality` subclasses) with transitions as
     process boundaries. Recommended as modeled.
@@ -422,5 +424,6 @@ parity tests for every surface the phase adds.
     snapshot IRIs in tier 3 for framework compatibility, publish the CCO 2.0 equivalence table in `ontology/README.md`,
     and add an `owl:equivalentClass` bridge file once every mapped term is confirmed upstream.
 15. **OntoLogic projection.** `ontology/bilterm_domain.logic` is written by hand against the OntoLogic grammar
-    (`def-concept`, `def-relation`, `def-axiom`); it is not yet linted by the `ontologic` binary. Recommended: keep it,
-    lint in OG9.
+    (`def-concept`, `def-relation`, `def-axiom`) and was checked once with the OntoLogic toolchain (lint passes; the SMT
+    check reports SAT with every concept satisfiable). The toolchain is not a bilterm dependency. Recommended: keep the
+    file, automate the lint/solve check in OG9 when the binary is available, and keep the TTL as the normative form.

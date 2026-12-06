@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://w3id.org/bilterm/onto/schemas/0.1.0/member.schema.json",
+  "title": "bilterm group member",
+  "description": "A static member (pane_key, with optional rebind hint and resolution status) or a dynamic selector.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pane_key"],
+      "properties": {
+        "pane_key": { "$ref": "#/$defs/pane_key" },
+        "status": {
+          "description": "Resolution status at export time (bilterm:memberStatus).",
+          "enum": ["live", "stale:closed", "stale:reused", "stale:foreign-instance"]
+        },
+        "hint": { "$ref": "#/$defs/rebind_hint" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["selector"],
+      "properties": {
+        "selector": { "$ref": "selector.schema.json" }
+      }
+    }
+  ],
+  "$defs": {
+    "pane_key": {
+      "description": "<16+ hex instance id>.<pane id>.<spawn generation> (bilterm:PaneKey).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{1,32}\\.[0-9]{1,10}\\.[0-9]{1,20}$"
+    },
+    "rebind_hint": {
+      "description": "Last known identity of a static member (bilterm:RebindHint).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "coord": { "type": "string", "maxLength": 256 },
+        "agent_name": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+        "agent_kind": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+        "title": { "type": "string", "maxLength": 256 }
+      }
+    }
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "bilterm": "https://w3id.org/bilterm/onto#",
+    "tax": "https://w3id.org/bilterm/onto/taxonomy#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "@vocab": "https://w3id.org/bilterm/onto#",
+    "name": "bilterm:name",
+    "path": "bilterm:groupPath",
+    "pane_key": "bilterm:paneKeyText",
+    "coord": "bilterm:coordinateText",
+    "format_version": {
+      "@id": "bilterm:formatVersion",
+      "@type": "xsd:integer"
+    },
+    "ontology_version": "bilterm:ontologyVersion",
+    "kind": {
+      "@id": "bilterm:hasGroupKind",
+      "@type": "@vocab",
+      "@context": {
+        "@vocab": "https://w3id.org/bilterm/onto/taxonomy#kind-"
+      }
+    },
+    "groups": {
+      "@id": "bilterm:hasSubgroup",
+      "@container": "@set"
+    },
+    "subgroups": {
+      "@id": "bilterm:hasSubgroup",
+      "@container": "@set"
+    },
+    "members": {
+      "@id": "bilterm:hasMemberEntry",
+      "@container": "@set"
+    },
+    "selector": "bilterm:hasMembershipSelector",
+    "agent_kind": {
+      "@id": "bilterm:agentKindName"
+    },
+    "agent_name": "bilterm:agentName",
+    "agent_state": "bilterm:agentStateFilter",
+    "group_ref": "bilterm:groupRefPath",
+    "status": "bilterm:memberStatus",
+    "hint": "bilterm:hasRebindHint",
+    "charter": "bilterm:hasCharter",
+    "goal": "bilterm:charterText",
+    "roles": {
+      "@id": "bilterm:hasRoleAssignment",
+      "@container": "@set"
+    },
+    "role": {
+      "@id": "bilterm:roleKind",
+      "@type": "@vocab",
+      "@context": {
+        "@vocab": "https://w3id.org/bilterm/onto/taxonomy#role-"
+      }
+    },
+    "rollup": "bilterm:hasRollup",
+    "worst": "bilterm:worstState",
+    "exported_at": {
+      "@id": "bilterm:exportedAt",
+      "@type": "xsd:dateTime"
+    },
+    "title": "http://purl.org/dc/terms/title",
+    "active": {
+      "@id": "bilterm:activeGroupingSession",
+      "@type": "xsd:boolean"
+    },
+    "home_session": "bilterm:homeSession",
+    "instance": "bilterm:hostInstanceId",
+    "links": {
+      "@id": "bilterm:charterLink",
+      "@container": "@set"
+    },
+    "expires_at": {
+      "@id": "bilterm:expiresAt",
+      "@type": "xsd:dateTime"
+    },
+    "resolved": {
+      "@id": "bilterm:resolution",
+      "@type": "@json"
+    },
+    "counts": {
+      "@id": "bilterm:stateCounts",
+      "@type": "@json"
+    },
+    "attention": {
+      "@id": "bilterm:attentionCount",
+      "@type": "xsd:integer"
+    }
+  }
+}
