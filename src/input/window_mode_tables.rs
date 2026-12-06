@@ -10,7 +10,7 @@
 
 use crossterm::event::{KeyCode, KeyModifiers};
 
-use crate::action::{Action, WinSub, WindowModeOp};
+use crate::action::{Action, BrowserOp, WinSub, WindowModeOp};
 use crate::wm::WorkspaceLayoutMode;
 use crate::wm::agents_list_cmd::AgentsListOp;
 use crate::wm::find_cmd::{FindKind, FindOp};
@@ -111,6 +111,8 @@ pub static WINDOW_MODE_BINDINGS: &[(WinScope, KeyModifiers, KeyCode, Action)] = 
         Action::Find(FindOp::Open { kind: FindKind::Agent, query: String::new() }),
     ),
     (WinScope::Focus, N, KeyCode::Char(':'), Action::PaletteToggle),
+    // New windows of other kinds (index chord table: `W` browser window, BW1).
+    (WinScope::Focus, N, KeyCode::Char('W'), Action::Browser(BrowserOp::Window { url: None })),
     // Focus: one-key resize / move steps (leader `<` `>` `J` `K` parity).
     (WinScope::Focus, N, KeyCode::Char('<'), RESIZE_LEFT),
     (WinScope::Focus, N, KeyCode::Char('>'), RESIZE_RIGHT),

@@ -81,11 +81,11 @@ const COLON_COMMANDS: &[(&str, &[&str])] = &[
     (":auto-arrange", &[]),
     (
         ":browser",
-        &["open ", "back", "forward", "reload", "stop", "focus", "zoom ", "close", "toggle"],
+        &["open ", "window ", "back", "forward", "reload", "stop", "focus", "zoom ", "close", "toggle"],
     ),
     (
         ":bcanvas",
-        &["open ", "back", "forward", "reload", "stop", "focus", "zoom ", "close", "toggle"],
+        &["open ", "window ", "back", "forward", "reload", "stop", "focus", "zoom ", "close", "toggle"],
     ),
     (
         ":video",

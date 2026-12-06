@@ -350,7 +350,7 @@ impl WalkCtx<'_> {
                 None => (None, false),
             };
             let is_selected = self.wm.is_window_selected(id);
-            let raw_title = sanitize_display(pane.title(), TITLE_MAX_CHARS);
+            let raw_title = sanitize_display(&kind_tagged_title(pane), TITLE_MAX_CHARS);
             let title = if is_selected {
                 format!("[✓] {raw_title}")
             } else {
@@ -388,7 +388,7 @@ impl WalkCtx<'_> {
         let two_line = self.wm.config.drawer.navigator_row_lines() == 2;
         for id in bg.ordered_window_ids() {
             let Some(pane) = bg.panes.get(&id) else { continue };
-            let raw_title = sanitize_display(pane.title(), TITLE_MAX_CHARS);
+            let raw_title = sanitize_display(&kind_tagged_title(pane), TITLE_MAX_CHARS);
             rows.push(navigator_row(
                 DrawerRowKind::Pane(id),
                 raw_title,
@@ -409,6 +409,15 @@ impl WalkCtx<'_> {
                 },
             ));
         }
+    }
+}
+
+/// Window title with the window-kind tag in front (`WEB Example - example.com`); terminals are
+/// untagged so classic and navigator rows of terminal windows are unchanged.
+fn kind_tagged_title(pane: &crate::pane::CompositePane) -> String {
+    match pane.window_kind().drawer_tag() {
+        Some(tag) => format!("{tag} {}", pane.title()),
+        None => pane.title().to_string(),
     }
 }
 

@@ -1,4 +1,5 @@
 pub mod browser_canvas;
+mod content_pane;
 mod editor_hooks;
 pub mod copy_motion;
 pub mod copy_search;
@@ -27,6 +28,7 @@ pub mod typography;
 pub mod video_canvas;
 
 pub use browser_canvas::{BrowserCanvasState, BrowserOp};
+pub use content_pane::WindowKind;
 pub use canvas_scene::{
     CandlestickBar, CanvasRenderBackend, CanvasSubcellMode, DeclarativePlot, InteractiveImageView,
     PaneCanvasScene, PlotKind, Sprite2D, VectorPrimitive,
@@ -192,6 +194,8 @@ pub struct CompositePane {
     pub(crate) video_canvas: Option<video_canvas::VideoCanvasState>,
     /// Built-in text editor window state (`EDIT-01`); `None` for terminal panes.
     pub(crate) editor: Option<crate::editor::EditorState>,
+    /// Built as a browser window (`new_content`, BW1): no PTY, the browser canvas is the content.
+    pub(crate) browser_window: bool,
 }
 
 impl CompositePane {
@@ -261,6 +265,7 @@ impl CompositePane {
             browser_canvas: None,
             video_canvas: None,
             editor: None,
+            browser_window: false,
         }
     }
 
@@ -807,7 +812,7 @@ impl CompositePane {
     /// Automatically hides during `DECSET 47/1047/1049` alternate screen (`vim`, `htop`, `less`),
     /// `!ECHO` password prompts (`sudo`, `ssh`), foreground sub-REPLs, or manual raw override.
     pub fn is_prompt_visible(&self) -> bool {
-        self.effective_routing_mode() == InputRoutingMode::CommandPrompt && !self.editor_focused()
+        self.effective_routing_mode() == InputRoutingMode::CommandPrompt && !self.content_focused()
     }
 
     /// Resolves the live working directory (`OSC 7`, `/proc/<pid>/cwd`, `tracked_cwd`, then `current_dir()`).

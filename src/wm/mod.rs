@@ -80,6 +80,7 @@ pub mod quick_terminal;
 pub mod registry;
 pub mod rename_dialog;
 pub mod session;
+pub mod browser_window;
 #[cfg(feature = "dos")]
 mod dos_pane;
 mod editor_menu;

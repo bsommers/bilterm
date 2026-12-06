@@ -68,6 +68,10 @@ pub struct MediaMouseEvent {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BrowserOp {
     Toggle,
+    /// Opens a browser window (its own window, no PTY) next to the focused one (BW1).
+    Window {
+        url: Option<String>,
+    },
     Open {
         url: String,
         pane_id: Option<PaneId>,

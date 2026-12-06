@@ -90,6 +90,9 @@ pub struct SavedPaneState {
     /// `true` when `agent_name` is the automatic default (else it was set with `:agent name`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent_name_auto: bool,
+    /// Set for browser windows (BW1): the page URL; no shell is spawned on restore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<crate::wm::browser_window::SavedBrowser>,
 }
 
 /// Newest session file format this build writes and understands.
@@ -421,7 +424,7 @@ impl WindowManager {
             .map(|(_, p)| {
                 let (rows, _cols) = p.vt().size();
                 let mut scrollback_lines = Vec::new();
-                for r in 0..if p.editor().is_some() { 0 } else { rows } {
+                for r in 0..if p.window_kind() != crate::pane::WindowKind::Terminal { 0 } else { rows } {
                     let line = p.vt().row_text(r);
                     let trimmed = line.trim_end();
                     if !trimmed.is_empty() {
@@ -462,6 +465,7 @@ impl WindowManager {
                     editor: Self::saved_editor(p),
                     agent_name: self.agent_mail.name_for_pane(p.id()).map(str::to_string),
                     agent_name_auto: self.agent_mail.is_auto(p.id()),
+                    browser: Self::saved_browser(p),
                 }
             })
             .collect();

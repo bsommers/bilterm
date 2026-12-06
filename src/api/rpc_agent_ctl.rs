@@ -74,6 +74,9 @@ impl AutomationControlPlane {
         if pane.is_read_only() {
             return Err(format!("pane #{id} is locked read-only (PROT)"));
         }
+        if pane.is_browser_window() {
+            return Err(format!("pane #{id} is a browser window, not a terminal"));
+        }
         let redact = pane.is_injection_password_locked();
         if redact && !allow_echo {
             return Err(format!("pane #{id} is in !ECHO LOCK password prompt; set allow_echo_lock=true to override"));
@@ -229,6 +232,7 @@ impl AutomationControlPlane {
                 ("host_ptys", JsonValue::Bool(self.pane_host_ptys(id))),
                 ("ref", JsonValue::String(format!("w1:p{id}"))),
                 ("title", JsonValue::String(pane.title().to_string())),
+                ("kind", s(pane.window_kind().as_str())),
                 ("coord", self.wm.coord_of(id).map_or(JsonValue::Null, |c| JsonValue::String(c.to_path()))),
                 ("project", pane_project(pane).map_or(JsonValue::Null, JsonValue::String)),
                 ("agent", JsonValue::Bool(st.is_some_and(|x| x.profile.is_some() || x.reported))),

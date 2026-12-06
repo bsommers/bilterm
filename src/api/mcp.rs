@@ -468,10 +468,10 @@ impl AutomationControlPlane {
             ),
             Self::mcp_tool_schema(
                 "bilterm_browser",
-                "Open, navigate, or control the Chrome Engine Web Browser Canvas in the active or target pane.",
+                "Open, navigate, or control the Chrome Engine Web Browser Canvas in the active or target pane, or open a browser as its own window (action='window').",
                 &[
-                    ("action", "string", "Operation: open | back | forward | reload | stop | focus | zoom | close | state | toggle (default 'state')"),
-                    ("url", "string", "URL to navigate to for action='open'"),
+                    ("action", "string", "Operation: open | window | back | forward | reload | stop | focus | zoom | close | state | toggle (default 'state'); window opens a new browser window (no shell)"),
+                    ("url", "string", "URL to navigate to for action='open' or 'window'"),
                     ("pane_id", "integer", "Optional target pane ID (defaults to active pane)"),
                     ("delta_pct", "integer", "Zoom delta percentage for action='zoom' (default 10)"),
                     ("focused", "boolean", "Focus state for action='focus'"),
@@ -615,6 +615,7 @@ impl AutomationControlPlane {
         let action = args.get("action").and_then(JsonValue::as_str).unwrap_or("state");
         match action {
             "open" => Some("browser.open"),
+            "window" => Some("browser.window"),
             "state" => Some("browser.state"),
             _ => Some("browser.control"),
         }

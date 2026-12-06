@@ -18,6 +18,8 @@ impl WindowManager {
             let visible = zoomed.is_none_or(|z| z == id);
             redraw |= changed && visible;
         }
+        redraw |= self.reap_closed_browser_windows();
+        redraw |= self.sync_browser_window_titles();
         let quick = &mut self.quick_terminal;
         if quick.pane.has_media_canvas() {
             let changed = quick.pane.tick_media_canvases(now_ms);

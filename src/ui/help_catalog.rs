@@ -792,6 +792,7 @@ pub const PALETTE_CATALOG: &[(&str, &str, &str)] = &[
     (":tab next", "Alt+Tab", "Focus next terminal window (tab alias)"),
     (":tab prev", "—", "Focus previous terminal window (tab alias)"),
     (":tab close", "Alt+W", "Close active terminal window (tab alias)"),
+    (":browser window", "Window mode W", "Open a web browser as its own window (no shell; :browser window <url>)"),
 ];
 
 #[cfg(test)]

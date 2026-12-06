@@ -820,6 +820,7 @@ impl WindowManager {
                 ("ref", JsonValue::String(format!("w1:p{id}"))),
                 ("title", JsonValue::String(pane.title().to_string())),
                 ("title_locked", JsonValue::Bool(pane.is_title_locked())),
+                ("kind", JsonValue::String(pane.window_kind().as_str().to_string())),
                 ("focused", JsonValue::Bool(id == active)),
                 ("zoomed", JsonValue::Bool(zoomed == Some(id))),
                 ("session", JsonValue::String(cur_session.clone())),
