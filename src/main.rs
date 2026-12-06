@@ -53,6 +53,17 @@ fn main() -> color_eyre::Result<()> {
     if argv.first().map(String::as_str) == Some("attach-proxy") {
         std::process::exit(bilterm::attach::proxy::run_cli(&argv[1..]));
     }
+    // `bilterm bridge init|check|run`: opt-in chat bridge (feature `chat-bridge`). Before the
+    // runtime: the bridge is a plain RPC client and drives its own blocking socket calls.
+    if argv.first().map(String::as_str) == Some("bridge") {
+        #[cfg(feature = "chat-bridge")]
+        std::process::exit(bilterm::bridge::cli::run(&argv[1..]));
+        #[cfg(not(feature = "chat-bridge"))]
+        {
+            eprintln!("bilterm: built without the `chat-bridge` feature (rebuild with `cargo build --features chat-bridge`)");
+            std::process::exit(2);
+        }
+    }
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(real_main())
 }
 
@@ -109,6 +120,7 @@ async fn real_main() -> color_eyre::Result<()> {
                bilterm ls / bilterm sessions\n  \
                bilterm daemon list|start [NAME] [--restart never|on-crash]|stop [NAME] [--force]|status [NAME]   (manage named background daemons)\n  \
                bilterm dos <run|setup|doctor|status|remove|reset|snapshot|restore> ...   (opt-in FreeDOS pane & image lifecycle; requires feature `dos`)\n  \
+               bilterm bridge <init|check|run> [--config PATH]   (opt-in Discord/Slack chat bridge; requires feature `chat-bridge`; CB1: run --mock only)\n  \
                bilterm run <PLAYBOOK.toml>\n  \
                bilterm ctl [-t|--token-file <PATH>] [--daemon-name <NAME>] [ENDPOINT] <METHOD> [JSON_PARAMS]\n  \
                bilterm agent|pane|workspace|coords|find <SUBCOMMAND> ...   (live control; run `bilterm agent` for usage)\n  \

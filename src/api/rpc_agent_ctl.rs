@@ -212,7 +212,9 @@ impl AutomationControlPlane {
         ]))
     }
 
-    /// `pane.list`: every pane with its hierarchical ref and agent state.
+    /// `pane.list`: every pane with its hierarchical ref, agent state, coordinate, project (base
+    /// name of the tracked cwd), `agent` (a profile matched or a state was reported) and the
+    /// write guards `read_only` (PROT) / `echo_lock` (the same checks `agent.prompt` refuses on).
     pub(super) fn rpc_pane_list(&mut self) -> Result<JsonValue, String> {
         self.wm.update_agent_states(Instant::now());
         let active = self.wm.active_pane_id();
@@ -227,6 +229,11 @@ impl AutomationControlPlane {
                 ("host_ptys", JsonValue::Bool(self.pane_host_ptys(id))),
                 ("ref", JsonValue::String(format!("w1:p{id}"))),
                 ("title", JsonValue::String(pane.title().to_string())),
+                ("coord", self.wm.coord_of(id).map_or(JsonValue::Null, |c| JsonValue::String(c.to_path()))),
+                ("project", pane_project(pane).map_or(JsonValue::Null, JsonValue::String)),
+                ("agent", JsonValue::Bool(st.is_some_and(|x| x.profile.is_some() || x.reported))),
+                ("read_only", JsonValue::Bool(pane.is_read_only())),
+                ("echo_lock", JsonValue::Bool(pane.is_injection_password_locked())),
                 ("focused", JsonValue::Bool(id == active)),
                 ("state", s(st.map_or("unknown", |x| x.state.as_str()))),
                 ("profile", st.and_then(|x| x.profile.clone()).map_or(JsonValue::Null, JsonValue::String)),
@@ -441,4 +448,9 @@ impl AutomationControlPlane {
             new_name: name.to_string(),
         }))
     }
+}
+
+/// Base name of the pane's tracked working directory (`project` in `pane.list` / `agent.events`).
+fn pane_project(pane: &crate::pane::CompositePane) -> Option<String> {
+    pane.tracked_cwd().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned())
 }

@@ -518,7 +518,7 @@ impl AutomationControlPlane {
                     ("direction", "string", "pane_split direction: h | v"),
                     ("all", "boolean", "pane_mail_ack: mark every pane's mail read"),
                     ("pane_key", "string", "Stable pane key from pane_list/events (refused if that pane closed or its id was reused)"),
-                    ("source", "string", "interrupt: audit label (1-32 chars, e.g. 'discord')"),
+                    ("source", "string", "interrupt: audit label (1-64 chars, e.g. 'discord')"),
                     ("redact", "boolean", "last_turn: replace secret-looking lines with [redacted]"),
                     ("since", "integer", "events: last seen event seq (omit = only new events)"),
                     ("timeout_ms", "integer", "events: wait up to this long on the socket (max 30000; MCP answers at once)"),

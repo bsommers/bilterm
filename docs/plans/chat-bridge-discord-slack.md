@@ -1,6 +1,6 @@
 # Chat bridge: native Discord and Slack integration - design and implementation plan
 
-Status: PLAN (not started). Date: 2026-12-05.
+Status: CB0 and CB1 implemented; CB2-CB5 not started. Date: 2026-12-05.
 Reference prototype: `bilterm-discord-bridge`, a standalone stdlib-only Python 3 Discord bridge kept outside this repo
 (Gateway v10 client, fail-closed allowlist, reply routing, `unittest` suites). This plan ports its grammar, resolution
 order and test vectors into bilterm, adds Slack, and closes the bilterm-side gaps the prototype had to work around.
@@ -103,7 +103,8 @@ implementation differs from or refines the design.
 - Tests: headless WM, interrupt on working/idle/PROT/echo-lock panes; CLI lowering test updated.
 - [x] Done. As built: `src/wm/agent_interrupt.rs`; colon `:agent interrupt [PANE]`; MCP is the `interrupt` action of the
   existing `bilterm_agent_control` tool (the MCP tool count stays 35). The PROT / `!ECHO LOCK` checks are the same rules
-  as `agent.prompt` (no `allow_echo_lock` override is accepted). `source` is validated (1-32 chars `[A-Za-z0-9._:@#-]`)
+  as `agent.prompt` (no `allow_echo_lock` override is accepted). `source` is validated (1-64 chars `[A-Za-z0-9._:@#-]`;
+  widened from 32 in CB1 so `bridge:discord:<20-digit snowflake>` fits)
   and recorded in the traffic log. The result also carries `pane_key` and `source`. Also gated by the no-`--host-ptys`
   daemon check like `agent.prompt`.
 
@@ -313,11 +314,52 @@ validates everything in 5.2 and 5.5 and connects once without sending.
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | CB0 (done) | Section 4: `agent.interrupt`, `agent.events`, `pane_key` + `host_ptys` in listings, `last_turn` redaction, `read_private_secret`. No network. | verify PASS; new RPCs in MCP tool list and CLI; headless tests for each. |
-| CB1 | `chat-bridge` feature, `src/bridge/` skeleton, config + secrets + gate + parse + resolve with a mock transport. Port prototype parser/router test vectors. | Mock-transport integration tests cover every row of 5.1, 5.2, 5.3, 5.4; default build unchanged (`cargo tree` shows no new deps without the feature). |
+| CB1 (done) | `chat-bridge` feature, `src/bridge/` skeleton, config + secrets + gate + parse + resolve with a mock transport. Port prototype parser/router test vectors. | Mock-transport integration tests cover every row of 5.1, 5.2, 5.3, 5.4; default build unchanged (`cargo tree` shows no new deps without the feature). |
 | CB2 | Outbound: Discord + Slack webhook mode, then bot mode with reply map. | `bridge test-notify` posts to a test channel; alert golden tests per platform. |
 | CB3 | Discord inbound (Gateway v10, resume, heartbeat, intents). | Live test in a private guild: reply-to-alert prompt, `!approve`, `!interrupt`, refusal paths, reconnect after network drop. |
 | CB4 | Slack inbound (Socket Mode, envelope ack, threads). | Same matrix as CB3 in a private workspace. |
 | CB5 | Hardening: audit rotation, status surfaces (`:bridge status`, inspector), docs (`docs/chat-bridge.md` setup guide for both platforms), systemd/launchd unit examples. | verify PASS; security review against section 5.7; docs reviewed. |
+
+### 8.1 CB1 as built
+
+- [x] Feature `chat-bridge = []` (default OFF). **No new dependencies**: `cargo tree -e normal` is identical with and
+  without the feature (SHA-256 for the audit `text_sha256` is a small local implementation, not `sha2`).
+- [x] `src/bridge/`: `mod.rs`, `config.rs`, `secrets.rs`, `transport.rs`, `parse.rs`, `resolve.rs`, `gate.rs`,
+  `audit.rs`, plus `rpc.rs` (`HostRpc` seam + `SocketRpc`, which reuses the `bilterm ctl` request code over the
+  `unix:` socket only), `engine.rs` (gate -> parse -> rate limit -> resolve -> policy -> RPC -> reply, one audit line
+  per message) and `cli.rs`. The `ChatTransport` trait is synchronous for now; `MockTransport` records posts,
+  replies and edits.
+- [x] CLI `bilterm bridge init|check|run [--config PATH]`, dispatched before the tokio runtime like `attach-proxy`.
+  Config file: `$XDG_CONFIG_HOME/bilterm/bridge/bridge.toml` (else `~/.config/...`), a `[bridge]` table with unknown keys
+  rejected. `init` writes the section-7 sketch (0600, dir 0700) with absolute token paths and creates empty 0600 token
+  files; it refuses to overwrite without `--force`. `check` reports `[x]`/`[!]`/`[~]` lines and exits 1 until every
+  placeholder id and token file is valid (the empty files fail `read_private_secret`). `run` refuses with "no
+  transport configured in this build phase" unless `--mock`, which reads `InboundMessage` JSON lines on stdin and
+  drives the real pipeline against the live host (`--socket PATH` overrides the endpoint).
+- [x] Gate (5.2): `webhook`/`bot`/`self`/`edit`/`subtype` loop guard, then user, channel and guild (Discord; a DM
+  needs `is_dm` and no guild; `dm_only = true` makes guild ids optional and refuses guild messages) or team (Slack),
+  then age (`max_age_secs`, default 60, both directions), dedupe (LRU 1024) and a raw size cap; all silent drops.
+  The rate limit (`rate_per_minute` 10, `rate_burst` 3, exact integer token bucket per platform+user) applies only to
+  parsed commands, so chatter does not consume it. `max_prompt_chars` (4000) refuses with a reply.
+- [x] Parse (5.1): verbs and aliases from the prototype (`!p`, `!ls`, `!stop`, `!int`, `!h`) plus `!coords` and
+  `!list all`; approve answers normalised to `yes|no|esc`. A reply target is taken only when `reply_to.from_bridge`.
+- [x] Resolve (5.3): writes and reads always call the host with the resolved pane's `pane_key` (never a selector the
+  host would re-resolve). `@selector` is evaluated by the bridge over the `pane.list` snapshot so that every match is
+  seen (the host's selector picks the first). In CB1 the reply map is in memory (`Bridge::remember_alert` /
+  `post_alert`); persistence with TTL is CB2 (`reply_map.rs`). Without a reply-map entry the alert text is the fallback
+  (bracketed coordinate, else the backticked project of the header line).
+- [x] Write policy (5.4) order: `!send` disabled -> `!ECHO LOCK` -> PROT -> `host_ptys` -> agent-only ->
+  `allowed_projects` (`*` globs) -> `!approve` needs `blocked`. To pre-flight in one call, `pane.list` gained
+  `coord`, `project`, `agent`, `read_only`, `echo_lock` (additive; see docs/API.md).
+- [x] Audit (5.6): `<state dir>/bilterm/bridge/audit.jsonl`, 0600, rotated at 10 MiB x 5; `text` only with
+  `audit.log_text = true`.
+- [~] Host `source`: every bridge RPC carries `source = bridge:<platform>:<user id>`, but today only `agent.interrupt`
+  validates and records it; `agent.prompt`/`agent.approve`/`pane.send` accept and ignore it (their traffic log entry
+  says `api`). Recording it there is a small follow-up (CB2 or CB5).
+- Tests: unit tests in every `src/bridge/*` module (ported parser/allowlist/router vectors) and
+  `tests/cb1_chat_bridge.rs` (mock transport + headless host, one test per row of 5.1-5.4; its `HostRpc` asserts no
+  call ever carries `allow_echo_lock` or `force`). `scripts/verify.sh` stage `bridge` (also in `g:lint`) runs clippy
+  and both test sets with `--features chat-bridge`.
 
 ## 9. Test strategy
 
