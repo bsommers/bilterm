@@ -479,6 +479,7 @@ impl AutomationControlPlane {
             }
             "agents.list" => self.rpc_agents_list(params),
             "agents.demo" => self.rpc_agents_demo(params),
+            "groupview.tree" => self.rpc_groupview_tree(params),
             "session.map" => self.rpc_session_map(params),
             "remote.link" => self.rpc_remote_link(params),
             "tmux.list" => self.rpc_tmux_list(params),

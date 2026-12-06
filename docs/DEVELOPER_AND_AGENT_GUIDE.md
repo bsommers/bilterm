@@ -523,6 +523,18 @@ ArrangeGrid). API callers are refused `reset|enable|classify|oia` unless `[api] 
 `scripts/check_phase64_doc_coverage.sh` (run by `tests/phase64_traffic_surfaces.rs`) keeps chapter 13 in sync with the
 `:traffic` completion row.
 
+## 6g. The GROUPS window (milestone AV, phase AV0)
+
+`src/wm/group_view/{mod,model,op,geometry,json}.rs`, `src/ui/group_view_{ui,gui}.rs`, `src/input/group_view_{keys,mouse}.rs`,
+`src/colon_command/{parse,execute}_group_view.rs` and `src/api/rpc_group_view.rs` are the window and its surfaces (the 6c recipe,
+cloned from the Traffic Monitor, 6f). It is a view over existing data: AV0 builds the implicit tree "session -> window" with an
+`AgentState` rollup per session (`GroupViewModel`, rebuilt on demand; the state struct holds only selection, expansion, rect, dock).
+Every operation is a `GroupViewOp` run through `WindowManager::apply(Action::GroupView(op))`; `colon_form()` is the inverse of
+`parse_group_view.rs`. `WindowManager::group_view_value` is the single JSON builder behind `:groupview show`, RPC `groupview.tree`
+and MCP `bilterm_agents_list` `view: "tree"`. Key: Window mode `G` (no global chord is free; Window mode ends when it hands the
+keyboard to the window). The window has no panel scale (`PanelTarget::GroupView` is always 100). Later AV phases take the tree from
+the OG group store; a `NodeRef::Pane` carries its session because window ids are only unique within one session.
+
 ### Phase 70 Mission Control HUD, turn replay and watchdog (HUD-01..04)
 
 `src/wm/agents_hud_cmd.rs` holds the three op enums (`HudOp`, `ReplayOp`, `WatchdogOp`) wrapped as `Action::AgentsHud`,

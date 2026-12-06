@@ -5,7 +5,7 @@
 use super::ColonCommand;
 use crate::wm::keyboard_focus::{FocusOp, KeyboardOwner};
 
-pub const FOCUS_USAGE: &str = "Usage: :focus <pane_id|pane-name|left|right|up|down|h|j|k|l|w|a|s|d|next|prev|cycle [next|prev]|all [prev]|pane|agents-list|agents|sessions|clipboard|traffic|commands|script|fonts|daemon|hud|drawer|console>";
+pub const FOCUS_USAGE: &str = "Usage: :focus <pane_id|pane-name|left|right|up|down|h|j|k|l|w|a|s|d|next|prev|cycle [next|prev]|all [prev]|pane|agents-list|agents|sessions|clipboard|traffic|groups|commands|script|fonts|daemon|hud|drawer|console>";
 
 /// Parses `head` (the word after `:focus`) and the remaining arguments.
 pub(super) fn parse(head: &str, rest: &[&str]) -> Result<ColonCommand, String> {

@@ -175,6 +175,7 @@ impl WorkspaceViewModelDto {
             ("sessionMap", utility(wm.session_map().active, wm.session_map().focused)),
             ("clipboardViewer", utility(wm.clipboard_window().active, wm.clipboard_window().focused)),
             ("trafficMonitor", utility(wm.traffic_monitor().active(), wm.traffic_monitor().focused)),
+            ("groupView", utility(wm.group_view().active(), wm.group_view().focused)),
             ("fontsWindow", utility(wm.fonts_window().active, wm.fonts_window().focused)),
             ("fileBrowser", utility(false, false)),
         ]);

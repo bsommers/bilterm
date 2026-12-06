@@ -1052,6 +1052,7 @@ pub fn execute_wm_colon_command(wm: &mut WindowManager, cmd: ColonCommand) -> bo
             }
             false
         }
+        ColonCommand::GroupView(op) => super::execute_group_view::execute_group_view(wm, op),
         ColonCommand::ScriptStudio(op) => {
             if let Some(msg) = wm.script_studio_apply(&op) {
                 wm.active_pane_mut().set_status_message(Some(msg));
@@ -1149,5 +1150,6 @@ fn panel_name(target: PanelTarget) -> &'static str {
         PanelTarget::SessionMap => "Session map",
         PanelTarget::Clipboard => "Clipboard",
         PanelTarget::Traffic => "Traffic",
+        PanelTarget::GroupView => "Groups",
     }
 }

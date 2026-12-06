@@ -107,6 +107,7 @@ pub mod tmux_manager;
 pub mod tmux_tree;
 pub mod tmux_remote;
 pub mod traffic;
+pub mod group_view;
 pub mod traffic_monitor;
 pub mod traffic_monitor_geometry;
 pub mod url_open;
@@ -331,6 +332,7 @@ pub struct WindowManager {
     coord_style: coordinates::CoordDisplayStyle,
     /// Floating TRAFFIC MONITOR window state (`TMON-03`, Plan 64-03 fills the body).
     pub(crate) traffic_monitor: traffic_monitor::TrafficMonitorState,
+    pub(crate) group_view: group_view::GroupViewState,
     /// Floating SCRIPT STUDIO workbench window state (`WIN-03`, Plan 51.2-03).
     pub(crate) script_studio: script_studio::ScriptStudioState,
     /// In-memory agent mailbox & coordination registry (`AGT-01..03`, Phase 52).
@@ -491,6 +493,7 @@ impl WindowManager {
             traffic_meter: crate::traffic::TrafficMeter::new(),
             coord_style: coordinates::CoordDisplayStyle::Off,
             traffic_monitor: traffic_monitor::TrafficMonitorState::default(),
+            group_view: group_view::GroupViewState::default(),
             script_studio: script_studio::ScriptStudioState::default(),
             agent_mail: agent_mail::AgentMailRegistry::new(true),
             pane_mail: pane_mail::PaneMailTracker::default(),

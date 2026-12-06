@@ -665,6 +665,7 @@ pub fn parse_colon_command(input: &str) -> Option<Result<ColonCommand, String>> 
         "traffic" | "netmon" => Some(super::parse_traffic::parse(&parts[1..])),
         "tray" => Some(super::parse_tray::parse_tray(&parts[1..])),
         "min" | "minimize" => Some(super::parse_tray::parse_window_verb("minimize", &parts[1..])),
+        "groupview" | "groups" => Some(super::parse_group_view::parse(&parts[1..])),
         "clipboard" | "clips" | "clip" | "cb" | "buffers" | "yank-history" | "yank-ring" => {
             Some(super::parse_clipboard::parse(&parts[1..]))
         }

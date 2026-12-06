@@ -670,6 +670,9 @@ pub(super) fn route_wm_mouse_event(
         if let Some(action) = super::tray_mouse::handle_tray_mouse(wm, mouse, workspace_area) {
             return Ok(action);
         }
+        if let Some(action) = super::group_view_mouse::handle_group_view_mouse(wm, mouse, workspace_area) {
+            return Ok(action);
+        }
         if let Some(action) = super::script_studio::handle_script_studio_mouse(wm, mouse, workspace_area) {
             return Ok(action);
         }

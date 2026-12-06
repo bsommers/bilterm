@@ -110,6 +110,7 @@ impl<'a> HostView<'a> {
             wm.agents_list_rect(ws),
             wm.clipboard_window_rect(ws),
             wm.traffic_monitor_rect(ws),
+            wm.group_view_rect(ws),
             wm.fonts_window_rect(ws),
             wm.command_window_rect(ws),
             wm.daemon_window_rect(ws),

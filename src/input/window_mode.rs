@@ -67,6 +67,7 @@ fn hands_control_away(action: &Action) -> bool {
             | Action::Find(_)
             | Action::DrawerFocus
             | Action::AgentsList(_)
+            | Action::GroupView(_)
     )
 }
 

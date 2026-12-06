@@ -11,6 +11,8 @@ pub mod clipboard_window_gui;
 pub mod frame_sample;
 pub mod coord_badge;
 pub mod clipboard_window_ui;
+pub mod group_view_gui;
+pub mod group_view_ui;
 pub mod traffic_monitor_gui;
 pub mod tray_gui;
 pub mod tray_ui;
@@ -837,6 +839,7 @@ impl Widget for WorkspaceWidget<'_> {
         if self.wm.scale_pct(crate::ui::typography::PanelTarget::Traffic) == 100 {
             traffic_monitor_ui::render_traffic_monitor(self.wm, workspace_area, cfg, &palette, &glyphs, buf);
         }
+        group_view_ui::render_group_view(self.wm, workspace_area, cfg, &palette, &glyphs, buf);
         script_studio_ui::render_script_studio(self.wm, workspace_area, cfg, &palette, &glyphs, buf);
         agents_hud_ui::render_agents_hud(self.wm, workspace_area, cfg, &palette, &glyphs, buf);
 

@@ -89,6 +89,8 @@ pub enum PanelTarget {
     Clipboard,
     /// The TRAFFIC MONITOR window (Phase 64).
     Traffic,
+    /// The GROUPS window (milestone AV). Always drawn at 100%: it has no scale setting.
+    GroupView,
 }
 
 /// Real workspace cells covered by a scaled panel whose rect `virtual_rect` lives in the panel's
@@ -246,6 +248,7 @@ impl WindowManager {
             PanelTarget::SessionMap => self.session_map_scale_pct,
             PanelTarget::Clipboard => self.clipboard_scale_pct,
             PanelTarget::Traffic => self.traffic_scale_pct,
+            PanelTarget::GroupView => 100,
         }
         .clamp(75, 200)
     }
@@ -261,6 +264,7 @@ impl WindowManager {
             PanelTarget::SessionMap => self.session_map_scale_pct = pct,
             PanelTarget::Clipboard => self.clipboard_scale_pct = pct,
             PanelTarget::Traffic => self.traffic_scale_pct = pct,
+            PanelTarget::GroupView => {}
         }
     }
 

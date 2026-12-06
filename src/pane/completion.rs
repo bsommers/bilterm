@@ -95,7 +95,7 @@ const COLON_COMMANDS: &[(&str, &[&str])] = &[
         ":vcanvas",
         &["open ", "play", "pause", "toggle", "seek ", "volume ", "mute", "loop", "speed ", "close"],
     ),
-    (":focus", &["1", "2", "3", "4", "cycle", "cycle prev", "pane", "agents-list", "agents", "sessions", "clipboard", "traffic", "commands", "script", "fonts", "daemon", "hud", "drawer", "console"]),
+    (":focus", &["1", "2", "3", "4", "cycle", "cycle prev", "pane", "agents-list", "agents", "sessions", "clipboard", "traffic", "groups", "commands", "script", "fonts", "daemon", "hud", "drawer", "console"]),
     (":zoom", &[]),
     (":close", &[]),
     (
@@ -359,6 +359,15 @@ const COLON_COMMANDS: &[(&str, &[&str])] = &[
     (":context", &["set ", "get ", "list", "clear "]),
     (":coords", &["verbose", "compact", "daemon", "off", "locate ", "copy", "cycle"]),
     (":netmon", &[]),
+    (
+        ":groupview",
+        &[
+            "open", "close", "toggle", "focus", "pin", "unpin", "dock", "float", "mode tree", "select ", "step ", "page ",
+            "first", "last", "expand", "collapse", "fold", "expand-all", "collapse-all", "activate", "show", "move",
+            "resize", "rect", "size",
+        ],
+    ),
+    (":groups", &[]),
     (
         ":traffic",
         &[
