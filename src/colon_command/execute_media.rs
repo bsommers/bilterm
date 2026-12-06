@@ -54,6 +54,10 @@ pub fn execute_browser_command(wm: &mut WindowManager, op: BrowserOp) -> bool {
 
 fn execute_browser_inner(wm: &mut WindowManager, op: BrowserOp) -> bool {
     let target_id = match &op {
+        BrowserOp::Window { url } => {
+            wm.apply_browser_window_op(url.clone());
+            return false;
+        }
         BrowserOp::Toggle => wm.active_pane_id(),
         BrowserOp::Open { pane_id, .. }
         | BrowserOp::Back { pane_id }
@@ -67,12 +71,18 @@ fn execute_browser_inner(wm: &mut WindowManager, op: BrowserOp) -> bool {
         | BrowserOp::Close { pane_id } => pane_id.unwrap_or_else(|| wm.active_pane_id()),
     };
 
+    // Closing the browser of a browser window closes the window (it has nothing underneath).
+    if matches!(op, BrowserOp::Toggle | BrowserOp::Close { .. }) && wm.pane(target_id).is_some_and(|p| p.is_browser_window()) {
+        wm.close_browser_window(target_id);
+        return false;
+    }
     let hint = surface_hint(wm);
     let Some(pane) = wm.pane_mut(target_id) else {
         return false;
     };
 
     match op {
+        BrowserOp::Window { .. } => {}
         BrowserOp::Toggle => {
             if pane.browser_canvas().is_some() {
                 pane.close_browser();

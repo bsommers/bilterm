@@ -186,6 +186,9 @@ impl WindowManager {
     }
 
     fn pane_kind(&self, id: PaneId, pane: &CompositePane, foreground: &[String], profiles: &[String]) -> String {
+        if pane.is_browser_window() {
+            return "web".to_string();
+        }
         let origin = self.pane_origin(id);
         let running = pane.resolve_running_command();
         detect_kind(

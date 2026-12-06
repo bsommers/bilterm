@@ -22,6 +22,9 @@ fn parse_browser_command(args: &[&str]) -> Result<ColonCommand, String> {
 
     match args[0] {
         "toggle" => Ok(Action::Browser(BrowserOp::Toggle)),
+        "window" | "win" | "new" => Ok(Action::Browser(BrowserOp::Window {
+            url: args.get(1).map(|u| (*u).to_string()),
+        })),
         "open" => {
             let url = args.get(1).copied().unwrap_or("https://example.com");
             Ok(Action::Browser(BrowserOp::Open {

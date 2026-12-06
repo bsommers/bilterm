@@ -546,7 +546,7 @@ impl WindowManager {
             let cwd_path = PathBuf::from(if sp.cwd.trim().is_empty() { "." } else { &sp.cwd });
             let spawn_cwd = cwd_path.is_dir().then(|| cwd_path.clone());
             let mut spawned_requested = true;
-            let mut pane = if self.model_only_panes() || sp.editor.is_some() {
+            let mut pane = if self.model_only_panes() || sp.editor.is_some() || sp.browser.is_some() {
                 CompositePane::new_headless(sp.id, rows, cols)
             } else {
                 CompositePane::spawn(
@@ -605,6 +605,9 @@ impl WindowManager {
             }
             if let Some(sm) = sp.scroll_mode {
                 pane.set_scroll_mode(sm);
+            }
+            if let Some(b) = &sp.browser {
+                Self::restore_browser_window(&mut pane, b);
             }
             if !sp.scrollback_lines.is_empty() {
                 let replayed = format!("{}\r\n", sp.scrollback_lines.join("\r\n"));

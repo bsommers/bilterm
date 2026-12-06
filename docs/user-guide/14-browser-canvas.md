@@ -29,6 +29,27 @@ that pane, streams its frames into the pane and forwards your keys and mouse to 
 `:bcanvas` is an alias of `:browser`. The same operations are available over RPC and MCP as
 `browser.open`, `browser.control` and `browser.state` (`bilterm_browser`).
 
+## Browser windows
+
+`:browser window [url]` opens the browser as **its own window** instead of on top of a terminal
+pane. A browser window has no shell (no PTY, nothing underneath), tiles, tabs and stacks like any
+other window, and is saved in the session as its URL: restoring the session reopens the page and
+spawns no shell. Its title is the page title and host (`Example Domain - example.com`) until you
+rename it; the drawer tags it `WEB`, and `window.list` / `pane.list` report `"kind": "browser"`.
+
+| Action | Command | Key | API |
+|---|---|---|---|
+| Open a browser window | `:browser window [url]` (default `https://example.com`) | Window mode `W` | `browser.window {url}`, MCP `bilterm_browser` action `window`, `bilterm ctl browser.window '{"url":"..."}'` |
+| Navigate, zoom, focus | the `:browser ...` commands above (they act on the focused window) | as above | `browser.control` / `browser.state` with `pane_id` |
+| Close | `:browser close`, `:close`, `[✕]` on the nav bar or the title bar | `Ctrl+Alt+B` toggles it closed | `browser.control {action: "close", pane_id}` |
+
+The page has the keyboard when the window opens, so the floating prompt is hidden; `Ctrl+]`
+hands the keyboard to the prompt (for `:` commands) and back. `pane.send` and `agent.prompt`
+refuse a browser window ("not a terminal"). A URL refused by the policy opens no window. A
+session that holds a browser window cannot be transferred to another host (the window has no PTY
+to hand over; the transfer is refused with that reason). The old in-pane canvas
+(`:browser open`) is unchanged.
+
 ## What the status line tells you
 
 The status line and `browser.state` name the engine that is really running:

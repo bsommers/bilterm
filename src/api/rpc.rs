@@ -177,6 +177,7 @@ pub const RPC_METHODS: &[&str] = &[
     "speech.status",
     "speech.voices",
     "browser.open",
+    "browser.window",
     "browser.control",
     "browser.state",
     "video.open",

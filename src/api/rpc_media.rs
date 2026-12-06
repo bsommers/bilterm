@@ -36,6 +36,25 @@ impl AutomationControlPlane {
         Ok(JsonValue::Object(res))
     }
 
+    /// `browser.window {url?}`: opens a browser window (its own window, no PTY) through
+    /// `WindowManager::apply(Action::Browser(BrowserOp::Window))`, like `:browser window` and
+    /// Window mode `W`. A URL refused by the policy is an error and opens nothing.
+    pub(super) fn rpc_browser_window(&mut self, params: &JsonValue) -> Result<JsonValue, String> {
+        let url = match params.get("url") {
+            None | Some(JsonValue::Null) => None,
+            Some(JsonValue::String(u)) => Some(u.clone()),
+            Some(_) => return Err("'url' must be a string".to_string()),
+        };
+        let _ = self.wm.take_command_data();
+        self.apply_with_policy(crate::action::Action::Browser(BrowserOp::Window { url }), super::rpc::SnapshotPolicy::Trusted)?;
+        let data = self.wm.take_command_data().and_then(|d| JsonValue::parse(&d)).ok_or("browser window: no result")?;
+        if data.get("status").and_then(JsonValue::as_str) == Some("ok") {
+            Ok(data)
+        } else {
+            Err(data.get("error").and_then(JsonValue::as_str).unwrap_or("browser window did not open").to_string())
+        }
+    }
+
     pub(super) fn rpc_browser_control(&mut self, params: &JsonValue) -> Result<JsonValue, String> {
         let action_str = params
             .get("action")
