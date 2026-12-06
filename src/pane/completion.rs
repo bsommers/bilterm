@@ -141,7 +141,7 @@ const COLON_COMMANDS: &[(&str, &[&str])] = &[
         ],
     ),
     (":autosave", &["on", "off", "toggle"]),
-    (":quake", &[]),
+    (":quake", &["show", "hide", "focus", "size", "state"]),
     (":guake", &[]),
     (":help", &[]),
     (":history", &["popup", "save", "on", "off", "runs", "max-files "]),

@@ -9,7 +9,6 @@ use std::time::Instant;
 
 use super::WindowManager;
 use crate::config::BiltermConfig;
-use crate::wm::quick_terminal::QuickTerminal;
 use crate::vt::scrollback::{ScrollbackGovernor, SystemMemoryProbe};
 
 impl WindowManager {
@@ -27,11 +26,9 @@ impl WindowManager {
     }
 
     /// Replaces the model-only pieces `from_initial_pane(.., true)` installs with real ones: the
-    /// quake terminal gets a shell and the scrollback governor reads real memory pressure.
-    pub(super) fn apply_host_parity_defaults(&mut self, rows: u16, cols: u16) {
-        if let Ok(qt) = QuickTerminal::spawn(crate::pty::PtyConfig { rows: rows + 1, cols, ..Default::default() }) {
-            self.quick_terminal = qt;
-        }
+    /// scrollback governor reads real memory pressure. The quake shell spawns lazily on the first
+    /// toggle of each session (`QT1`), so a host no longer holds one idle shell per session.
+    pub(super) fn apply_host_parity_defaults(&mut self, _rows: u16, _cols: u16) {
         self.scrollback = ScrollbackGovernor::new(Box::new(SystemMemoryProbe));
     }
 

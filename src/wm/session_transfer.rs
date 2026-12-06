@@ -284,6 +284,7 @@ impl WindowManager {
                 pane_chrome: Default::default(),
                 parked_seq: super::window_manage::next_park_seq(),
                 window_order: s.window_order.clone(),
+                quick_terminal: None,
             };
             let name = match if takeover { Ok(s.name.clone()) } else { self.free_session_name(&s.name) } {
                 Ok(n) => n,

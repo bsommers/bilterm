@@ -36,6 +36,7 @@ pub mod rpc_agent_ctl;
 pub mod rpc_agent_hud;
 pub mod selector;
 pub mod rpc_clipboard;
+pub mod rpc_quick;
 pub mod rpc_daemon;
 mod rpc_dos;
 mod rpc_editor;

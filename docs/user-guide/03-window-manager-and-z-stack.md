@@ -75,6 +75,9 @@ The third layout mode next to Tiled and Stacked. One window is visible at a time
 Need to run a quick "by-the-way" command without disrupting your tiled or stacked workspace?
 - Press **`F10`**, **`Alt+\``** (Alt+Backtick), **`Ctrl+\`**, **`Ctrl+Space`**, or run **`:quake`** to toggle the top-anchored **Quake Quick Terminal (`[Q] QUAKE QUICK TERM [~]`)**.
 - When hidden, its underlying shell and PTY session remain **100% persistent** in the background — press `F10` or `Alt+\`` again at any time to slide it back down with your running process and command history intact.
+- **One per session (`QT1`).** Each session owns its quick terminal, created on the first toggle in the focused window's directory and parked with its session when you switch. Set `[quick_terminal] scope = "global"` to share a single one across sessions.
+- **Size presets.** `:quake size drop [<pct>] | full | half-h [bottom] | half-v [left] | tl | tr | bl | br | float [<x> <y> <w> <h>]`; while the quick terminal is focused, Window mode keys `D F H V Y U B N O` pick drop/full/half-h/half-v/TL/TR/BL/BR/float. On wide terminals (96+ columns) the title bar shows clickable chips `[drop][full][=][|][TL][TR][BL][BR][flt][x]`. The preset and cwd are saved with the session (scrollback is not). Other verbs: `:quake show|hide|focus|state`.
+- **Automation.** RPC `quick.toggle {op}`, `quick.size {preset, edge?, height_pct?, x,y,w,h?}`, `quick.state`; MCP `bilterm_window_manage` actions `quick_toggle`, `quick_size`, `quick_state`.
 
 ---
 

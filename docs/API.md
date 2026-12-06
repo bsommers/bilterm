@@ -930,6 +930,9 @@ Executes an atomic all-or-nothing operation across all multi-selected windows (`
   }
   ```
 
+#### `quick.toggle`, `quick.size`, `quick.state`
+Per-session quick (quake) terminal (`QT1`). `quick.toggle {"op": "toggle|show|hide|focus"}`; `quick.size {"preset": "drop|full|half-h|half-v|tl|tr|bl|br|float", "edge"?: "bottom|left", "height_pct"?, "x"?, "y"?, "w"?, "h"?}` (also shows it); `quick.state` is read-only. All return `{visible, spawned, preset, height_pct, float_rect, session, scope}`. MCP: `bilterm_window_manage` actions `quick_toggle`, `quick_size`, `quick_state`.
+
 #### `window.undo`
 Reverts the last window or session mutation (`SES-04`).
 - **Request**:

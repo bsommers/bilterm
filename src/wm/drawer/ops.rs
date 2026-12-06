@@ -158,7 +158,7 @@ impl WindowManager {
                     jumped = true;
                 }
                 DrawerRowKind::QuickTerminal => {
-                    self.quick_terminal.visible = true;
+                    self.quick_show();
                     jumped = true;
                 }
                 DrawerRowKind::LayoutGroup(_) => {

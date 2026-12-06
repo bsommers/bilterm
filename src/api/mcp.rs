@@ -119,7 +119,7 @@ impl AutomationControlPlane {
                         if tool_name == "bilterm_agent_mail" {
                             Err("missing or invalid 'action' parameter: send, broadcast, inbox, ack, list, name or wait".to_string())
                         } else if tool_name == "bilterm_window_manage" {
-                            Err("missing or invalid 'action' parameter: list, move, reorder, place, session_move, session_reorder, rename, rename_session, select, bulk, or undo".to_string())
+                            Err("missing or invalid 'action' parameter: list, move, reorder, place, session_move, session_reorder, rename, rename_session, select, bulk, undo, quick_toggle, quick_size or quick_state".to_string())
                         } else if tool_name == "bilterm_daemon" {
                             Err("missing or invalid 'action' parameter: list, status, start, new, stop, switch, host_state, attach_clients, attach_kick, session_transfer, restart".to_string())
                         } else if tool_name == "bilterm_dos" {
@@ -308,7 +308,8 @@ impl AutomationControlPlane {
                 "bilterm_window_manage",
                 "Manage Bilterm windows and sessions: move, rename, select, bulk operations (close, move, rename-prefix, tile, pin), and undo.",
                 &[
-                    ("action", "string", "Operation: list | move | reorder | place | session_move | session_reorder | rename | rename_session | select | bulk | undo (required)"),
+                    ("action", "string", "Operation: list | move | reorder | place | session_move | session_reorder | rename | rename_session | select | bulk | undo | quick_toggle | quick_size | quick_state (required)"),
+                    ("preset", "string", "quick_size: drop | full | half-h | half-v | tl | tr | bl | br | float; quick_toggle uses op: toggle | show | hide | focus"),
                     ("window_id", "integer", "Optional window (pane) ID (defaults to active window)"),
                     ("target_session", "string", "Target session for move or bulk move"),
                     ("new_name", "string", "New window or session name"),
@@ -808,6 +809,9 @@ impl AutomationControlPlane {
             }
             "bulk" | "close" | "tile" | "pin" | "rename_prefix" => Some("window.bulk"),
             "undo" => Some("window.undo"),
+            "quick_toggle" => Some("quick.toggle"),
+            "quick_size" => Some("quick.size"),
+            "quick_state" => Some("quick.state"),
             _ => None,
         }
     }

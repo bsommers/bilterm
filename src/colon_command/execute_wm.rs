@@ -237,6 +237,7 @@ pub fn execute_wm_colon_command(wm: &mut WindowManager, cmd: ColonCommand) -> bo
             wm.toggle_quick_terminal();
             false
         }
+        ColonCommand::QuickTerminal(op) => wm.run_quick_op(op),
         ColonCommand::HelpToggle => {
             wm.toggle_help();
             false

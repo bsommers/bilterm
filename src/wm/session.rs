@@ -120,6 +120,9 @@ pub struct SavedWorkspaceSession {
     /// Explicit window order; absent in files written before it existed (then leaf order).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub window_order: Vec<PaneId>,
+    /// The session's quick terminal preset and cwd (`QT1`); absent when default and unused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_terminal: Option<crate::wm::quick_terminal::SavedQuickTerminal>,
 }
 
 impl WindowManager {
@@ -488,6 +491,7 @@ impl WindowManager {
             selected_windows: self.selected_windows().clone(),
             empty_session: empty,
             window_order: if empty { Vec::new() } else { self.ordered_pane_ids() },
+            quick_terminal: self.quick_terminal_saved(),
         }
     }
 

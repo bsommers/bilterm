@@ -72,6 +72,8 @@ pub enum Action {
     /// `:tab <n>` / `:tab select <n>`: focus the window in tab slot `n` (1-based window order).
     TabSelect(usize),
     QuakeToggle,
+    /// `:quake show|hide|size <preset>|state` - per-session quick terminal ops (`QT1`).
+    QuickTerminal(crate::wm::quick_terminal::QuickOp),
     HelpToggle,
     HistoryPopupToggle,
     HistorySave(Option<String>),
@@ -595,6 +597,7 @@ impl Action {
             Self::FontsWindow(op) => op.colon_form(),
             Self::CommandWindow(op) => op.colon_form(),
             Self::ClipboardWindow(op) => op.colon_form(),
+            Self::QuickTerminal(op) => op.colon_form(),
             Self::TrafficMonitor(op) => op.colon_form(),
             Self::RemoteTmux(op) => op.colon_form(),
             Self::KeyboardFocus(op) => op.colon_form(),
