@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bilterm v3.4.4 — Retro-Futuristic Terminal Multiplexer & Agent Control Plane</title>
+<title>Bilterm v3.6.0 — Retro-Futuristic Terminal Multiplexer & Agent Control Plane</title>
 <meta name="description" content="Bilterm v3.4: Retro-futuristic terminal multiplexer, native desktop GUI, and AI agent control plane in Rust. IBM 3270 x Borland Turbo Vision x TRON.">
 <link rel="icon" href="assets/bilterm-64.png">
 <style>
@@ -148,7 +148,8 @@ a:hover{color:var(--white)}
 <nav class="menubar" aria-label="Primary">
   <span>&#9776;</span>
   <a href="#install"><b>I</b>nstall</a>
-  <a href="#v3-4"><b>N</b>ew in v3.4</a>
+  <a href="#v3-7"><b>N</b>ew in v3.6 / v3.7</a>
+  <a href="#v3-4">v3.4</a>
   <a href="#v3-3">v3.3</a>
   <a href="#v3-2">v3.2</a>
   <a href="#v3-highlights">v3.0</a>
@@ -158,7 +159,7 @@ a:hover{color:var(--white)}
   <a href="#api-mcp"><b>A</b>PI / MCP</a>
   <a href="https://github.com/bsommers/bilterm"><b>G</b>itHub</a>
   <span class="sp"></span>
-  <span class="badge">v3.4.4</span>
+  <span class="badge">v3.6.0</span>
 </nav>
 
 <main class="wrap">
@@ -167,8 +168,8 @@ a:hover{color:var(--white)}
     <p class="tag">IBM 3270 <em>&times;</em> Borland Turbo Vision <em>&times;</em> Autonomous AI Swarms</p>
     <p class="subtag">A retro-futuristic terminal multiplexer, native desktop GUI terminal, and AI agent coordination workspace in Rust. Zero <code>SIGWINCH</code> thrash, 2D rectangular block copy, and resilient remote SSH/tmux sessions.</p>
     <div>
-      <a class="v-pill" href="https://github.com/bsommers/bilterm/releases/tag/v3.4.4">
-        <span class="dot dot-done"></span><strong>Bilterm v3.4.4 Released</strong> &bull; Drawer Drag &amp; Drop &bull; Session Find &bull; Editor &amp; Scratchpad &bull; Live Session Transfer &bull; Opt-in DOS Mode
+      <a class="v-pill" href="https://github.com/bsommers/bilterm/releases/tag/v3.6.0">
+        <span class="dot dot-done"></span><strong>Bilterm v3.6.0 Released</strong> &bull; Tabbed Layout &bull; Clickable URLs &bull; Thin Client by Default &bull; Crash Recovery &bull; v3.7 in progress
       </a>
     </div>
   </header>
@@ -182,7 +183,13 @@ a:hover{color:var(--white)}
         <code id="cmd">curl -fsSL https://raw.githubusercontent.com/bsommers/bilterm/main/scripts/install.sh | bash</code>
         <button id="copy" type="button" aria-label="Copy install command">COPY</button>
       </div>
-      <p class="note">Linux &amp; macOS supported (Windows via source/cargo). Installs pre-built binary to <code>~/.local/bin</code> with manpage, bash/zsh/fish completions, and desktop icon.</p>
+      <p class="note" style="margin-top:14px;">Prerelease or pinned tag (v3.7.0-rc.1 is a macOS Apple silicon test build; v3.7.0 is not released yet):</p>
+      <div class="cmd">
+        <span class="p">$</span>
+        <code id="cmd2">curl -fsSL https://raw.githubusercontent.com/bsommers/bilterm/main/scripts/install.sh | bash -s -- --tag v3.7.0-rc.1</code>
+        <button id="copy2" type="button" aria-label="Copy prerelease install command">COPY</button>
+      </div>
+      <p class="note">Linux &amp; macOS supported (Windows via source/cargo). Verifies SHA256SUMS, installs the pre-built binary to <code>~/.local/bin</code> (no sudo) with manpage, bash/zsh/fish completions, and desktop icon.</p>
       
       <div style="margin-top:16px;background:rgba(0,0,0,.6);border:1px solid var(--neon-dim);padding:12px;">
         <span style="color:var(--amber);font-weight:700;"># Build from Source (Rust 1.88+, Edition 2024):</span><br>
@@ -192,11 +199,39 @@ cargo build --release &amp;&amp; install -m 0755 target/release/bilterm ~/.local
 
       <div class="btns">
         <a class="btn" href="https://github.com/bsommers/bilterm">&#9658; GitHub Repository</a>
-        <a class="btn btn-amber" href="https://github.com/bsommers/bilterm/releases">&#9658; Download v3.4.4 Binaries</a>
-        <a class="btn" href="#v3-4">&#9658; Explore v3.4 Features</a>
+        <a class="btn btn-amber" href="https://github.com/bsommers/bilterm/releases">&#9658; Download v3.6.0 Binaries</a>
+        <a class="btn" href="#v3-7">&#9658; Explore v3.6 / v3.7 Features</a>
         <a class="btn" href="https://github.com/bsommers/bilterm/blob/main/docs/user-guide/README.md">&#9658; 12-Chapter User Guide</a>
         <a class="btn" href="https://github.com/bsommers/bilterm/blob/main/docs/API.md">&#9658; API &amp; RPC Reference</a>
       </div>
+    </div>
+  </section>
+
+  <!-- v3.6 / v3.7 Section -->
+  <section class="win amber" id="v3-7">
+    <h2>[&#9632;] What's New in Bilterm v3.6 &amp; v3.7 (in progress)</h2>
+    <div class="body">
+      <p class="note" style="margin-top:0;">v3.6.0 is released (2026-12-03). v3.7.0 is in progress and not released; wave 1 is merged on main. Known gaps: tray and group-view GUI draws are terminal-UI only for now, and macOS GUI QA is pending.</p>
+    </div>
+    <div class="body grid">
+      <div class="cell"><h3><span class="dot dot-done"></span> Tabbed Layout (v3.6)</h3>
+        <p>A third layout next to Tiled and Stacked: one window under a tab bar. <code>:layout tabbed</code>, <code>Alt+1..9</code> selects a tab.</p></div>
+      <div class="cell"><h3><span class="dot dot-done"></span> Clickable URLs (v3.6)</h3>
+        <p>Click a URL in a pane to open it in the default browser; right click for a browser menu or Copy URL.</p></div>
+      <div class="cell"><h3><span class="dot dot-done"></span> Thin Client by Default (v3.6)</h3>
+        <p>Bare <code>bilterm</code> attaches to a per-user host so terminals survive the UI closing. <code>bilterm --remote [USER@]HOST</code> attaches over ssh. Linux and macOS.</p></div>
+      <div class="cell"><h3><span class="dot dot-done"></span> Crash Recovery (v3.6)</h3>
+        <p>The session host keeps a bounded journal and rebuilds layout, cwd, titles and last screen with fresh shells after a crash; kept sessions are adopted on start.</p></div>
+      <div class="cell"><h3><span class="dot dot-working"></span> DW1 Drawer Drag-to-Session (v3.7)</h3>
+        <p>Drag a window onto another session in the drawer; a <code>[move to &lt;session&gt;]</code> chip confirms the move.</p></div>
+      <div class="cell"><h3><span class="dot dot-working"></span> QT1 Quick Terminal (v3.7)</h3>
+        <p>Per-session <code>:quake</code> terminal with size presets and a cwd selector over the session's pane directories.</p></div>
+      <div class="cell"><h3><span class="dot dot-working"></span> TR1 Minimize Tray (v3.7)</h3>
+        <p>Minimize windows into a tray inside the session window: <code>:window minimize|restore|shade</code>, <code>:tray</code>.</p></div>
+      <div class="cell"><h3><span class="dot dot-working"></span> BW1 Browser Window (v3.7)</h3>
+        <p>The browser as its own PTY-less window: <code>:browser window</code>, Window-mode <code>W</code>.</p></div>
+      <div class="cell"><h3><span class="dot dot-working"></span> AV0 GROUPS Window (v3.7)</h3>
+        <p>A tree of groups over sessions: <code>:groupview</code>, Window-mode <code>G</code>, RPC <code>groupview.tree</code>.</p></div>
     </div>
   </section>
 
@@ -690,11 +725,14 @@ cargo build --release &amp;&amp; install -m 0755 target/release/bilterm ~/.local
 
 <script>
 // Clipboard copy
-document.getElementById('copy').addEventListener('click',function(){
-  var b=this,t=document.getElementById('cmd').textContent;
-  function done(m){b.textContent=m;setTimeout(function(){b.textContent='COPY'},1600)}
-  if(navigator.clipboard){navigator.clipboard.writeText(t).then(function(){done('COPIED')},function(){done('SELECT')})}
-  else{var r=document.createRange();r.selectNode(document.getElementById('cmd'));var s=getSelection();s.removeAllRanges();s.addRange(r);done('SELECT')}
+[['copy','cmd'],['copy2','cmd2']].forEach(function(ids){
+  var btn=document.getElementById(ids[0]);
+  btn.addEventListener('click',function(){
+    var b=this,el=document.getElementById(ids[1]),t=el.textContent;
+    function done(m){b.textContent=m;setTimeout(function(){b.textContent='COPY'},1600)}
+    if(navigator.clipboard){navigator.clipboard.writeText(t).then(function(){done('COPIED')},function(){done('SELECT')})}
+    else{var r=document.createRange();r.selectNode(el);var s=getSelection();s.removeAllRanges();s.addRange(r);done('SELECT')}
+  });
 });
 
 // Interactive gallery tabs
