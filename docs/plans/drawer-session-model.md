@@ -1,6 +1,6 @@
 # Plan: workspaces drawer — stable order, reorder, real move, end-session-without-quit
 
-Status: PLAN + root-cause evidence (2026-11-20). #127 (merged) only removed the "active session hoisted to top" symptom; it did not fix the model. Nothing below is implemented yet.
+Status: PLAN + root-cause evidence (2026-11-20). #127 (merged) only removed the "active session hoisted to top" symptom; it did not fix the model. M4 (drag, reorder, real move between sessions) is implemented; see `docs/plans/research-drag-window-to-session.md` for the drag-to-session status. Treat the rest as the original plan unless a milestone below says otherwise.
 
 ## Owner requirements
 1. Drawer rows never rearrange on their own.

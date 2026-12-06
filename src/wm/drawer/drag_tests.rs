@@ -118,3 +118,26 @@ fn drag_session_and_cross_session_drop_lower_to_existing_actions() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn drop_chip_names_target_session_and_quick_terminal_drag_is_refused() {
+    let mut wm = WindowManager::new_headless(24, 80);
+    let dir = session_dir(&mut wm, "chip");
+    wm.split_focused(SplitDirection::Horizontal).unwrap();
+    wm.create_new_session(Some("other"), false).unwrap();
+    let other = wm.drawer_rows().iter().position(|r| r.kind == DrawerRowKind::SessionHeader("other".into())).unwrap();
+    let first = window_ids(&wm)[0];
+    wm.drawer_drag_begin(DrawerRowKind::Pane(first));
+    assert_eq!(wm.drawer_drop_chip(other), None, "no chip before the drag is active");
+    wm.drawer_drag_update(Some(other));
+    assert_eq!(wm.drawer_drop_chip(other).as_deref(), Some("move to other"));
+    assert_eq!(wm.drawer_drop_chip(pane_row(&wm, first)), None);
+    wm.drawer_drag_cancel();
+
+    // The quick terminal never moves: dragging it says why and drops nothing.
+    wm.drawer_drag_begin(DrawerRowKind::QuickTerminal);
+    wm.drawer_drag_update(Some(other));
+    assert_eq!(wm.active_pane().status_message(), Some(QUICK_TERMINAL_REFUSAL));
+    assert_eq!(wm.drawer_drop_chip(other), None);
+    let _ = std::fs::remove_dir_all(dir);
+}

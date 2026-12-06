@@ -228,6 +228,7 @@ All of these lower to the same internal action as their key and mouse twin. `:na
 | `:drawer collapse all` | `C` | | Fold to workspace rows (again unfolds) |
 | `:drawer add window [session]` | `a` | `[+]`, menu | Add a window to the selected or named session |
 | `:drawer add pane [h\|v]` | `A` | menu | Split the selected pane |
+| `:window move <id> <session>` | `m` in window mode, menu "Move to session..." | drag a window row (or a window's title grip) onto a session row | Move a live window, with its shell and scrollback, into another session (see "Moving a window into another session") |
 | `:drawer menu` | | right-click row | Open the context menu |
 | `:drawer menu close` | `Esc` | click away | Close the menu |
 | `:drawer menu pick <n>` | | click entry | Run menu entry n |
@@ -582,3 +583,9 @@ Assumptions behind the behaviour (from the Phase 50 research log):
 ---
 
 [← Chapter 10: Security & Best Practices](10-security-and-best-practices.md) | [User Guide Home](README.md)
+
+## Moving a window into another session
+
+Drag a window row in the drawer onto another session's row, or drag a tiled window's title-bar grip onto a session row. The row under the pointer is marked and, in the Navigator style, shows a `[move to <session>]` chip at its right edge; releasing moves the live window (its shell, scrollback and prompt) into that session. Dropping on a window of the same session reorders instead. `Esc` or releasing outside the rows cancels. The keyboard, colon, RPC and MCP twin is `:window move <id> <session>`.
+
+Limits: only windows of the active session can be dragged (switch to the session first), and a session on a different session host cannot be a target. The quick terminal row cannot be dragged: it is the session's own scratch shell, and a drag attempt says "the quick terminal belongs to its session".

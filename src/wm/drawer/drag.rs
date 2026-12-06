@@ -11,6 +11,9 @@ use crate::wm::WindowManager;
 use crate::wm::drawer::{DrawerRow, DrawerRowKind, RowDrag, WorkspaceDrawer};
 use crate::wm::window_manage::{SessionManageOp, WindowManageOp};
 
+/// Why the quick terminal row cannot be dragged into another session.
+pub const QUICK_TERMINAL_REFUSAL: &str = "the quick terminal belongs to its session";
+
 impl WorkspaceDrawer {
     /// Row to draw the drop indicator on, only while a drag is in progress.
     pub fn drop_target_row(&self) -> Option<usize> {
@@ -34,8 +37,12 @@ impl WindowManager {
 
     /// Records a press on a draggable row (session header or window); nothing is active yet.
     pub fn drawer_drag_begin(&mut self, source: DrawerRowKind) {
-        self.drawer.row_drag = matches!(source, DrawerRowKind::Pane(_) | DrawerRowKind::SessionHeader(_))
-            .then_some(RowDrag { source, active: false, target: None });
+        // The quick terminal is recorded too, only so a drag attempt can say why it will not move.
+        self.drawer.row_drag = matches!(
+            source,
+            DrawerRowKind::Pane(_) | DrawerRowKind::SessionHeader(_) | DrawerRowKind::QuickTerminal
+        )
+        .then_some(RowDrag { source, active: false, target: None });
     }
 
     /// Pointer over row `target` (or none). Returns `true` when the indicator changed.
@@ -44,11 +51,29 @@ impl WindowManager {
         let Some(d) = self.drawer.row_drag.as_mut() else { return false };
         let on_source = target.and_then(|t| rows.get(t)).is_some_and(|r| r.kind == d.source);
         let was = (d.active, d.target);
+        let mut refused = false;
         if !d.active && target.is_some() && !on_source {
             d.active = true;
+            refused = d.source == DrawerRowKind::QuickTerminal;
         }
         d.target = target;
-        was != (d.active, d.target)
+        let changed = was != (d.active, d.target);
+        if refused {
+            self.active_pane_mut().set_status_toast(QUICK_TERMINAL_REFUSAL.to_string(), 3000);
+        }
+        changed
+    }
+
+    /// Chip text for the row under a window drag that would move the window into another session
+    /// (the drop indicator already marks the row; the chip says what the drop does).
+    pub fn drawer_drop_chip(&self, row: usize) -> Option<String> {
+        let d = self.drawer.row_drag.as_ref().filter(|d| d.active && d.target == Some(row))?;
+        match self.drawer_drop_action(&d.source, row)? {
+            Action::WindowManage(WindowManageOp::Move { target_session, .. }) => {
+                Some(format!("move to {target_session}"))
+            }
+            _ => None,
+        }
     }
 
     /// Drops the drag state without doing anything. `true` when a drag was in progress.
