@@ -251,6 +251,7 @@ fn tool_profile(working: &[&str], blocked: &[&str]) -> AgentProfile {
         matches: vec![],
         working: working.iter().map(|s| s.to_string()).collect(),
         blocked: blocked.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
     }
 }
 
@@ -308,13 +309,13 @@ fn state_profile_matches_defaults_to_name() {
 fn state_profile_patterns_are_capped() {
     let many: Vec<String> = (0..40).map(|i| format!("zz{i:02}x")).collect();
     let long = "x".repeat(500);
-    let p = AgentProfile { matches: vec![], working: many.clone(), blocked: vec![long, "  ".into(), " Ok ".into()] }.sanitized();
+    let p = AgentProfile { matches: vec![], working: many.clone(), blocked: vec![long, "  ".into(), " Ok ".into()], ..Default::default() }.sanitized();
     assert_eq!(p.working.len(), 16);
     assert_eq!(p.blocked.len(), 2, "empty entries dropped");
     assert_eq!(p.blocked[0].chars().count(), 80);
     assert_eq!(p.blocked[1], "ok", "trimmed and lower-cased");
     // The tracker applies the same caps: a 40th pattern never matches.
-    let mut wm = profile_wm("tool", AgentProfile { matches: vec![], working: vec![], blocked: many });
+    let mut wm = profile_wm("tool", AgentProfile { matches: vec![], working: vec![], blocked: many, ..Default::default() });
     wm.pane_mut(1).unwrap().submit_command("tool").unwrap();
     feed(&mut wm, 1, b"zz39x\r\n");
     wm.update_agent_states(Instant::now());

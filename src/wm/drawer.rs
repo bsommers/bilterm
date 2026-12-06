@@ -169,6 +169,9 @@ pub enum DrawerRowKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DrawerRow {
     pub kind: DrawerRowKind,
+    /// `<glyph> <label>` of the pane's agent or foreground program (empty for other rows or when
+    /// badges are off).
+    pub activity: String,
     pub connector: &'static str,
     pub focus_rank_badge: String,
     pub spinner: char,
@@ -544,6 +547,7 @@ impl WindowManager {
             sess_transports.push("🔗 TMUX".to_string());
         }
         rows.push(DrawerRow {
+            activity: String::new(),
             kind: DrawerRowKind::SessionHeader(self.config.history_session.clone()),
             connector: "",
             focus_rank_badge: String::new(),
@@ -559,6 +563,7 @@ impl WindowManager {
 
         let has_extra_groups = self.quick_terminal.visible || !self.fleet.nodes.is_empty();
         rows.push(DrawerRow {
+            activity: String::new(),
             kind: DrawerRowKind::LayoutGroup(self.layout_mode),
             connector: if has_extra_groups { "├─" } else { "╰─" },
             focus_rank_badge: String::new(),
@@ -624,6 +629,7 @@ impl WindowManager {
             if is_tmux { transport_badges.push("🔗 TMUX".to_string()); }
 
             rows.push(DrawerRow {
+                activity: self.pane_badge_text(id).unwrap_or_default(),
                 kind: DrawerRowKind::Pane(id),
                 connector,
                 focus_rank_badge,
@@ -645,6 +651,7 @@ impl WindowManager {
         if qt_visible {
             let qt_pane = &self.quick_terminal.pane;
             rows.push(DrawerRow {
+                activity: String::new(),
                 kind: DrawerRowKind::QuickTerminal,
                 connector: if self.fleet.nodes.is_empty() { "╰─" } else { "├─" },
                 focus_rank_badge: "► [Q] Z:TOP".to_string(),
@@ -670,6 +677,7 @@ impl WindowManager {
                 transport_badges.push("🔗 TMUX".to_string());
             }
             rows.push(DrawerRow {
+                activity: String::new(),
                 kind: DrawerRowKind::FleetNode(name.clone()),
                 connector,
                 focus_rank_badge: format!("  [@{name}]"),
@@ -711,6 +719,7 @@ impl WindowManager {
                     mode_badges.push(format!("[↳ {p}]"));
                 }
                 rows.push(DrawerRow {
+                    activity: String::new(),
                     kind: DrawerRowKind::SessionHeader(saved.clone()),
                     connector: if parent_opt.is_some() { "├─" } else { "" },
                     focus_rank_badge: String::new(),

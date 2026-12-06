@@ -26,12 +26,6 @@ use crate::pane::{CompositePane, PaneId, PaneMailName};
 use crate::wm::WindowManager;
 use crate::wm::pane_origin::OriginKind;
 
-/// Agent CLIs recognised without any `[agents.<name>]` profile.
-pub const KNOWN_AGENTS: &[&str] = &[
-    "claude", "codex", "gemini", "aider", "opencode", "goose", "amp", "cursor-agent", "qwen", "crush", "copilot",
-    "ollama",
-];
-
 /// Generic kind of a pane with nothing more specific detected.
 pub const SHELL_KIND: &str = "shell";
 
@@ -42,7 +36,7 @@ const PROBE_INTERVAL: Duration = Duration::from_millis(1000);
 const KIND_CAP: usize = 32;
 
 /// Lower-case `[a-z0-9-]` form of `raw` with runs of other characters folded to one `-`.
-fn slug(raw: &str, cap: usize) -> String {
+pub(crate) fn slug(raw: &str, cap: usize) -> String {
     let mut out = String::new();
     for c in raw.chars().flat_map(char::to_lowercase) {
         if c.is_ascii_alphanumeric() {
@@ -67,37 +61,33 @@ pub fn host_label(host: &str) -> String {
 }
 
 /// Basename of the first word of `s`.
-fn head_word(s: &str) -> &str {
+pub(crate) fn head_word(s: &str) -> &str {
     let w = s.split_whitespace().next().unwrap_or("");
     w.rsplit(['/', '\\']).next().unwrap_or(w)
 }
 
-/// The agent kind named by `word` (a program name), if it is a known agent or a profile name.
+/// The agent id named by `word` (a program name), if it is a known agent or a profile name.
+/// Exact program names only: a short name like `pi` must never match as a substring.
 fn agent_kind(word: &str, profiles: &[String]) -> Option<String> {
+    if let Some(spec) = crate::wm::agent_registry::by_program(word) {
+        return Some(spec.id.to_string());
+    }
     let w = word.to_ascii_lowercase();
     let w = w.strip_suffix(".exe").unwrap_or(&w);
-    if w.is_empty() {
-        return None;
-    }
-    KNOWN_AGENTS
-        .iter()
-        .find(|a| **a == w)
-        .map(|a| (*a).to_string())
-        .or_else(|| profiles.iter().find(|p| p.as_str() == w).cloned())
+    (!w.is_empty()).then(|| profiles.iter().find(|p| p.as_str() == w).cloned()).flatten()
 }
 
-/// The agent kind whose name appears as a word in `title` (window titles set by agent CLIs).
+/// The agent id whose name appears as a whole word in `title` (window titles set by agent CLIs).
+/// Registry entries that opt out of title matching (`pi`, `amp`, `crush`) never match here.
 fn agent_in_title(title: &str, profiles: &[String]) -> Option<String> {
     let words: Vec<String> = title
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
         .filter(|w| !w.is_empty())
         .map(str::to_ascii_lowercase)
         .collect();
-    KNOWN_AGENTS
-        .iter()
-        .map(|a| (*a).to_string())
-        .chain(profiles.iter().cloned())
-        .find(|a| words.iter().any(|w| w == a))
+    crate::wm::agent_registry::by_title_words(&words)
+        .map(|s| s.id.to_string())
+        .or_else(|| profiles.iter().find(|a| words.iter().any(|w| w == *a)).cloned())
 }
 
 /// Inputs of [`detect_kind`], gathered from a pane (pure so tests need no PTY).
@@ -109,6 +99,19 @@ pub struct KindSignals<'a> {
     pub foreground: &'a [String],
     pub running_command: Option<&'a str>,
     pub title: &'a str,
+    /// Foreground program label (the shell's name when the shell is in the foreground), if probed.
+    pub process: &'a str,
+}
+
+/// The agent running in the pane, if any: foreground names first, then the running command's
+/// program, then a title word. Pure; shared by automatic names and the activity badge.
+pub fn detect_agent(s: &KindSignals<'_>, profiles: &[String]) -> Option<String> {
+    let cmd_head = s.running_command.map(head_word).unwrap_or("");
+    s.foreground
+        .iter()
+        .find_map(|w| agent_kind(w, profiles))
+        .or_else(|| agent_kind(cmd_head, profiles))
+        .or_else(|| agent_in_title(s.title, profiles))
 }
 
 /// The `kind` part of an automatic name. `profiles` are the slugged `[agents.<name>]` names.
@@ -129,13 +132,7 @@ pub fn detect_kind(s: &KindSignals<'_>, profiles: &[String]) -> String {
         }
     }
     let cmd_head = s.running_command.map(head_word).unwrap_or("");
-    if let Some(k) = s
-        .foreground
-        .iter()
-        .find_map(|w| agent_kind(w, profiles))
-        .or_else(|| agent_kind(cmd_head, profiles))
-        .or_else(|| agent_in_title(s.title, profiles))
-    {
+    if let Some(k) = detect_agent(s, profiles) {
         return slug(&k, KIND_CAP);
     }
     let ssh_cmd = s.foreground.iter().any(|w| w == "ssh" || w == "mosh") || matches!(cmd_head, "ssh" | "mosh");
@@ -150,42 +147,12 @@ pub fn detect_kind(s: &KindSignals<'_>, profiles: &[String]) -> String {
     SHELL_KIND.to_string()
 }
 
-/// Foreground program names of a local pane (Linux `/proc`; empty elsewhere).
-#[cfg(target_os = "linux")]
-fn foreground_names(pane: &CompositePane) -> Vec<String> {
-    let Some(pg) = pane.pty_master_fd().and_then(crate::wm::session_find::probe::foreground_pgid) else {
-        return Vec::new();
-    };
-    if pane.child_pid() == Some(pg) {
-        return Vec::new(); // the shell itself is in the foreground
-    }
-    let mut out = Vec::new();
-    if let Ok(comm) = std::fs::read_to_string(format!("/proc/{pg}/comm")) {
-        out.push(comm.trim().to_string());
-    }
-    if let Ok(raw) = std::fs::read(format!("/proc/{pg}/cmdline")) {
-        let args: Vec<String> = raw
-            .split(|b| *b == 0)
-            .take(2)
-            .map(|a| head_word(&String::from_utf8_lossy(a)).to_string())
-            .collect();
-        out.extend(args);
-    }
-    out.retain(|s| !s.is_empty());
-    out
-}
-
-#[cfg(not(target_os = "linux"))]
-fn foreground_names(_pane: &CompositePane) -> Vec<String> {
-    Vec::new()
-}
-
 impl WindowManager {
-    fn agent_profile_kinds(&self) -> Vec<String> {
+    pub(crate) fn agent_profile_kinds(&self) -> Vec<String> {
         self.config.agents.keys().map(|k| slug(k, KIND_CAP)).filter(|k| !k.is_empty()).collect()
     }
 
-    fn pane_kind(&self, id: PaneId, pane: &CompositePane, foreground: &[String], profiles: &[String]) -> String {
+    pub(crate) fn pane_kind(&self, id: PaneId, pane: &CompositePane, foreground: &[String], profiles: &[String]) -> String {
         if pane.is_browser_window() {
             return "web".to_string();
         }
@@ -198,6 +165,7 @@ impl WindowManager {
                 foreground,
                 running_command: running.as_deref(),
                 title: pane.title(),
+                process: "",
             },
             profiles,
         )
@@ -258,13 +226,16 @@ impl WindowManager {
         }
     }
 
-    /// Upgrades automatic `shell-<n>` names once a more specific program shows up in the pane
-    /// (same serial, inbox moved). Throttled; probes the foreground process on Linux.
+    /// Throttled probe tick: refreshes every pane's activity (agent + foreground program), then
+    /// upgrades automatic `shell-<n>` names once a more specific program shows up in the pane
+    /// (same serial, inbox moved). Probes the foreground process on Linux and macOS.
     pub fn upgrade_auto_pane_names(&mut self, now: Instant) {
         if self.agent_mail.last_probe.is_some_and(|t| now.saturating_duration_since(t) < PROBE_INTERVAL) {
             return;
         }
         self.agent_mail.last_probe = Some(now);
+        let profiles = self.agent_profile_kinds();
+        let fgs = self.refresh_pane_activity(&profiles);
         let prefix = format!("{SHELL_KIND}-");
         let candidates: Vec<(PaneId, String)> = self
             .window_panes()
@@ -274,14 +245,10 @@ impl WindowManager {
                 n.strip_prefix(&prefix).map(|serial| (id, serial.to_string()))
             })
             .collect();
-        if candidates.is_empty() {
-            return;
-        }
-        let profiles = self.agent_profile_kinds();
         for (id, serial) in candidates {
             let Some(pane) = self.panes.get(&id) else { continue };
-            let fg = foreground_names(pane);
-            let kind = self.pane_kind(id, pane, &fg, &profiles);
+            let names = fgs.get(&id).map(|f| f.names.as_slice()).unwrap_or(&[]);
+            let kind = self.pane_kind(id, pane, names, &profiles);
             if kind == SHELL_KIND {
                 continue;
             }

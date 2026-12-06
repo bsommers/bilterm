@@ -721,7 +721,8 @@ fn row_parts(wm: &WindowManager, row: &DrawerRow, g: &NavigatorGlyphs) -> (Strin
                 Some(ir) if ir.pane_id == *id => format!("[ {}█ ]", ir.current_input),
                 _ => row.title.clone(),
             };
-            format!("{}#{id} {title_display}", " ".repeat(DOT_COLS))
+            let act = if row.activity.is_empty() { String::new() } else { format!("{} ", row.activity) };
+            format!("{}#{id} {act}{title_display}", " ".repeat(DOT_COLS))
         }
         _ => row.title.clone(),
     };

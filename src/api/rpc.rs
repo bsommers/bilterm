@@ -498,6 +498,7 @@ impl AutomationControlPlane {
                 ("id", JsonValue::Number(id as i64)),
                 ("title", JsonValue::String(pane.title().to_string())),
                 ("agent_name", self.wm.agent_mail().name_for_pane(id).map_or(JsonValue::Null, |n| JsonValue::String(n.to_string()))),
+                ("activity", self.wm.pane_activity_json(id)),
                 ("rows", JsonValue::Number(i64::from(rows))),
                 ("cols", JsonValue::Number(i64::from(cols))),
                 ("cursor_row", JsonValue::Number(i64::from(cur_r))),
