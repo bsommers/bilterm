@@ -69,6 +69,7 @@ impl WindowManager {
     /// Makes `pane` the only pane of the session (drops the rest) with a fresh single-leaf layout.
     pub(crate) fn install_sole_pane(&mut self, id: PaneId, pane: CompositePane) {
         self.panes.clear();
+        self.window_manage.tray = Default::default();
         self.pane_chrome.clear();
         self.panes.insert(id, pane);
         self.split_tree = SplitTree::new(id);

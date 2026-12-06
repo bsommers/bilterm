@@ -239,6 +239,7 @@ impl AutomationControlPlane {
                 ("read_only", JsonValue::Bool(pane.is_read_only())),
                 ("echo_lock", JsonValue::Bool(pane.is_injection_password_locked())),
                 ("focused", JsonValue::Bool(id == active)),
+                ("minimized", JsonValue::Bool(self.wm.is_minimized(id))),
                 ("state", s(st.map_or("unknown", |x| x.state.as_str()))),
                 ("profile", st.and_then(|x| x.profile.clone()).map_or(JsonValue::Null, JsonValue::String)),
                 ("name", st.map_or(JsonValue::Null, |x| JsonValue::String(x.name.clone()))),

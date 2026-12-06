@@ -12,6 +12,8 @@ pub mod frame_sample;
 pub mod coord_badge;
 pub mod clipboard_window_ui;
 pub mod traffic_monitor_gui;
+pub mod tray_gui;
+pub mod tray_ui;
 pub mod traffic_monitor_ui;
 pub mod command_window_ui;
 pub mod bitmap_font;
@@ -787,6 +789,8 @@ impl Widget for WorkspaceWidget<'_> {
             &glyphs,
             buf,
         );
+
+        tray_ui::render_tray(self.wm, workspace_area, cfg, &palette, &glyphs, buf);
 
         if qt_visible {
             quick_terminal_ui::render_quick_terminal(self.wm, workspace_area, cfg, &palette, &glyphs, self.gui_badge(), buf);

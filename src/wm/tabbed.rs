@@ -97,7 +97,9 @@ impl WindowManager {
 
     /// Tabs left to right: the session's window order (placeholders excluded).
     pub fn tab_order(&self) -> Vec<PaneId> {
-        self.ordered_pane_ids()
+        let mut ids = self.ordered_pane_ids();
+        ids.retain(|id| !self.is_minimized(*id));
+        ids
             .into_iter()
             .filter(|id| self.panes.get(id).is_some_and(|p| !p.empty_placeholder))
             .collect()

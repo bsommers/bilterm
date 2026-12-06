@@ -149,6 +149,8 @@ Usage:
   bilterm pane remote [SELECTOR]
   bilterm window list
   bilterm window rename [ID] <NEW_NAME>
+  bilterm window minimize|restore|shade [ID]   (minimize tray; restore without ID restores the last)
+  bilterm tray list | restore [N] | close N | move N TO   (1-based tray positions)
   bilterm workspace list
   bilterm workspace select <NAME|wN>
   bilterm workspace new <NAME>
@@ -174,6 +176,7 @@ pub fn parse(args: &[String], env: &CliEnv) -> Result<RpcCall, String> {
         "agent" => agent_cmd::parse_agent(&p, env),
         "pane" => parse_pane(&p, env),
         "window" => parse_window(&p, env),
+        "tray" => parse_tray(&p, env),
         "workspace" => parse_workspace(&p),
         "coords" => coords_cmd::parse_coords(&p, env),
         "editor" => editor_cmd::parse_editor(&p, env),
@@ -253,7 +256,35 @@ fn parse_window(p: &Parsed, env: &CliEnv) -> Result<RpcCall, String> {
             Ok(call("window.rename", base_params(env, e)))
         }
         "undo" => Ok(call("window.undo", base_params(env, vec![]))),
+        "minimize" | "min" | "restore" | "shade" => {
+            let method = match sub.as_str() {
+                "restore" => "tray.restore",
+                "shade" => "window.shade",
+                _ => "tray.minimize",
+            };
+            let id = match rest.first() {
+                Some(r) => Some(r.trim_start_matches('#').parse::<i64>().map_err(|_| format!("window {sub} takes a numeric window ID"))?),
+                None => None,
+            };
+            Ok(call(method, base_params(env, id.map(|n| ("window_id", JsonValue::Number(n))).into_iter().collect())))
+        }
         other => Err(format!("unknown window subcommand '{other}'\n{}", usage())),
+    }
+}
+
+fn parse_tray(p: &Parsed, env: &CliEnv) -> Result<RpcCall, String> {
+    let (sub, rest) = p.pos.split_first().ok_or_else(usage)?;
+    let n = |i: usize, what: &str| -> Result<(&'static str, JsonValue), String> {
+        let v = rest.get(i).ok_or_else(|| format!("tray {sub} needs {what}"))?;
+        let k = if i == 0 { "item" } else { "to" };
+        v.parse::<i64>().map(|n| (k, JsonValue::Number(n))).map_err(|_| format!("tray {sub}: '{v}' is not a number"))
+    };
+    match sub.as_str() {
+        "list" | "ls" => Ok(call("tray.list", base_params(env, vec![]))),
+        "restore" => Ok(call("tray.restore", base_params(env, rest.first().map(|_| n(0, "N")).transpose()?.into_iter().collect()))),
+        "close" => Ok(call("tray.close", base_params(env, vec![n(0, "N")?]))),
+        "move" => Ok(call("tray.move", base_params(env, vec![n(0, "N")?, n(1, "TO")?]))),
+        other => Err(format!("unknown tray subcommand '{other}'\n{}", usage())),
     }
 }
 

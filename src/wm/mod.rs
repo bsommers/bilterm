@@ -117,6 +117,7 @@ pub mod window_manage;
 pub mod window_style;
 pub mod z_stack;
 pub mod tabbed;
+pub mod tray;
 
 pub use window_manage::{
     BulkWindowOp, InlineRenameState, SelectSpec, SessionManageOp, TopologyUndoEntry,
@@ -849,6 +850,7 @@ impl WindowManager {
             return false;
         }
         self.editor_flush(target_id);
+        self.tray_forget(target_id);
         let _ = self.split_tree.remove_leaf(target_id);
         self.panes.remove(&target_id);
         self.window_manage.window_order.retain(|&i| i != target_id);
@@ -978,6 +980,9 @@ impl WindowManager {
 
     /// Selectively raises `pane_id` to the top of the z-order stack (`Alt+1..9` or mouse click, `WM-02`).
     pub fn focus_and_raise(&mut self, pane_id: PaneId) -> bool {
+        if self.tray_focus_minimized(pane_id) {
+            return true;
+        }
         if self.panes.contains_key(&pane_id) {
             self.quick_terminal.visible = false;
             self.blur_floating_windows();
@@ -1055,6 +1060,9 @@ impl WindowManager {
     /// bottom-most pane first, topmost focused pane last).
     pub fn compute_workspace_rects(&self, area: Rect) -> Vec<(PaneId, Rect)> {
         let area = self.effective_workspace_area(area);
+        if self.all_windows_minimized() {
+            return Vec::new();
+        }
         // Zen (non-Legacy only): the focused pane fills the workspace; others keep running unseen.
         if crate::ui::shell::effective_display_mode(&self.config) == crate::ui::design::DisplayMode::Zen {
             return vec![(self.active_pane_id(), area)];

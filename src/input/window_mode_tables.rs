@@ -14,6 +14,7 @@ use crate::action::{Action, BrowserOp, WinSub, WindowModeOp};
 use crate::wm::WorkspaceLayoutMode;
 use crate::wm::agents_list_cmd::AgentsListOp;
 use crate::wm::find_cmd::{FindKind, FindOp};
+use crate::wm::tray::TrayOp;
 
 /// Which Window-mode sub-mode a row belongs to (mirrors [`WinSub`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -104,6 +105,10 @@ pub static WINDOW_MODE_BINDINGS: &[(WinScope, KeyModifiers, KeyCode, Action)] = 
     (WinScope::Focus, N, KeyCode::Char('c'), Action::CopyModeToggle),
     (WinScope::Focus, N, KeyCode::Char('['), Action::CopyModeToggle),
     (WinScope::Focus, N, KeyCode::Char('a'), Action::AgentsList(AgentsListOp::Toggle)),
+    // Focus: minimize tray (`TR1`).
+    (WinScope::Focus, N, KeyCode::Char('_'), Action::Tray(TrayOp::Minimize { target: None })),
+    (WinScope::Focus, N, KeyCode::Char('+'), Action::Tray(TrayOp::RestoreLast)),
+    (WinScope::Focus, N, KeyCode::Char('T'), Action::Tray(TrayOp::Focus)),
     (
         WinScope::Focus,
         N,

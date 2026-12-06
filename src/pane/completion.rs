@@ -668,6 +668,7 @@ const COLON_COMMANDS: &[(&str, &[&str])] = &[
     (":exit-guard", &["guard", "respawn", "detach", "off"]),
     (":respawn-pane", &[]),
     (":drawer", &["toggle", "focus", "preview", "preview on", "preview off", "preview toggle", "preview commit", "preview auto", "preview row ", "preview pane ", "preview session ", "left", "right", "top", "bottom", "fixed", "autohide", "ondemand", "float", "push", "attention", "fold", "unfold", "fold-up", "enter", "activate", "raise", "next", "prev", "row ", "hover ", "scroll ", "widen ", "new-session", "new-pane", "rename ", "close-pane", "drag-cancel", "expand all", "collapse all", "add window", "add pane", "menu", "menu close", "menu pick ", "comms", "comms-focus ", "style navigator", "style classic", "rows 1", "rows 2", "size ", "minimize", "maximize", "pin", "unpin", "scale ", "mode ", "edge "]),
+    (":tray", &["list", "focus", "blur", "next", "prev", "first", "last", "toggle", "restore", "restore ", "close", "close ", "move ", "minimize"]),
     (":peek", &["on", "off", "toggle", "commit", "auto", "row ", "pane ", "session "]),
     (":navigator", &["expand all", "collapse all", "add window", "add pane", "menu", "style navigator", "style classic"]),
     (":fontsize", &["+", "-", "reset", "14pt", "125%", "150%"]),

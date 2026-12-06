@@ -119,7 +119,7 @@ impl AutomationControlPlane {
                         if tool_name == "bilterm_agent_mail" {
                             Err("missing or invalid 'action' parameter: send, broadcast, inbox, ack, list, name or wait".to_string())
                         } else if tool_name == "bilterm_window_manage" {
-                            Err("missing or invalid 'action' parameter: list, move, reorder, place, session_move, session_reorder, rename, rename_session, select, bulk, undo, quick_toggle, quick_size or quick_state".to_string())
+                            Err("missing or invalid 'action' parameter: list, move, reorder, place, session_move, session_reorder, rename, rename_session, select, bulk, undo, quick_toggle, quick_size, quick_state, minimize, restore, tray_close, tray_move, tray_list or shade".to_string())
                         } else if tool_name == "bilterm_daemon" {
                             Err("missing or invalid 'action' parameter: list, status, start, new, stop, switch, host_state, attach_clients, attach_kick, session_transfer, restart".to_string())
                         } else if tool_name == "bilterm_dos" {
@@ -306,9 +306,9 @@ impl AutomationControlPlane {
             ),
             Self::mcp_tool_schema(
                 "bilterm_window_manage",
-                "Manage Bilterm windows and sessions: move, rename, select, bulk operations (close, move, rename-prefix, tile, pin), and undo.",
+                "Manage Bilterm windows and sessions: move, rename, select, bulk operations (close, move, rename-prefix, tile, pin), undo, and the minimize tray (minimize, restore, tray_close, tray_move, tray_list, shade).",
                 &[
-                    ("action", "string", "Operation: list | move | reorder | place | session_move | session_reorder | rename | rename_session | select | bulk | undo | quick_toggle | quick_size | quick_state (required)"),
+                    ("action", "string", "Operation: list | move | reorder | place | session_move | session_reorder | rename | rename_session | select | bulk | undo | quick_toggle | quick_size | quick_state | minimize | restore | tray_close | tray_move | tray_list | shade (required)"),
                     ("preset", "string", "quick_size: drop | full | half-h | half-v | tl | tr | bl | br | float; quick_toggle uses op: toggle | show | hide | focus"),
                     ("window_id", "integer", "Optional window (pane) ID (defaults to active window)"),
                     ("target_session", "string", "Target session for move or bulk move"),
@@ -324,6 +324,7 @@ impl AutomationControlPlane {
                     ("bulk_action", "string", "Bulk action: move | close | rename_prefix | tile | pin"),
                     ("prefix", "string", "Prefix string for bulk rename_prefix"),
                     ("force", "boolean", "Force bulk close bypassing exit guard"),
+                    ("item", "integer", "1-based tray position for restore, tray_close and tray_move"),
                 ],
             ),
             Self::mcp_tool_schema(
@@ -813,6 +814,12 @@ impl AutomationControlPlane {
             "quick_toggle" => Some("quick.toggle"),
             "quick_size" => Some("quick.size"),
             "quick_state" => Some("quick.state"),
+            "minimize" => Some("tray.minimize"),
+            "restore" => Some("tray.restore"),
+            "tray_close" => Some("tray.close"),
+            "tray_move" => Some("tray.move"),
+            "tray_list" => Some("tray.list"),
+            "shade" => Some("window.shade"),
             _ => None,
         }
     }

@@ -32,11 +32,13 @@ pub enum KeyboardOwner {
     AgentsWindow,
     Drawer,
     McpConsole,
+    /// The minimize tray strip (`TR1`).
+    Tray,
 }
 
 impl KeyboardOwner {
     /// Every non-pane owner in key-routing priority order (the order `input::modal` dispatches in).
-    pub const WINDOWS: [KeyboardOwner; 12] = [
+    pub const WINDOWS: [KeyboardOwner; 13] = [
         Self::AgentsHud,
         Self::CommandWindow,
         Self::Clipboard,
@@ -49,6 +51,7 @@ impl KeyboardOwner {
         Self::AgentsWindow,
         Self::Drawer,
         Self::McpConsole,
+        Self::Tray,
     ];
 
     /// `true` for the terminal pane.
@@ -72,6 +75,7 @@ impl KeyboardOwner {
             Self::AgentsWindow => "agents",
             Self::Drawer => "drawer",
             Self::McpConsole => "console",
+            Self::Tray => "tray",
         }
     }
 
@@ -91,6 +95,7 @@ impl KeyboardOwner {
             Self::AgentsWindow => "AGENT-TRAFFIC",
             Self::Drawer => "DRAWER",
             Self::McpConsole => "MCP",
+            Self::Tray => "TRAY",
         }
     }
 
@@ -110,6 +115,7 @@ impl KeyboardOwner {
             "agents" | "agent-traffic" => Self::AgentsWindow,
             "drawer" | "navigator" => Self::Drawer,
             "console" | "mcp" => Self::McpConsole,
+            "tray" | "minimized" => Self::Tray,
             _ => return None,
         })
     }
@@ -164,6 +170,7 @@ impl WindowManager {
             KeyboardOwner::AgentsWindow => self.agents_window_captures_input(),
             KeyboardOwner::Drawer => self.drawer.focused,
             KeyboardOwner::McpConsole => self.mcp_console.captures_input(),
+            KeyboardOwner::Tray => self.window_manage.tray.focused,
         }
     }
 
@@ -184,6 +191,7 @@ impl WindowManager {
             KeyboardOwner::Drawer => self.is_drawer_effectively_visible(),
             // An unpinned console is modal: it is not a stop of the cycle, it simply has the keys.
             KeyboardOwner::McpConsole => self.mcp_console.active && self.mcp_console.pinned,
+            KeyboardOwner::Tray => self.tray_strip_visible() && !self.window_manage.tray.is_empty(),
         }
     }
 
@@ -213,6 +221,7 @@ impl WindowManager {
                     self.mcp_console.focused = false;
                 }
             }
+            KeyboardOwner::Tray => self.window_manage.tray.focused = false,
         }
     }
 
@@ -237,6 +246,7 @@ impl WindowManager {
                 self.reflow_default_viewport();
             }
             KeyboardOwner::McpConsole => self.mcp_console.focused = true,
+            KeyboardOwner::Tray => self.window_manage.tray.focused = true,
         }
     }
 
@@ -256,6 +266,7 @@ impl WindowManager {
             KeyboardOwner::AgentsWindow => self.agents_window_rect(ws),
             KeyboardOwner::Drawer => self.drawer_rect(ws),
             KeyboardOwner::McpConsole => self.mcp_console.panel_rect(ws),
+            KeyboardOwner::Tray => self.tray_strip_rect(ws),
         }
     }
 
@@ -361,6 +372,7 @@ impl WindowManager {
     /// window claims the keyboard, the one that did not own it before (the newly focused one) wins
     /// and the rest are blurred. A modal MCP console that just opened takes it from every window.
     pub fn settle_keyboard_owner(&mut self) {
+        self.tray_settle();
         let modal_console = self.modal_console_open();
         let claims: Vec<KeyboardOwner> = KeyboardOwner::WINDOWS
             .into_iter()
@@ -397,7 +409,7 @@ impl WindowManager {
 
     /// `Ctrl+Alt+X` / `Ctrl+Alt+Z` walk: panes by number, then the side windows of [`Self::keyboard_focus_ring`].
     fn keyboard_focus_all(&mut self, forward: bool) -> String {
-        let panes: Vec<_> = self.panes.keys().copied().collect();
+        let panes: Vec<_> = self.panes.keys().copied().filter(|id| !self.is_minimized(*id)).collect();
         let ring = self.keyboard_focus_ring();
         let len = panes.len() + ring.len();
         if len <= 1 {

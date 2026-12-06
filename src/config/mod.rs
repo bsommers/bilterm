@@ -8,6 +8,7 @@ pub use ui::UiConfig;
 pub mod dotted;
 pub mod keys;
 pub mod coords;
+pub mod tray;
 pub mod session_empty;
 pub use session_empty::SessionOnEmpty;
 pub mod clipboard;
@@ -157,6 +158,8 @@ pub struct BiltermConfig {
     pub clipboard: clipboard::ClipboardConfig,
     /// Hierarchical coordinate badge settings (`[coords]`, Phase 71).
     pub coords: coords::CoordsConfig,
+    /// Minimize tray inside the session window (`[tray]`, TR1).
+    pub tray: tray::TrayConfig,
     /// Dynamic, memory-aware scrollback sizing (`[scrollback]`).
     pub scrollback: ScrollbackConfig,
     /// Recording memory cap (`[recording] max_bytes`).
@@ -287,6 +290,7 @@ impl Default for BiltermConfig {
             traffic: traffic::TrafficConfig::default(),
             clipboard: clipboard::ClipboardConfig::default(),
             coords: coords::CoordsConfig::default(),
+            tray: tray::TrayConfig::default(),
             scrollback: ScrollbackConfig::default(),
             recording: Default::default(),
             scroll_mode: PaneScrollMode::Smooth,
@@ -323,6 +327,15 @@ impl Default for BiltermConfig {
 }
 
 impl BiltermConfig {
+    /// `true` when the minimize tray is active: `[tray] enabled` if set, else on in the explicit
+    /// modern appearance profiles and off in the Legacy / classic looks (`TR1`).
+    pub const fn tray_enabled(&self) -> bool {
+        match self.tray.enabled {
+            Some(v) => v,
+            None => self.explicit_new_look(),
+        }
+    }
+
     /// Returns `true` when non-retro Modern Minimal or Liquid Glass UI mode is active.
     pub const fn is_modern(&self) -> bool {
         self.modern_mode || self.liquid_glass || self.explicit_new_look()
