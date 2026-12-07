@@ -52,6 +52,8 @@ impl GlyphPack {
                 zone_arrows: ["◀", "▶", "▲", "▼"],
                 zone_ok: "✔",
                 zone_no: "✘",
+                scroll_track: "░",
+                scroll_thumb: "█",
             },
             Self::Cp437 => GlyphSet {
                 pin_top_bottom: "[▲][▼]",
@@ -76,6 +78,8 @@ impl GlyphPack {
                 zone_arrows: ["◄", "►", "▲", "▼"],
                 zone_ok: "√",
                 zone_no: "×",
+                scroll_track: "░",
+                scroll_thumb: "█",
             },
             Self::NerdFont => GlyphSet {
                 pin_top_bottom: "[▲][▼]",
@@ -100,6 +104,8 @@ impl GlyphPack {
                 zone_arrows: ["◀", "▶", "▲", "▼"],
                 zone_ok: "✔",
                 zone_no: "✘",
+                scroll_track: "░",
+                scroll_thumb: "█",
             },
             Self::Ascii => GlyphSet {
                 pin_top_bottom: "[^][v]",
@@ -124,6 +130,8 @@ impl GlyphPack {
                 zone_arrows: ["<", ">", "^", "v"],
                 zone_ok: "+",
                 zone_no: "x",
+                scroll_track: "|",
+                scroll_thumb: "#",
             },
         }
     }
@@ -158,6 +166,9 @@ pub struct GlyphSet {
     pub zone_arrows: [&'static str; 4],
     pub zone_ok: &'static str,
     pub zone_no: &'static str,
+    /// Pane scrollbar track and thumb cells (1 column each; `:set scrollbar`).
+    pub scroll_track: &'static str,
+    pub scroll_thumb: &'static str,
 }
 
 impl Default for GlyphSet {
@@ -182,6 +193,8 @@ impl GlyphSet {
             && self.zone_idle.iter().chain(&self.zone_hot).chain(&self.zone_arrows).all(|g| UnicodeWidthStr::width(*g) == 1)
             && UnicodeWidthStr::width(self.zone_ok) == 1
             && UnicodeWidthStr::width(self.zone_no) == 1
+            && UnicodeWidthStr::width(self.scroll_track) == 1
+            && UnicodeWidthStr::width(self.scroll_thumb) == 1
     }
 }
 

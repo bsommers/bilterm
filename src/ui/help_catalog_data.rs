@@ -273,6 +273,7 @@ pub const HELP_LINES: &[(&str, &str)] = &[
     (":prompt move up|down / resize-height|resize-width <+N|-N>", "Move or resize the floating prompt (Alt+Up/Down, Alt++/-, Alt+[/])"),
     (":search prefill", "Open the prompt pre-filled with `:search ` (Alt+/)"),
     (":get <key> / :set <key> <value>", "Read or change any config.toml key by dotted path (e.g. appearance.profile)"),
+    (":set scrollbar auto|on|off", "Pane scrollbar on the right border: click the track to page, drag the thumb to scroll"),
     (":config list / :config save / :appearance save", "List config keys; persist changed keys (comments kept) to config.toml"),
     (":state", "Show appearance, mode, layout, active pane, pane count and drawer state"),
     (":crt [on|off]", "Toggle retro CRT phosphor scanline shader effect"),

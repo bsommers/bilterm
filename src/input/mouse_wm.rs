@@ -456,6 +456,18 @@ pub(super) fn handle_wm_window_drag_event(
     let Some(drag) = wm.wm_mouse_drag() else {
         return Ok(None);
     };
+    if let WmMouseDrag::Scrollbar { pane_id, grab } = drag {
+        return Ok(match mouse.kind {
+            MouseEventKind::Drag(MouseButton::Left) => {
+                Some(super::scrollbar_mouse::handle_scrollbar_drag(wm, pane_id, grab, mouse, workspace_area))
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                wm.set_wm_mouse_drag(None);
+                Some(AppAction::Handled)
+            }
+            _ => None,
+        });
+    }
 
     match mouse.kind {
         MouseEventKind::Drag(MouseButton::Left) => {
@@ -689,6 +701,7 @@ pub(super) fn handle_wm_window_drag_event(
                     wm.resize_all(workspace_area)?;
                     Ok(Some(AppAction::Handled))
                 }
+                WmMouseDrag::Scrollbar { .. } => Ok(None), // handled above
             }
         }
         MouseEventKind::Up(MouseButton::Left) => {

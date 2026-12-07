@@ -79,6 +79,7 @@ pub mod pane_hold;
 pub mod panel_dock;
 mod pane_rebind;
 pub mod pty_drain;
+mod scrollbar_ops;
 pub mod pane_geometry;
 pub mod quick_terminal;
 pub mod registry;
@@ -953,6 +954,7 @@ impl WindowManager {
         if self.runs_ui_effects() && self.tick_lightcycle(Instant::now()) {
             changed = true;
         }
+        changed |= self.sync_scrollbar_rows();
         self.update_drawer_telemetry();
         let tm_ms = self.link_now_ms();
         if self.traffic_tick(tm_ms) {
