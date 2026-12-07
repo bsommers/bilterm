@@ -81,6 +81,8 @@ pub fn short_label(action: &Action) -> String {
         Action::AgentsList(_) => "Agents".into(),
         Action::AgentsHud(_) => "HUD".into(),
         Action::Find(_) => "Find".into(),
+        Action::Send(crate::wm::send_bytes::SendOp::Alt(code)) => format!("Meta+{}", crate::wm::send_bytes::key_name(*code).unwrap_or_default()),
+        Action::Send(crate::wm::send_bytes::SendOp::MetaPrefix) => "Meta prefix".into(),
         Action::Browser(crate::action::BrowserOp::Window { .. }) => "Browser".into(),
         other => catalog_label(other),
     }
@@ -162,7 +164,7 @@ fn collapse(pairs: impl Iterator<Item = (KeyCode, Action)>, group: Option<&'stat
 /// Rows of the popup for `mode` under `km`: one row per distinct action of the live table.
 pub fn rows_for(mode: &KeyMode, km: &EffectiveKeymap) -> Vec<WhichKeyRow> {
     match mode {
-        KeyMode::Normal => Vec::new(),
+        KeyMode::Normal | KeyMode::MetaPending => Vec::new(),
         KeyMode::LeaderPending => collapse(km.leader_rows().into_iter(), None),
         KeyMode::Window(sub) => collapse(
             rows_for_scope(WinScope::of(*sub)).map(|(_, _, code, action)| (*code, action.clone())),
@@ -260,6 +262,7 @@ pub fn footer_line(mode: &KeyMode, km: &EffectiveKeymap, leader_label: &str) -> 
             format!("⌨ LEADER [{leader_label}]: {}", body.join(" "))
         }
         KeyMode::Window(sub) => format!("WINDOW [{}]  {}", sub.name(), window_chips(WinScope::of(*sub)).join("  ")),
+        KeyMode::MetaPending => "META: next key is sent to the pane as Alt+<key> · Esc cancel".to_string(),
     }
 }
 
@@ -376,7 +379,7 @@ pub fn panel_title(wm: &WindowManager) -> String {
             let exit = canonical_key(WinScope::of(sub), &Action::WindowMode(WindowModeOp::Exit)).unwrap_or_default();
             format!(" WINDOW [{sub_name}] · {WHICH_KEY_PIN} pin · {exit} exit ")
         }
-        KeyMode::Normal => String::new(),
+        KeyMode::Normal | KeyMode::MetaPending => String::new(),
     }
 }
 

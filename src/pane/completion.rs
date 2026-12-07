@@ -444,6 +444,7 @@ const COLON_COMMANDS: &[(&str, &[&str])] = &[
     (":filebrowser", &[]),
     (":fkey", &[]),
     (":fkeys", &["bilterm", "app", "auto", "status", "send "]),
+    (":send", &["--alt ", "--hex ", "--meta"]),
     (":fleet", &[]),
     (":focus-light", &[]),
     (":frosted", &[]),
