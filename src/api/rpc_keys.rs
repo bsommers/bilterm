@@ -28,6 +28,7 @@ fn key_mode_name(m: KeyMode) -> String {
         KeyMode::Normal => "normal".to_string(),
         KeyMode::LeaderPending => "leader".to_string(),
         KeyMode::Window(sub) => format!("window:{}", sub.name()),
+        KeyMode::MetaPending => "meta".to_string(),
     }
 }
 

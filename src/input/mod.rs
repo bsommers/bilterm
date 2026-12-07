@@ -72,7 +72,7 @@ use crate::action::Action;
 use crate::colon_command::{execute_colon_command, parse_colon_command};
 use crate::error::Result;
 use crate::input::keymap::{
-    handle_wm_leader_key, handle_wm_shortcut_key, handle_wm_user_binding_or_leader_entry,
+    handle_wm_shortcut_key, handle_wm_user_binding_or_leader_entry,
 };
 use crate::input::modal::{
     handle_copy_mode_key, handle_fuzzy_search_key, handle_hints_mode_key,
@@ -775,11 +775,9 @@ pub fn handle_wm_key_event(wm: &mut WindowManager, raw_key: KeyEvent) -> Result<
         return Ok(action);
     }
 
-    // If Prefix/Leader key (`Ctrl+B` / `Ctrl+X` by default) is awaiting the next chord, dispatch it
-    if wm.is_leader_pending() {
-        wm.set_leader_pending(false);
-        wm.active_pane_mut().set_status_message(None);
-        return handle_wm_leader_key(wm, key);
+    // A pending leader (`Ctrl+B` / `Ctrl+X`) or meta prefix (`:send --meta`) takes this key
+    if let Some(action) = keymap::handle_pending_prefix(wm, key)? {
+        return Ok(action);
     }
 
     if let Some(action) = handle_wm_user_binding_or_leader_entry(wm, key)? {

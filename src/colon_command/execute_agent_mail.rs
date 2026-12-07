@@ -54,3 +54,15 @@ pub(super) fn execute_pane_mail_command(wm: &mut WindowManager, op: crate::wm::p
     }
     false
 }
+
+/// Executes `:send` (`Action::Send`); always returns `false` (never quits).
+pub(super) fn execute_send(wm: &mut WindowManager, op: &crate::wm::send_bytes::SendOp) -> bool {
+    match wm.send_apply(op) {
+        Ok(msg) => wm.active_pane_mut().set_status_message(Some(msg)),
+        Err(err) => {
+            wm.record_automation_error(err.clone());
+            wm.active_pane_mut().set_status_message(Some(format!("Send error: {err}")));
+        }
+    }
+    false
+}

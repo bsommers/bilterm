@@ -20,6 +20,7 @@ pub mod agent_state;
 pub mod agent_events;
 pub mod pane_key;
 pub mod agent_interrupt;
+pub mod send_bytes;
 pub mod agents_topology;
 pub mod agents_window;
 pub mod agents_window_ops;
