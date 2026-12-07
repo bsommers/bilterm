@@ -38,6 +38,9 @@ pub struct PaneScrollState {
     pub pending_lines: usize,
     /// Whether the user explicitly toggled/configured scroll mode (ensuring the OIA badge is shown even in headless tests).
     pub explicit_badge: bool,
+    /// Scrollback rows last seen by the scrollbar (`0` on the alternate screen); refreshed each tick by
+    /// `WindowManager::sync_scrollbar_rows` because `VtParser::scrollback_used_rows` needs `&mut`.
+    pub scrollbar_rows: usize,
 }
 
 impl Default for PaneScrollState {
@@ -51,6 +54,7 @@ impl Default for PaneScrollState {
             holding_inspected: false,
             pending_lines: 0,
             explicit_badge: false,
+            scrollbar_rows: 0,
         }
     }
 }
@@ -382,6 +386,29 @@ impl CompositePane {
                 }
             }
         }
+    }
+
+    /// Refreshes [`PaneScrollState::scrollbar_rows`] from the parser; `true` when it changed.
+    pub fn refresh_scrollbar_rows(&mut self) -> bool {
+        let used = if self.vt.is_alternate_screen() { 0 } else { self.vt.scrollback_used_rows() };
+        let changed = used != self.scroll.scrollbar_rows;
+        self.scroll.scrollbar_rows = used;
+        changed
+    }
+
+    /// Moves the viewport to `offset` rows above the live bottom (scrollbar click or drag). No
+    /// kinetic inertia; `BlockPage` holds or releases the page as `PageUp`/`PageDown` would.
+    pub fn scroll_to_offset(&mut self, offset: usize) {
+        self.refresh_scrollbar_rows();
+        let cur = self.vt.scrollback_offset();
+        let target = offset.min(self.scroll.scrollbar_rows);
+        if target > cur {
+            self.scroll_up_in_mode(target - cur);
+        } else if target < cur {
+            self.scroll_down_in_mode(cur - target);
+        }
+        self.scroll.velocity_lines_per_tick = 0.0;
+        self.scroll.subcell_phase = 0.0;
     }
 
     /// Injects a fractional kinetic scroll impulse (`delta_lines > 0.0` scrolls up into history;

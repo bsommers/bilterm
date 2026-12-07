@@ -820,6 +820,9 @@ pub(super) fn route_wm_mouse_event(
 
     let was_active = super::mouse_focus::is_active_hit(wm, hit_focus);
     super::mouse_focus::focus_on_down(wm, mouse.kind, hit_focus);
+    if let Some(action) = super::scrollbar_mouse::handle_scrollbar_press(wm, hit_focus, outer, mouse) {
+        return Ok(action);
+    }
 
     if mouse.modifiers.contains(KeyModifiers::CONTROL)
         && matches!(mouse.kind, MouseEventKind::ScrollUp | MouseEventKind::ScrollDown)

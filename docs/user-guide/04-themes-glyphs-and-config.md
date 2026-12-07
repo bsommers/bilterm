@@ -316,6 +316,23 @@ Each line costs about `columns x 32 + 64` bytes, so 1.6 GiB holds roughly 650,00
 80-column pane. Run `:scrollback` to see the active pane's used/capacity lines and memory, and
 `:scrollback clear` to drop its history.
 
+### Pane Scrollbar (`scrollbar`)
+
+Terminal windows show a vertical scrollbar while they have scrollback history. It is drawn on the
+window's right border (between the resize corners) or, when windows have no frame (`--minimal`,
+Zen), on the last column of the canvas. The thumb's height is the visible share of the history
+(`rows / (history + rows)`) and its position follows the scroll offset: at the bottom while you
+watch live output, at the top on the oldest line. Click the track to page, drag the thumb to
+scroll; the wheel is unchanged. Glyphs follow the glyph pack (`░`/`█` Unicode and CP437, `│`/`┃`
+modern looks, `|`/`#` ASCII).
+
+```toml
+scrollbar = "auto"   # auto (default): only while the pane has history, never on the alternate screen
+                     # on: always (a dim track without a thumb when there is no history); off: never
+```
+
+Change it at runtime with `:set scrollbar on|off|auto` (`:config save` keeps it).
+
 ---
 
 [← Chapter 3: Window Manager](03-window-manager-and-z-stack.md) | [User Guide Home](README.md) | [Chapter 5: tmux Integration →](05-tmux-integration.md)

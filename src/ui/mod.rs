@@ -56,6 +56,7 @@ pub mod occlusion;
 pub mod pane_actions;
 pub mod quick_terminal_ui;
 pub mod pane_frame;
+pub mod pane_scrollbar;
 pub mod oia;
 pub mod pixel_canvas;
 pub mod navigator;
@@ -763,17 +764,21 @@ impl Widget for WorkspaceWidget<'_> {
                 }
                 let inner = inset_window_frame(outer);
                 CompositePaneWidget::with_config(pane, is_active, &pane_cfg)
-                    .with_palette(Some(pane_palette))
+                    .with_palette(Some(pane_palette.clone()))
                     .with_surface_badge(self.gui_badge())
                     .with_keyboard_owner(pane_kbd)
                     .render(inner, buf);
             } else {
                 CompositePaneWidget::with_config(pane, is_active, &pane_cfg)
-                    .with_palette(Some(pane_palette))
+                    .with_palette(Some(pane_palette.clone()))
                     .with_surface_badge(self.gui_badge())
                     .with_keyboard_owner(pane_kbd)
                     .render(outer, buf);
             }
+            // Drawn after the cached canvas layer and the frame, so it is never stale.
+            pane_scrollbar::render_pane_scrollbar(
+                pane, outer, framed, is_active, &pane_cfg, &pane_palette, &pane_cfg.glyph_set(), buf,
+            );
         }
         if let Some(bar) = self.wm.tab_bar_rect(workspace_area) {
             tab_bar::render_tab_bar(self.wm, bar, &palette, buf);
