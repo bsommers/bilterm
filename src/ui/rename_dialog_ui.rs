@@ -74,9 +74,8 @@ fn put_str_clipped(buf: &mut Buffer, x: u16, y: u16, max_w: u16, text: &str, sty
     if max_w == 0 || y >= buf.area.bottom() {
         return;
     }
-    let mut col = x;
     let limit = (x + max_w).min(buf.area.right());
-    for ch in text.chars() {
+    for (col, ch) in (x..).zip(text.chars()) {
         if col >= limit {
             break;
         }
@@ -85,7 +84,6 @@ fn put_str_clipped(buf: &mut Buffer, x: u16, y: u16, max_w: u16, text: &str, sty
             cell.set_symbol(ch.encode_utf8(&mut tmp));
             cell.set_style(style);
         }
-        col += 1;
     }
 }
 

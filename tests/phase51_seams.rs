@@ -235,7 +235,7 @@ fn badges_hidden_when_narrow() {
     assert_eq!(lay.badges.len(), 3, "the trio stays");
     for (_, r) in &lay.badges {
         assert_eq!((r.y, r.height), (lay.title_row.y, 1));
-        assert!(r.x > lay.outer.x && r.x + r.width <= lay.outer.x + lay.outer.width - 1, "{r:?} leaves the title row");
+        assert!(r.x > lay.outer.x && r.x + r.width < lay.outer.x + lay.outer.width, "{r:?} leaves the title row");
     }
     // Wide window carries all four.
     let wide = wm.agents_list_layout(Rect::new(0, 0, 120, 40)).unwrap();

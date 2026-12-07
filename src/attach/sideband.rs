@@ -148,11 +148,11 @@ impl SurfaceSet {
 /// FNV-1a over 8-byte words: a fast content revision for pixel data.
 pub fn pixel_rev(px_w: u16, px_h: u16, rgba: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ (u64::from(px_w) << 16 | u64::from(px_h));
-    let mut words = rgba.chunks_exact(8);
-    for w in &mut words {
+    let (words, rem) = rgba.as_chunks::<8>();
+    for w in words {
         h = (h ^ u64::from_le_bytes([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]])).wrapping_mul(0x0000_0100_0000_01b3);
     }
-    for &b in words.remainder() {
+    for &b in rem {
         h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
     }
     h ^ rgba.len() as u64

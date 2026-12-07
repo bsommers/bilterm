@@ -401,12 +401,11 @@ impl PtySession {
                 let Some(child) = guard.as_mut() else {
                     drop(guard);
                     #[cfg(unix)]
-                    if let Some(w) = self.watch.clone() {
+                    {
+                        let w = self.watch.clone()?;
                         if let child_watch::ChildState::Exited(code) = w.poll() {
                             return code;
                         }
-                    } else {
-                        return None;
                     }
                     #[cfg(not(unix))]
                     return None;
