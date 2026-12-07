@@ -74,7 +74,14 @@ impl VtParser {
         // vt100-ctt does not clamp ICH / IL / SD counts; bound them to the grid first.
         let (grid_rows, grid_cols) = self.parser.screen().size();
         let normalized = self.csi_count_clamp.filter(&normalized, grid_rows.max(grid_cols));
-        self.parser.process(&normalized);
+        // CBT / CHT / HPA / HPR / VPR / REP are lowered to sequences the engine implements.
+        let normalized = match super::cursor_shim::process_with_cursor_shims(&mut self.parser, &normalized) {
+            Some(fed) => std::borrow::Cow::Owned(fed),
+            None => {
+                self.parser.process(&normalized);
+                normalized
+            }
+        };
         if !was_alt && !self.is_alternate_screen() {
             self.append_primary_stream_log(&normalized);
         }
