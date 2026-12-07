@@ -207,3 +207,64 @@ fn h4_agent_glyph_stream_is_split_invariant() {
         assert_eq!(whole, (grid(&vt), vt.cursor_position()), "chunk size {n}");
     }
 }
+
+/// Mid-line insertion in an `ultraviolet` (agy / Gemini CLI) input box, byte-for-byte in the shape
+/// recorded from agy 2026-12-06: each keystroke rewrites `char + tail`, then moves back with
+/// `CSI 34 D`, or `CSI n Z` (CBT) when the target is a tab stop. The engine ignored CBT, so the
+/// tail repeated at a 42-column pitch ("tell then lets ... 1.4me how othen lets ...").
+fn ultraviolet_insert_stream(prefix: &str, tail: &str, insert: &str) -> Vec<u8> {
+    let mut s = format!("{prefix}{tail}");
+    s.push_str(&"\x08".repeat(tail.len()));
+    let mut col = prefix.len();
+    for ch in insert.chars() {
+        s.push(ch);
+        s.push_str(tail);
+        col += 1;
+        let end = col + tail.len();
+        if col.is_multiple_of(8) {
+            let stops = (end - 1) / 8 - col / 8 + 1;
+            s.push_str(&format!("\x1b[{stops}Z"));
+        } else {
+            s.push_str(&format!("\x1b[{}D", tail.len()));
+        }
+    }
+    s.into_bytes()
+}
+
+#[test]
+fn h5_cbt_insertion_redraw_does_not_repeat_tail() {
+    let (prefix, tail, insert) =
+        ("> checkout master; tell ", "then lets start drafting Phase 1.4", "me how other solver is coming along ");
+    let stream = ultraviolet_insert_stream(prefix, tail, insert);
+    assert!(stream.windows(3).any(|w| w == b"[5Z"), "stream exercises CBT");
+    let want = format!("{prefix}{insert}{tail}");
+    for n in [stream.len(), 1, 3, 7] {
+        let mut vt = VtParser::new(6, 133, 100);
+        for c in stream.chunks(n) {
+            vt.process(c);
+        }
+        assert_eq!(trimmed(&vt)[0], want, "chunk size {n}");
+        assert_eq!(vt.cursor_position(), (0, (prefix.len() + insert.len()) as u16), "chunk size {n}");
+        // A width change replays the primary stream log; it must hold the lowered bytes.
+        vt.set_size(6, 140);
+        assert_eq!(trimmed(&vt)[0], want, "after reflow, chunk size {n}");
+    }
+}
+
+#[test]
+fn h5_engine_gaps_cht_hpa_hpr_vpr_rep_match_xterm() {
+    // Expected grids checked against @xterm/headless 5.5.0.
+    let cases: [(&str, [&str; 3]); 6] = [
+        ("abcdefghijklmnopqrst\x1b[2ZX", ["abcdefghXjklmnopqrst", "", ""]),
+        ("ab\x1b[2IX", ["ab              X", "", ""]),
+        ("abc\x1b[10`X", ["abc      X", "", ""]),
+        ("abc\x1b[4aX", ["abc    X", "", ""]),
+        ("abc\x1b[2eX", ["abc", "", "   X"]),
+        ("ab\u{2500}\x1b[3bc", ["ab\u{2500}\u{2500}\u{2500}\u{2500}c", "", ""]),
+    ];
+    for (input, want) in cases {
+        let mut vt = VtParser::new(3, 40, 10);
+        vt.process(input.as_bytes());
+        assert_eq!(trimmed(&vt), want, "{input:?}");
+    }
+}
