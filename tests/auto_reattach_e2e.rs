@@ -62,12 +62,12 @@ impl Drop for Env {
 /// Pids (other than `mine`) with an environment value equal to `root` or under it.
 fn pids_in_root(root: &std::path::Path, mine: u32) -> Vec<u32> {
     let root = root.as_os_str().as_encoded_bytes();
-    let Ok(rd) = std::fs::read_dir("/proc") else { return Vec::new() };
-    rd.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
+    common::procs::all_pids()
+        .into_iter()
         .filter(|&p| p != mine)
-        .filter(|p| {
-            let Ok(raw) = std::fs::read(format!("/proc/{p}/environ")) else { return false };
-            raw.split(|b| *b == 0).any(|kv| {
+        .filter(|&p| {
+            let Some(env) = common::procs::environ(p) else { return false };
+            env.iter().any(|kv| {
                 let Some(i) = kv.iter().position(|b| *b == b'=') else { return false };
                 let v = &kv[i + 1..];
                 v.starts_with(root) && (v.len() == root.len() || v[root.len()] == b'/')
@@ -210,10 +210,18 @@ fn quit_then_start_returns_to_the_same_shell_and_keeps_a_single_keeper() {
     assert!(alive(shell));
 }
 
-/// `BILTERM_SOCKET` as the (surviving) shell itself holds it.
-fn shell_env_socket(shell: u32) -> Option<PathBuf> {
-    let raw = std::fs::read(format!("/proc/{shell}/environ")).ok()?;
-    raw.split(|b| *b == 0).filter_map(|kv| std::str::from_utf8(kv).ok()?.strip_prefix("BILTERM_SOCKET=").map(PathBuf::from)).next()
+/// `(pid, BILTERM_SOCKET)` as the UI's active shell reports them itself. Asking the shell (not
+/// procfs) works everywhere: macOS hides the environment of platform binaries such as `/bin/sh`.
+fn shell_reports_socket(env: &Env, ui: &mut Ui, tag: &str) -> (u32, PathBuf) {
+    let out = env.home.join(format!("sock-{tag}.txt"));
+    ui.send(format!("printf '%s %s\\n' \"$$\" \"$BILTERM_SOCKET\" > {}\r", out.display()).as_bytes());
+    let mut got = None;
+    wait_for("the shell to report its pid and BILTERM_SOCKET", || {
+        let text = std::fs::read_to_string(&out).unwrap_or_default();
+        got = text.strip_suffix('\n').and_then(|l| l.split_once(' ')).and_then(|(p, s)| Some((p.parse().ok()?, PathBuf::from(s))));
+        got.is_some()
+    });
+    got.unwrap()
 }
 
 /// `bilterm ctl workspace.status` with only the shell's original `BILTERM_SOCKET`.
@@ -233,14 +241,8 @@ fn shells_original_socket_env_reaches_the_live_ui_after_every_quit_and_reattach(
     let env = Env::new("sock");
     let mut ui = start_ui(&env, &[]);
     std::thread::sleep(Duration::from_secs(3));
-    let mut sock = None;
-    wait_for("the UI's own shell and its env", || {
-        // The first UI's shell is a child of the UI process.
-        let kids = std::fs::read_to_string(format!("/proc/{p}/task/{p}/children", p = ui.pid())).unwrap_or_default();
-        sock = kids.split_whitespace().filter_map(|k| k.parse::<u32>().ok()).find_map(shell_env_socket);
-        sock.is_some()
-    });
-    let sock = sock.unwrap();
+    let (first_shell, sock) = shell_reports_socket(&env, &mut ui, "a");
+    assert!(common::procs::children(ui.pid()).contains(&first_shell), "the first UI's shell is its child");
     assert!(sock.parent().is_some_and(|p| p.ends_with("stable")), "shells get the stable path, got {sock:?}");
     wait_for("UI A serves the shell's path", || ctl_with_env_socket(&env, &sock).contains("pane_count"));
     ui.send(b":quit!\r");
@@ -252,16 +254,18 @@ fn shells_original_socket_env_reaches_the_live_ui_after_every_quit_and_reattach(
         shell.is_some()
     });
     let shell = shell.unwrap();
-    assert_eq!(shell_env_socket(shell).as_deref(), Some(sock.as_path()), "the shell keeps its original environment");
+    assert_eq!(shell, first_shell, "the keeper holds the UI's own shell");
     assert!(!ctl_with_env_socket(&env, &sock).contains("pane_count"), "no UI is running, the path is stale");
 
     // Two further generations: the very same env value keeps working every time.
     let mut prev = vec![k1];
-    for _ in 0..2 {
+    for generation in 0..2 {
         let mut ui = start_ui(&env, &[]);
         wait_for("the previous keeper to retire", || !prev.iter().any(|k| kept_names(&env).contains(k)));
         wait_for("the new UI serves the shell's original path", || ctl_with_env_socket(&env, &sock).contains("pane_count"));
         assert!(alive(shell));
+        let (pid, now) = shell_reports_socket(&env, &mut ui, &format!("g{generation}"));
+        assert_eq!((pid, now.as_path()), (shell, sock.as_path()), "the same shell keeps its original environment");
         ui.send(b":quit!\r");
         ui.wait_exit();
         prev = vec![only_new_keeper(&env, &[])];
@@ -295,9 +299,7 @@ fn fresh_and_config_opt_out_and_quit_end_terminates() {
     let mut ui = start_ui(&env, &[]);
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(kept_names(&env), sorted(vec![k1.clone(), k2.clone()]), "config opt-out must not consume a keeper");
-    let children: Vec<u32> = std::fs::read_to_string(format!("/proc/{p}/task/{p}/children", p = ui.pid()))
-        .map(|s| s.split_whitespace().filter_map(|t| t.parse().ok()).collect())
-        .unwrap_or_default();
+    let children: Vec<u32> = common::procs::children(ui.pid());
     ui.send(b":quit --end\r");
     ui.wait_exit();
     std::thread::sleep(Duration::from_secs(2));

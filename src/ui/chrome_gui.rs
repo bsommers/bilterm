@@ -102,5 +102,5 @@ fn clip_under(t: &mut GuiImageTexture, viewport: Rect, cw: u16, ch: u16, rects: 
             }
         }
     }
-    t.rgba_bytes.chunks_exact(4).any(|p| p[3] > 0)
+    t.rgba_bytes.as_chunks::<4>().0.iter().any(|p| p[3] > 0)
 }
