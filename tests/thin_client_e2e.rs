@@ -71,8 +71,8 @@ impl Rig {
 
     /// Child pids of the host's panes (`daemon.host_state`).
     fn shells(&self) -> Vec<u32> {
-        let Ok(o) = self.cmd(&["ctl", "--daemon-name", "main", "daemon.host_state", "{}"]).output() else { return vec![] };
-        let Some(v) = JsonValue::parse(String::from_utf8_lossy(&o.stdout).trim()) else { return vec![] };
+        let Some(o) = common::stdout_within(self.cmd(&["ctl", "--daemon-name", "main", "daemon.host_state", "{}"]), common::PROCESS_DEADLINE) else { return vec![] };
+        let Some(v) = JsonValue::parse(String::from_utf8_lossy(&o).trim()) else { return vec![] };
         let r = v.get("result").cloned().unwrap_or(v);
         let Some(JsonValue::Array(panes)) = r.get("state").and_then(|s| s.get("panes")).cloned() else { return vec![] };
         panes.iter().filter_map(|p| p.get("child_pid")?.as_i64().map(|n| n as u32)).collect()
@@ -90,7 +90,7 @@ impl Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
-        let _ = self.cmd(&["daemon", "stop", "main", "--force"]).output();
+        let _ = common::stdout_within(self.cmd(&["daemon", "stop", "main", "--force"]), common::PROCESS_DEADLINE);
         for _ in 0..3 {
             for p in self.tagged_pids() {
                 unsafe { libc::kill(p as i32, libc::SIGKILL) };
@@ -235,7 +235,13 @@ impl Drop for Thin {
 }
 
 fn ready(t: &Thin) {
-    t.wait_screen("the composed workspace", |s| s.contains("bilterm") || s.lines().filter(|l| !l.trim().is_empty()).count() > 3);
+    let pid = t.pid();
+    t.wait_screen("the composed workspace", |s| {
+        // A client that exited (e.g. `bilterm: timed out ... host`) has "bilterm" on screen too:
+        // report its last screen here instead of a later, misleading "the host's shell" timeout.
+        assert!(alive(pid), "the thin client exited before its workspace was up; screen:\n{s}");
+        s.contains("bilterm") || s.lines().filter(|l| !l.trim().is_empty()).count() > 3
+    });
 }
 
 /// Has the shell compute `M<value>` (the literal never appears in what was typed) and waits for

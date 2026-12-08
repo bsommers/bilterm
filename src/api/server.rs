@@ -384,7 +384,6 @@ pub async fn run_headless_server_with_http(
         #[cfg(unix)]
         ListenEndpoint::Unix(path) => {
             use std::os::unix::fs::FileTypeExt;
-            use std::os::unix::fs::PermissionsExt;
 
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
@@ -420,9 +419,10 @@ pub async fn run_headless_server_with_http(
                 }
             }
 
-            let listener = tokio::net::UnixListener::bind(&path)?;
+            // Named only once listening and 0600: a concurrent stale-socket sweep never sees it
+            // half-bound (it would delete it and this daemon would die on ENOENT).
+            let listener = crate::attach::listener::bind_unix_socket_atomic(&path)?;
             let _guard = SocketFileGuard(path.clone());
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
             tracing::info!(endpoint = %path.display(), "JSON-RPC daemon listening on Unix socket");
             serve_loop(listener, plane, token, http).await
         }
