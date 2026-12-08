@@ -167,9 +167,13 @@ fn ps(args: &[&str]) -> String {
     Command::new("ps").args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
 }
 
+/// `(argv, env)` as raw byte strings.
+#[cfg(target_os = "macos")]
+type ArgvEnv = (Vec<Vec<u8>>, Vec<Vec<u8>>);
+
 /// `(argv, env)` from `sysctl(KERN_PROCARGS2)`: `argc`, exec path, padding, argv, env.
 #[cfg(target_os = "macos")]
-fn procargs(pid: u32) -> Option<(Vec<Vec<u8>>, Vec<Vec<u8>>)> {
+fn procargs(pid: u32) -> Option<ArgvEnv> {
     let mut mib = [libc::CTL_KERN, libc::KERN_ARGMAX];
     let mut argmax: libc::c_int = 0;
     let mut size = std::mem::size_of::<libc::c_int>();
@@ -187,7 +191,7 @@ fn procargs(pid: u32) -> Option<(Vec<Vec<u8>>, Vec<Vec<u8>>)> {
     let buf = &buf[..size];
     let argc = i32::from_ne_bytes(buf[..4].try_into().ok()?).max(0) as usize;
     let mut rest = &buf[4..];
-    let skip_to_nul = |r: &[u8]| r.iter().position(|b| *b == 0).map_or(r.len(), |i| i);
+    let skip_to_nul = |r: &[u8]| r.iter().position(|b| *b == 0).unwrap_or(r.len());
     rest = &rest[skip_to_nul(rest)..]; // exec path
     let first = rest.iter().position(|b| *b != 0).unwrap_or(rest.len());
     rest = &rest[first..]; // padding

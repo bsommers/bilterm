@@ -99,6 +99,8 @@ fn test_02_selection_survives_live_output() {
 
 #[test]
 fn test_03_selection_cleared_when_anchor_evicted() {
+    // Yanking writes the process-wide clipboard that test_01/test_02 assert on.
+    let _guard = CLIP_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let mut wm = WindowManager::new_headless(10, 40);
     wm.active_pane_mut().vt_mut().set_scrollback_capacity(20);
     let _area = Rect::new(0, 0, 40, 10);
@@ -304,6 +306,8 @@ fn test_12_hint_not_overwritten_by_toast() {
 
 #[test]
 fn test_13_copied_region_flashes_then_clears() {
+    // Yanking writes the process-wide clipboard that test_01/test_02 assert on.
+    let _guard = CLIP_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let mut wm = pane_100_lines();
     run_colon(&mut wm, "copy");
     // The VT cursor sits on a blank cell after the last line; yanked text is right-trimmed,

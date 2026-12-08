@@ -312,12 +312,21 @@ fn find_key_table_rows_are_unique_and_unshadowed() {
             "find row {m:?} {c:?} shadows a pane binding"
         );
         // Leader rows are post-prefix chords; the modal swallows the prefix while open, so a leader
-        // chord and a modal row can never be live at once. Only plain navigation keys may coincide.
+        // chord and a modal row can never be live at once (behavioral proof:
+        // `find_modal_swallows_leader_prefix_so_overlaps_never_shadow`). Only plain navigation and
+        // edit keys may coincide; Enter/Backspace are the leader's Send Meta+M / Meta-prefix rows.
         if *m == KeyModifiers::NONE && DEFAULT_LEADER_BINDINGS.iter().any(|(lc, _)| lc == c) {
             assert!(
                 matches!(
                     c,
-                    KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown | KeyCode::Tab | KeyCode::BackTab
+                    KeyCode::Up
+                        | KeyCode::Down
+                        | KeyCode::PageUp
+                        | KeyCode::PageDown
+                        | KeyCode::Tab
+                        | KeyCode::BackTab
+                        | KeyCode::Enter
+                        | KeyCode::Backspace
                 ),
                 "unexpected leader overlap {c:?}"
             );
@@ -334,6 +343,27 @@ fn find_key_table_rows_are_unique_and_unshadowed() {
     }
     // Every row lowers to Action::Find.
     assert!(FIND_MODAL_BINDINGS.iter().all(|(_, _, a)| matches!(a, Action::Find(_))));
+}
+
+#[test]
+fn find_modal_swallows_leader_prefix_so_overlaps_never_shadow() {
+    let mut wm = fixture(120, 40);
+    press(&mut wm, KeyCode::Char('f'), CTRL_ALT);
+    ch(&mut wm, 'a');
+    ch(&mut wm, 'b');
+    assert_eq!(wm.find_modal_state(), Some((FindKind::Agent, "ab", 0)));
+    // `Ctrl+X Backspace` is the leader Meta prefix outside the modal; inside it the prefix is
+    // swallowed and Backspace stays the Find row (pop one query char).
+    press(&mut wm, KeyCode::Char('x'), KeyModifiers::CONTROL);
+    press(&mut wm, KeyCode::Backspace, KeyModifiers::NONE);
+    assert_eq!(wm.find_modal_state(), Some((FindKind::Agent, "a", 0)), "Backspace popped, no Meta prefix armed");
+    // The next printable key reaches the query instead of going to the pane as Alt+key.
+    ch(&mut wm, 'c');
+    assert_eq!(wm.find_modal_state(), Some((FindKind::Agent, "ac", 0)));
+    // `Ctrl+X Esc` closes the modal: Esc is not eaten as a leader follow-up.
+    press(&mut wm, KeyCode::Char('x'), KeyModifiers::CONTROL);
+    press(&mut wm, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(!wm.is_find_visible());
 }
 
 #[test]
