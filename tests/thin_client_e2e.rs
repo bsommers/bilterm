@@ -84,20 +84,7 @@ impl Rig {
 
     /// Processes (other than this test) whose environment names this runtime dir.
     fn tagged_pids(&self) -> Vec<u32> {
-        let needle = format!("BILTERM_RUNTIME_DIR={}", self.rt.display()).into_bytes();
-        let me = std::process::id();
-        let mut out = Vec::new();
-        for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
-            let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
-            if pid == me {
-                continue;
-            }
-            let Ok(env) = std::fs::read(e.path().join("environ")) else { continue };
-            if env.split(|b| *b == 0).any(|kv| kv == needle.as_slice()) {
-                out.push(pid);
-            }
-        }
-        out
+        common::procs::pids_with_env_entry(format!("BILTERM_RUNTIME_DIR={}", self.rt.display()).as_bytes())
     }
 }
 
@@ -116,10 +103,7 @@ impl Drop for Rig {
 
 fn alive(pid: u32) -> bool {
     // A zombie still answers kill(0); treat it as gone.
-    if unsafe { libc::kill(pid as i32, 0) } != 0 {
-        return false;
-    }
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| !s.contains(") Z "))
+    common::procs::alive(pid)
 }
 
 fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
@@ -289,7 +273,7 @@ fn sigkilled_client_leaves_everything_and_relaunch_shows_the_same_screen_and_pid
     let (mut t1, host, shell) = first_run(&rig, 11111);
     assert_eq!(rig.shells().len(), 1, "one shell, owned by the host");
     assert!(
-        !std::fs::read_to_string(format!("/proc/{}/task/{0}/children", t1.pid())).unwrap_or_default().split_whitespace().any(|c| c.parse::<u32>().ok() == Some(shell)),
+        !common::procs::children(t1.pid()).contains(&shell),
         "the client never spawns a shell itself"
     );
     unsafe { libc::kill(t1.pid() as i32, libc::SIGKILL) };
@@ -363,7 +347,7 @@ fn concurrent_launches_share_one_host() {
     let supervisors = rig
         .tagged_pids()
         .into_iter()
-        .filter(|p| std::fs::read(format!("/proc/{p}/cmdline")).is_ok_and(|c| c.split(|b| *b == 0).any(|a| a == b"supervisor")))
+        .filter(|p| common::procs::argv(*p).is_some_and(|a| a.iter().any(|a| a == b"supervisor")))
         .count();
     assert_eq!(supervisors, 1, "exactly one supervisor, hence one host");
     assert_eq!(rig.shells().len(), 1, "one workspace, one shell");
@@ -618,7 +602,7 @@ fn many_simultaneous_launches_start_exactly_one_host() {
     let supervisors = rig
         .tagged_pids()
         .into_iter()
-        .filter(|p| std::fs::read(format!("/proc/{p}/cmdline")).is_ok_and(|c| c.split(|b| *b == 0).any(|a| a == b"supervisor")))
+        .filter(|p| common::procs::argv(*p).is_some_and(|a| a.iter().any(|a| a == b"supervisor")))
         .count();
     assert_eq!(supervisors, 1, "exactly one supervisor");
     assert_eq!(rig.shells().len(), 1, "exactly one shell");
@@ -899,9 +883,14 @@ fn fake_clipboard(rig: &Rig, image: &[u8]) -> (String, String) {
     let img = rig.home.join("clip.png");
     std::fs::write(&img, image).unwrap();
     let script = "#!/bin/sh\ncase \"$*\" in\n  *TARGETS*) printf 'TARGETS\\nimage/png\\n' ;;\n  *image/png*) cat \"$BT_IMG\" ;;\n  *) exit 1 ;;\nesac\n";
-    let x = bin.join("xclip");
-    std::fs::write(&x, script).unwrap();
-    std::fs::set_permissions(&x, std::fs::Permissions::from_mode(0o700)).unwrap();
+    // macOS reads the pasteboard with `osascript` (`clipboard info` probe) and `pngpaste -`.
+    let osascript = "#!/bin/sh\ncase \"$*\" in\n  *'clipboard info'*) printf '\\302\\253class PNGf\\302\\273, 100\\n' ;;\n  *) exit 1 ;;\nesac\n";
+    let pngpaste = "#!/bin/sh\ncat \"$BT_IMG\"\n";
+    for (name, body) in [("xclip", script), ("osascript", osascript), ("pngpaste", pngpaste)] {
+        let x = bin.join(name);
+        std::fs::write(&x, body).unwrap();
+        std::fs::set_permissions(&x, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     (path, img.display().to_string())
 }

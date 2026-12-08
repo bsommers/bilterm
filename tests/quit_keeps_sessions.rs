@@ -23,10 +23,11 @@ fn alive(pid: u32) -> bool {
     unsafe { libc::kill(pid as i32, 0) == 0 }
 }
 
-/// Runs a program in the active pane that records any HUP/TERM/INT it receives in `marker`.
+/// Runs a program in the active pane that records any HUP/TERM/INT it receives in `marker`,
+/// then exits (so it never outlives the test as an orphaned loop).
 fn run_signal_recorder(wm: &mut WindowManager, marker: &std::path::Path) {
     let cmd = format!(
-        "sh -c 'trap \"touch {m}\" HUP TERM INT; while :; do sleep 0.05; done'",
+        "sh -c 'trap \"touch {m}; exit 0\" HUP TERM INT; while :; do sleep 0.05; done'",
         m = marker.display()
     );
     wm.active_pane_mut().submit_command(&cmd).expect("submit");

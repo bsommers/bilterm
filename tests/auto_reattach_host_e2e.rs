@@ -63,20 +63,7 @@ impl Rig {
     }
 
     fn tagged_pids(&self) -> Vec<u32> {
-        let needle = format!("BILTERM_RUNTIME_DIR={}", self.rt.display()).into_bytes();
-        let me = std::process::id();
-        let mut out = Vec::new();
-        for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
-            let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
-            if pid == me {
-                continue;
-            }
-            let Ok(env) = std::fs::read(e.path().join("environ")) else { continue };
-            if env.split(|b| *b == 0).any(|kv| kv == needle.as_slice()) {
-                out.push(pid);
-            }
-        }
-        out
+        common::procs::pids_with_env_entry(format!("BILTERM_RUNTIME_DIR={}", self.rt.display()).as_bytes())
     }
 
     fn start(&self, args: &[&str]) -> Term {
@@ -166,10 +153,7 @@ fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
 }
 
 fn alive(pid: u32) -> bool {
-    if unsafe { libc::kill(pid as i32, 0) } != 0 {
-        return false;
-    }
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| !s.contains(") Z "))
+    common::procs::alive(pid)
 }
 
 fn wait_file(path: &Path) -> String {
@@ -181,10 +165,16 @@ fn wait_file(path: &Path) -> String {
     out.trim().to_string()
 }
 
-/// `BILTERM_SOCKET` as the (surviving) shell itself holds it.
-fn shell_env_socket(shell: u32) -> Option<PathBuf> {
-    let raw = std::fs::read(format!("/proc/{shell}/environ")).ok()?;
-    raw.split(|b| *b == 0).filter_map(|kv| std::str::from_utf8(kv).ok()?.strip_prefix("BILTERM_SOCKET=").map(PathBuf::from)).next()
+/// Reads `<pid> <BILTERM_SOCKET>` as a shell wrote it about itself. Asking the shell (not procfs)
+/// works everywhere: macOS hides the environment of platform binaries such as `/bin/sh`.
+fn read_shell_report(path: &Path) -> (u32, PathBuf) {
+    let mut got = None;
+    wait_for(&format!("{} to be written", path.display()), || {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        got = text.strip_suffix('\n').and_then(|l| l.split_once(' ')).and_then(|(p, s)| Some((p.parse().ok()?, PathBuf::from(s))));
+        got.is_some()
+    });
+    got.unwrap()
 }
 
 /// Pid of the running host `main` (its daemon lock record).
@@ -193,19 +183,10 @@ fn main_pid(rig: &Rig) -> Option<u32> {
     bilterm::daemon::supervisor::DaemonLockRecord::from_json(&raw).ok().map(|r| r.pid).filter(|p| alive(*p))
 }
 
-/// True when `holder` owns the PTY master of `shell`'s controlling terminal (Linux procfs: the
-/// master's `fdinfo` names the `tty-index` of its slave). Works for any session, active or not.
+/// True when `holder` owns the PTY master of `shell`'s controlling terminal. Works for any
+/// session, active or not.
 fn holds_pty_of(holder: u32, shell: u32) -> bool {
-    let Ok(stat) = std::fs::read_to_string(format!("/proc/{shell}/stat")) else { return false };
-    let Some(rest) = stat.rsplit_once(") ").map(|(_, r)| r) else { return false };
-    let Some(tty_nr) = rest.split_whitespace().nth(4).and_then(|v| v.parse::<u64>().ok()) else { return false };
-    let index = (tty_nr & 0xff) | ((tty_nr >> 12) & 0xfff00);
-    let Ok(fds) = std::fs::read_dir(format!("/proc/{holder}/fd")) else { return false };
-    fds.flatten().any(|fd| {
-        std::fs::read_link(fd.path()).is_ok_and(|t| t.to_string_lossy().ends_with("ptmx"))
-            && std::fs::read_to_string(format!("/proc/{holder}/fdinfo/{}", fd.file_name().to_string_lossy()))
-                .is_ok_and(|i| i.lines().any(|l| l.strip_prefix("tty-index:").is_some_and(|v| v.trim() == index.to_string())))
-    })
+    common::procs::holds_pty_of(holder, shell)
 }
 
 /// Stable-dir listing and host log tail, for failure messages.
@@ -223,8 +204,9 @@ fn ctl_via_socket(rig: &Rig, sock: &Path) -> String {
 }
 
 /// In-process UI: arms a signal recorder, starts a long background process, quits (handoff to a
-/// `kept-<pid>` keeper). Returns `(keeper, shell pid, background process pid, recorder path)`.
-fn inprocess_run_and_quit(rig: &mut Rig, tag: &str, args: &[&str]) -> (String, u32, u32, PathBuf) {
+/// `kept-<pid>` keeper). Returns `(keeper, shell pid, background process pid, recorder path,
+/// the shell's own BILTERM_SOCKET)`.
+fn inprocess_run_and_quit(rig: &mut Rig, tag: &str, args: &[&str]) -> (String, u32, u32, PathBuf, PathBuf) {
     let before = rig.kept();
     let mut ui = rig.start(args);
     std::thread::sleep(Duration::from_secs(3));
@@ -235,6 +217,9 @@ fn inprocess_run_and_quit(rig: &mut Rig, tag: &str, args: &[&str]) -> (String, u
     ui.send(format!("sleep 3000 & echo $! > {}\r", bg.display()).as_bytes());
     let bg_pid: u32 = wait_file(&bg).parse().unwrap();
     rig.extra_pids.push(bg_pid);
+    let report = rig.home.join(format!("sock-{tag}.txt"));
+    ui.send(format!("printf '%s %s\\n' \"$$\" \"$BILTERM_SOCKET\" > {}\r", report.display()).as_bytes());
+    let (reported_shell, sock) = read_shell_report(&report);
     ui.send(b":quit!\r");
     ui.wait_exit();
     let mut keeper = String::new();
@@ -252,14 +237,14 @@ fn inprocess_run_and_quit(rig: &mut Rig, tag: &str, args: &[&str]) -> (String, u
     });
     let shell = shell.unwrap();
     rig.extra_pids.push(shell);
-    (keeper, shell, bg_pid, rec)
+    assert_eq!(shell, reported_shell, "the keeper holds the shell that reported its socket");
+    (keeper, shell, bg_pid, rec, sock)
 }
 
 #[test]
 fn inprocess_quit_then_thin_start_adopts_the_keeper_into_main_with_the_same_pids() {
     let mut rig = Rig::new("first");
-    let (keeper, shell, bg, rec) = inprocess_run_and_quit(&mut rig, "a", &["--in-process"]);
-    let old_sock = shell_env_socket(shell).expect("the shell has BILTERM_SOCKET");
+    let (keeper, shell, bg, rec, old_sock) = inprocess_run_and_quit(&mut rig, "a", &["--in-process"]);
     assert!(old_sock.parent().is_some_and(|p| p.ends_with("stable")), "stable path, got {old_sock:?}");
     assert!(alive(shell) && alive(bg));
 
@@ -292,7 +277,7 @@ fn running_main_pulls_a_new_keeper_on_thin_launch_with_a_session_suffix_and_inpr
     rig.extra_pids.push(main_shell);
 
     // An in-process UI (explicit) runs beside it, adopts nothing from `main`, and keeps on quit.
-    let (keeper, shell, bg, rec) = inprocess_run_and_quit(&mut rig, "b", &["--in-process"]);
+    let (keeper, shell, bg, rec, old_sock) = inprocess_run_and_quit(&mut rig, "b", &["--in-process"]);
     assert_eq!(rig.shells("main"), vec![main_shell], "the in-process UI did not touch main");
     assert!(alive(main_shell));
 
@@ -310,7 +295,6 @@ fn running_main_pulls_a_new_keeper_on_thin_launch_with_a_session_suffix_and_inpr
     let log = rig.cmd(&["daemon", "logs", "main", "-n", "50"]).output().unwrap();
     let log = String::from_utf8_lossy(&log.stdout);
     assert!(log.contains("default-2"), "the colliding session name was suffixed: {log}");
-    let old_sock = shell_env_socket(shell).unwrap();
     wait_for("the old path to reach main", || ctl_via_socket(&rig, &old_sock).contains("pane_count"));
     drop(thin1);
 }

@@ -4,6 +4,9 @@
 //! `/bin/sh`, `/tmp`, `sleep` and `:`-separated paths so the same test body runs on every CI cell.
 #![allow(dead_code)]
 
+#[cfg(unix)]
+pub mod procs;
+
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};

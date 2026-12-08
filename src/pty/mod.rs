@@ -528,7 +528,11 @@ pub const CLOSE_HUP_GRACE: std::time::Duration = std::time::Duration::from_secs(
 
 /// Unix: SIGHUP, then wait up to [`CLOSE_HUP_GRACE`] for the child to exit. Well-behaved
 /// children (shells) leave at once, so closing stays instant for them. No-op elsewhere.
-fn hang_up_with_grace(child: &mut Box<dyn Child + Send + Sync>) {
+///
+/// `drain` (a dup of the master) is read and discarded meanwhile: the pane's reader has
+/// stopped, and on macOS an exiting child blocks in its final tty close until unread output
+/// drains, so without this every close would sit out the whole grace before the kill.
+fn hang_up_with_grace(child: &mut Box<dyn Child + Send + Sync>, drain: Option<&DrainFd>) {
     #[cfg(unix)]
     if let Some(pid) = child.process_id() {
         // SAFETY: plain signal delivery to a pid we own.
@@ -540,11 +544,37 @@ fn hang_up_with_grace(child: &mut Box<dyn Child + Send + Sync>) {
             if matches!(child.try_wait(), Ok(Some(_))) {
                 return;
             }
+            if let Some(fd) = drain {
+                discard_pending_output(fd);
+            }
             thread::sleep(std::time::Duration::from_millis(20));
         }
     }
     #[cfg(not(unix))]
-    let _ = child;
+    let _ = (child, drain);
+}
+
+#[cfg(unix)]
+type DrainFd = std::os::fd::OwnedFd;
+#[cfg(not(unix))]
+type DrainFd = ();
+
+/// Reads and drops whatever the master has ready, without ever blocking.
+#[cfg(unix)]
+fn discard_pending_output(fd: &DrainFd) {
+    use std::os::fd::AsRawFd;
+    let mut buf = [0u8; 8192];
+    for _ in 0..64 {
+        let mut pfd = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // SAFETY: one valid pollfd, zero timeout.
+        if unsafe { libc::poll(&raw mut pfd, 1, 0) } <= 0 || pfd.revents & libc::POLLIN == 0 {
+            return;
+        }
+        // SAFETY: `buf` is a valid writable buffer; readable per poll and the pane's reader has stopped.
+        if unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) } <= 0 {
+            return;
+        }
+    }
 }
 
 impl Drop for PtySession {
@@ -563,6 +593,12 @@ impl Drop for PtySession {
         let writer = self.writer.clone();
         let child = self.child.lock().ok().and_then(|mut g| g.take());
         let master = self.master.lock().ok().and_then(|mut g| g.take());
+        #[cfg(unix)]
+        let reader = self.reader.take();
+        #[cfg(unix)]
+        let drain = if child.is_some() { self.master_fd.and_then(|fd| reader::dup_cloexec(fd).ok()) } else { None };
+        #[cfg(not(unix))]
+        let drain: Option<DrainFd> = None;
         let _ = thread::Builder::new()
             .name("bilterm-pty-reaper".to_string())
             .spawn(move || {
@@ -570,8 +606,12 @@ impl Drop for PtySession {
                 // that is reading; a child that is not reading costs at most this wait.
                 writer.wait_drained(CLOSE_FLUSH_PATIENCE);
                 writer.close();
+                // The pane's reader must be gone before we read the master ourselves (its
+                // channel is closed, so it leaves at once); if not, skip draining.
+                #[cfg(unix)]
+                let drain = drain.filter(|_| reader.as_ref().is_none_or(|r| r.poll.stop(CLOSE_FLUSH_PATIENCE).is_ok()));
                 if let Some(mut c) = child {
-                    hang_up_with_grace(&mut c);
+                    hang_up_with_grace(&mut c, drain.as_ref());
                     let _ = c.kill();
                     let _ = c.wait();
                 }
