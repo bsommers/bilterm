@@ -621,7 +621,13 @@ fn a_host_crash_restart_shows_a_loud_notice_in_the_reattached_client() {
         assert!(Instant::now() < end, "no restart notice; screen:\n{}", t.screen());
         std::thread::sleep(Duration::from_millis(100));
     }
-    let log = std::fs::read_to_string(rig.rt.join("logs/host-main.log")).unwrap();
+    // The supervisor appends its lines independently of the client's notice: give them time to land.
+    let read_log = || std::fs::read_to_string(rig.rt.join("logs/host-main.log")).unwrap_or_default();
+    let end = Instant::now() + Duration::from_secs(20);
+    while !(read_log().matches("supervisor: host started").count() >= 2 && read_log().contains("supervisor: host exited")) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let log = read_log();
     assert_eq!(log.matches("supervisor: host started").count(), 2, "both host generations are in the log: {log}");
     assert!(log.contains("supervisor: host exited"), "{log}");
 }
