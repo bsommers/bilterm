@@ -386,7 +386,7 @@ pub async fn run_headless_server_with_http(
             use std::os::unix::fs::FileTypeExt;
 
             if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                let _ = crate::secure_fs::create_private_dir_all(parent);
             }
 
             if path.exists() || std::fs::symlink_metadata(&path).is_ok() {
