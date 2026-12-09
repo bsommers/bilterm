@@ -69,7 +69,7 @@ impl Drop for SocketFileGuard {
 /// file is a previous crash's leftover and is replaced; a non-socket file is never touched.
 #[cfg(unix)]
 pub fn bind_attach_socket(path: &Path) -> io::Result<(tokio::net::UnixListener, SocketFileGuard)> {
-    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    use std::os::unix::fs::FileTypeExt;
     if let Some(parent) = path.parent() {
         crate::secure_fs::create_private_dir_all(parent)?;
     }
@@ -82,10 +82,29 @@ pub fn bind_attach_socket(path: &Path) -> io::Result<(tokio::net::UnixListener, 
         }
         std::fs::remove_file(path)?;
     }
-    let listener = tokio::net::UnixListener::bind(path)?;
-    let guard = SocketFileGuard(path.to_path_buf());
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    Ok((listener, guard))
+    let listener = bind_unix_socket_atomic(path)?;
+    Ok((listener, SocketFileGuard(path.to_path_buf())))
+}
+
+/// Binds a listening 0600 Unix socket and only then gives it its name at `path` (bind at a
+/// short sibling temp name, chmod, rename over `path`). A socket file at `path` therefore
+/// always accepts: a concurrent stale-socket sweep (`probe_or_cleanup_stale_socket`, e.g. the
+/// launcher's readiness poll) connecting in the gap between `bind` and `listen` used to get
+/// ECONNREFUSED and delete the new socket, and the daemon then died on ENOENT at `chmod`.
+#[cfg(unix)]
+pub fn bind_unix_socket_atomic(path: &Path) -> io::Result<tokio::net::UnixListener> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    // Short and unique per process: no longer than any real socket name in the same dir.
+    let tmp = dir.join(format!(".b{}", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    let listener = tokio::net::UnixListener::bind(&tmp)?;
+    let placed = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)).and_then(|()| std::fs::rename(&tmp, path));
+    if let Err(e) = placed {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(listener)
 }
 
 /// Accepts connections until `shutdown` flips, then lets live connections send `Bye`.
@@ -145,4 +164,21 @@ where
         let _ = stream.shutdown().await;
         drop(permit);
     });
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    #[tokio::test]
+    async fn an_atomically_bound_socket_is_private_accepting_and_leaves_no_temp_name() {
+        let dir = tempfile::Builder::new().prefix("bt").tempdir_in("/tmp").unwrap();
+        let path = dir.path().join("s.sock");
+        std::fs::write(&path, b"").unwrap(); // a leftover at the name is replaced
+        let _l = super::bind_unix_socket_atomic(&path).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(std::os::unix::net::UnixStream::connect(&path).is_ok(), "named only once listening");
+        let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("s.sock")]);
+    }
 }

@@ -239,6 +239,25 @@ pub fn run_with_deadline(mut cmd: Command, deadline: Duration) -> Output {
     Output { status, stdout, stderr }
 }
 
+/// `cmd`'s stdout, or `None` when it fails to spawn or outlives `deadline` (it is killed then).
+/// Never panics, so rig `Drop`s and poll loops can use it while a failed test unwinds.
+pub fn stdout_within(mut cmd: Command, deadline: Duration) -> Option<Vec<u8>> {
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = out.read_to_end(&mut b);
+        b
+    });
+    let done = wait_until(deadline, || child.try_wait().ok().flatten().is_some());
+    if !done {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    let out = reader.join().ok()?;
+    done.then_some(out)
+}
+
 pub fn stdout_of(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
