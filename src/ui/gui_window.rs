@@ -291,11 +291,12 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
     }
 
     fn current_modifiers() -> (bool, bool, bool, KeyModifiers) {
-        let mut ctrl = unsafe { (GetKeyState(VK_CONTROL) as u16 & 0x8000) != 0 };
-        let mut alt = unsafe { (GetKeyState(VK_MENU) as u16 & 0x8000) != 0 };
-        let lalt = unsafe { (GetKeyState(VK_LMENU) as u16 & 0x8000) != 0 };
-        let ralt = unsafe { (GetKeyState(VK_RMENU) as u16 & 0x8000) != 0 };
-        let shift = unsafe { (GetKeyState(VK_SHIFT) as u16 & 0x8000) != 0 };
+        // SAFETY (all five): `GetKeyState` takes a virtual-key code by value and has no pointer args.
+        let mut ctrl = unsafe { (GetKeyState(VK_CONTROL) as u16 & 0x8000) != 0 }; // SAFETY: as above
+        let mut alt = unsafe { (GetKeyState(VK_MENU) as u16 & 0x8000) != 0 }; // SAFETY: as above
+        let lalt = unsafe { (GetKeyState(VK_LMENU) as u16 & 0x8000) != 0 }; // SAFETY: as above
+        let ralt = unsafe { (GetKeyState(VK_RMENU) as u16 & 0x8000) != 0 }; // SAFETY: as above
+        let shift = unsafe { (GetKeyState(VK_SHIFT) as u16 & 0x8000) != 0 }; // SAFETY: as above
         if is_altgr(ctrl, lalt, ralt) {
             // AltGr delivers text through WM_CHAR; it is not Ctrl+Alt.
             ctrl = false;
@@ -323,13 +324,17 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
         match msg {
             WM_CLOSE | WM_DESTROY => {
                 EVENT_QUEUE.with(|q| q.borrow_mut().push_back(GuiWinEvent::Quit));
+                // SAFETY: no pointer args; posts WM_QUIT to this (the window's own) thread queue.
                 unsafe { PostQuitMessage(0) };
                 0
             }
             WM_ERASEBKGND => 1,
             WM_PAINT => {
+                // SAFETY: `PaintStruct` is a repr(C) POD struct; all-zero is a valid value.
                 let mut ps: PaintStruct = unsafe { std::mem::zeroed() };
+                // SAFETY: `hwnd` is the live window Windows is dispatching to; `ps` is a live stack struct.
                 let _hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+                // SAFETY: pairs the `BeginPaint` above on the same `hwnd` with the `ps` it filled.
                 unsafe { EndPaint(hwnd, &ps) };
                 EVENT_QUEUE.with(|q| q.borrow_mut().push_back(GuiWinEvent::Paint));
                 0
@@ -351,6 +356,7 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
                     });
                     return 0;
                 }
+                // SAFETY: forwards the unmodified arguments Windows passed to this window procedure.
                 unsafe { DefWindowProcW(hwnd, msg, w_param, l_param) }
             }
             WM_CHAR => {
@@ -445,6 +451,7 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
                 });
                 0
             }
+            // SAFETY: forwards the unmodified arguments Windows passed to this window procedure.
             _ => unsafe { DefWindowProcW(hwnd, msg, w_param, l_param) },
         }
     }
@@ -452,6 +459,7 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
     enable_hidpi_awareness();
 
     if std::env::var("BILTERM_KEEP_CONSOLE").as_deref() != Ok("1") {
+        // SAFETY: `FreeConsole` takes no arguments; it only detaches this process from its console.
         unsafe {
             let _ = FreeConsole();
         }
@@ -465,6 +473,9 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
     const SM_CYICON: i32 = 12;
     const SM_CXSMICON: i32 = 49;
     const SM_CYSMICON: i32 = 50;
+    // MAKEINTRESOURCEW: an integer id in the pointer is the documented resource form, never
+    // dereferenced as memory; a missing resource makes `LoadImageW` return null (default icon).
+    // SAFETY: `GetModuleHandleW(null)` is this exe's own module handle; other args are by value.
     let app_icon = |cx: i32, cy: i32| unsafe {
         let id = crate::ui::app_icon::WIN_ICON_RESOURCE_ID as usize as *const u16; // MAKEINTRESOURCEW
         LoadImageW(GetModuleHandleW(null()), id, IMAGE_ICON, GetSystemMetrics(cx), GetSystemMetrics(cy), LR_SHARED)
@@ -476,6 +487,7 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
     );
     let window_title: Vec<u16> = title_str.encode_utf16().collect();
 
+    // SAFETY: a null module name returns the handle of the running exe; nothing is dereferenced.
     let h_instance = unsafe { GetModuleHandleW(null()) };
     let wc = WndClassExW {
         cb_size: std::mem::size_of::<WndClassExW>() as u32,
@@ -485,12 +497,16 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
         cb_wnd_extra: 0,
         h_instance,
         h_icon: app_icon(SM_CXICON, SM_CYICON),
+        // SAFETY: null instance + IDC_ARROW (an integer resource id) loads the shared system cursor.
         h_cursor: unsafe { LoadCursorW(null_mut(), IDC_ARROW) },
         hbr_background: null_mut(),
         lpsz_menu_name: null(),
         lpsz_class_name: class_name.as_ptr(),
         h_icon_sm: app_icon(SM_CXSMICON, SM_CYSMICON),
     };
+    // `class_name` is NUL-terminated UTF-16 that outlives the window (it lives until this function
+    // returns), and `wnd_proc` matches the WNDPROC signature.
+    // SAFETY: `wc` is fully initialised with `cb_size` set and only points at the buffers above.
     unsafe {
         RegisterClassExW(&wc);
     }
@@ -498,6 +514,8 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
     let dpi_init = 96u32;
     let init_w = 1280;
     let init_h = 800;
+    // Parent/menu/param are null, which CreateWindowExW permits for a top-level window.
+    // SAFETY: `class_name` (registered above) and `window_title` are live NUL-terminated UTF-16.
     let hwnd = unsafe {
         CreateWindowExW(
             0,
@@ -520,6 +538,7 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
         return Err(crate::error::BiltermError::GuiUnavailable(format!("CreateWindowExW failed: {why}")));
     }
 
+    // SAFETY: `hwnd` was null-checked above and is a window owned by this thread.
     unsafe {
         ShowWindow(hwnd, SW_SHOW);
         UpdateWindow(hwnd);
@@ -531,9 +550,11 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
         gdi_canvas.cell_height_px,
     );
     let mut surface = GuiFrameSurface::new(gdi_canvas.cell_width_px, gdi_canvas.cell_height_px);
+    // SAFETY: `WinMsg` is a repr(C) POD struct; all-zero is a valid value.
     let mut msg: WinMsg = unsafe { std::mem::zeroed() };
 
     let mut rect = WinRect::default();
+    // SAFETY: `hwnd` is the live, null-checked window; `rect` is a live writable stack `WinRect`.
     unsafe { GetClientRect(hwnd, &mut rect) };
     let mut client_w = (rect.right - rect.left).max(640) as u32;
     let mut client_h = (rect.bottom - rect.top).max(400) as u32;
@@ -554,11 +575,13 @@ pub fn run_native_gui_window(mut app: App) -> Result<()> {
     let mut gui_live = app.start_gui_live();
 
     loop {
+        // SAFETY: `msg` is a live writable `WinMsg`; a null hwnd means "any window of this thread".
         while unsafe { PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) } != 0 {
             if msg.message == WM_QUIT {
                 app.should_quit = true;
                 break;
             }
+            // SAFETY: `msg` was just filled by a successful `PeekMessageW` on this thread.
             unsafe {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);

@@ -409,9 +409,11 @@ impl WinJobGuard {
             ) -> i32;
             fn AssignProcessToJobObject(h_job: *mut c_void, h_process: *mut c_void) -> i32;
         }
-        // SAFETY: `CreateJobObjectW(null, null)` creates a fresh anonymous job handle owned by
-        // `WinJobGuard`. `SetInformationJobObject` reads a stack `JobObjectExtendedLimitInformation`
-        // with exact size, and `AssignProcessToJobObject` attaches the caller-owned `Child` handle.
+        // `CreateJobObjectW(null, null)` creates a fresh anonymous job handle owned by `WinJobGuard`.
+        // `SetInformationJobObject` reads a stack `JobObjectExtendedLimitInformation` with exact size,
+        // and `AssignProcessToJobObject` attaches the caller-owned `Child` handle (a stale handle
+        // only makes the call fail; handles are kernel table indices, not dereferenced memory).
+        // SAFETY: every pointer passed is null (allowed) or to a live, correctly sized stack value.
         unsafe {
             let job = CreateJobObjectW(null_mut(), null());
             if job.is_null() {
@@ -456,8 +458,8 @@ impl WinJobGuard {
         }
         let mut info = JobObjectExtendedLimitInformation::default();
         let mut ret: u32 = 0;
-        // SAFETY: `self.handle` is a valid job object handle owned by `self`; `info` and `ret` are
-        // stack-allocated and sized to `size_of::<JobObjectExtendedLimitInformation>()`.
+        // `self.handle` is a valid job object handle owned by `self` (closed only in `Drop`).
+        // SAFETY: `info` and `ret` are live stack values; the length passed is `info`'s exact size.
         let ok = unsafe {
             QueryInformationJobObject(
                 self.handle,
@@ -577,12 +579,14 @@ fn macos_group_rss_bytes(pgid: u32) -> Option<u64> {
 #[cfg(target_os = "macos")]
 fn macos_group_pids(pgid: u32, kind: u32) -> Vec<u32> {
     // First call sizes the buffer (bytes); grow slack for racing forks.
+    // SAFETY: a null buffer with size 0 is the documented sizing query; nothing is written.
     let need = unsafe { libc::proc_listpids(kind, pgid, std::ptr::null_mut(), 0) };
     if need <= 0 {
         return Vec::new();
     }
     let cap = need as usize / std::mem::size_of::<libc::pid_t>() + 16;
     let mut buf = vec![0 as libc::pid_t; cap];
+    // SAFETY: `buf` owns `cap` pid_t slots and the byte size passed is exactly `cap * size_of::<pid_t>()`.
     let got = unsafe { libc::proc_listpids(kind, pgid, buf.as_mut_ptr() as *mut libc::c_void, (cap * std::mem::size_of::<libc::pid_t>()) as libc::c_int) };
     if got <= 0 {
         return Vec::new();
@@ -771,6 +775,7 @@ mod tests {
         let sum = group_rss_bytes(pgid);
         let _ = c.kill();
         let _ = c.wait();
+        // SAFETY: plain syscall with no pointer arguments; `pgid` is the test's own process group.
         unsafe { libc::killpg(pgid as i32, libc::SIGKILL) };
         assert!(pids.len() >= 2, "expected sh + sleep, got {pids:?}");
         assert!(sum.is_some_and(|b| b > 0));
