@@ -787,6 +787,8 @@ impl LineBacklog {
     pub fn charge(&self, bytes: usize) {
         self.0.fetch_add(bytes, std::sync::atomic::Ordering::AcqRel);
     }
+    // `try_update` needs Rust 1.95 but our MSRV is 1.88, so keep the deprecated `fetch_update`.
+    #[allow(deprecated)]
     pub fn release(&self, bytes: usize) {
         let _ = self.0.fetch_update(
             std::sync::atomic::Ordering::AcqRel,

@@ -44,7 +44,8 @@ impl WindowManager {
 
     /// `true` when the which-key popup should be drawn now.
     pub fn which_key_visible(&self) -> bool {
-        if !self.key_prefix_active() {
+        // The meta prefix has no table to show; its status line says what the next key does.
+        if !self.key_prefix_active() || self.is_meta_pending() {
             return false;
         }
         if self.which_key.pinned {

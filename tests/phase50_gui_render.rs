@@ -62,7 +62,7 @@ fn render_gui_tracer_pushes_opaque_graph_texture() {
     assert_eq!(u32::from(img.pixel_width), img.width_px, "1:1 horizontally");
     assert_eq!(u32::from(img.pixel_height), img.height_px, "1:1 vertically");
     assert_eq!(img.rgba_bytes.len(), (img.width_px * img.height_px * 4) as usize);
-    assert!(img.rgba_bytes.chunks_exact(4).all(|p| p[3] == 255), "texture must be opaque");
+    assert!(img.rgba_bytes.as_chunks::<4>().0.iter().all(|p| p[3] == 255), "texture must be opaque");
 
     let in_graph = |x: f32, y: f32| {
         x >= img.x_px as f32
@@ -281,7 +281,7 @@ fn render_gui_scaled_window_texture_matches_scaled_rect() {
     assert_eq!((img.x_px, img.y_px), (x0, y0));
     assert_eq!((img.width_px, img.height_px), (x1 - x0, y1 - y0));
     assert_eq!(u32::from(img.pixel_width), img.width_px);
-    assert!(img.rgba_bytes.chunks_exact(4).all(|p| p[3] == 255));
+    assert!(img.rgba_bytes.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
     assert!(
         !surface.glyphs.iter().any(|gl| gl.x_px >= x0 as f32 && gl.x_px < x1 as f32 && gl.y_px >= y0 as f32 && gl.y_px < y1 as f32 && is_braille(&gl.text)),
         "no braille under the scaled texture"
@@ -362,7 +362,7 @@ fn render_gui_navigator_icons_pushed() {
         assert_eq!((img.x_px, img.y_px), (u32::from(dot.x) * 8, u32::from(dot.y) * 16));
         assert_eq!((img.width_px, img.height_px), (8, 16));
         assert_eq!((u32::from(img.pixel_width), u32::from(img.pixel_height)), (8, 16), "1:1");
-        assert!(img.rgba_bytes.chunks_exact(4).all(|p| p[3] == 255), "icon must be opaque");
+        assert!(img.rgba_bytes.as_chunks::<4>().0.iter().all(|p| p[3] == 255), "icon must be opaque");
         assert!(
             !surface.glyphs.iter().any(|g| g.x_px == img.x_px as f32 && g.y_px == img.y_px as f32),
             "the dot cell must be cleared in the glyph list"
@@ -445,6 +445,6 @@ fn render_gui_scaled_drawer_icons_follow_panel_scale() {
     for img in icons {
         assert_eq!((img.width_px, img.height_px), (12, 24), "icon cell is 150% of 8x16");
         assert_eq!((u32::from(img.pixel_width), u32::from(img.pixel_height)), (12, 24));
-        assert!(img.rgba_bytes.chunks_exact(4).all(|p| p[3] == 255));
+        assert!(img.rgba_bytes.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
     }
 }

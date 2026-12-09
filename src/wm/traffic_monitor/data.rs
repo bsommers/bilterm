@@ -163,7 +163,7 @@ fn row_json(out: &mut String, r: &GroupRow, window: usize) {
 /// Builds the canonical snapshot JSON text for one grouped result.
 pub fn group_json(res: &GroupResult, q: &TrafficQuery, at_ms: u64, enabled: bool) -> String {
     let t = &res.totals;
-    let esc_pct = if t.rx == 0 { 0 } else { t.esc * 100 / t.rx };
+    let esc_pct = (t.esc * 100).checked_div(t.rx).unwrap_or(0);
     let mut out = String::with_capacity(256 + res.rows.len() * 320);
     let _ = write!(
         out,

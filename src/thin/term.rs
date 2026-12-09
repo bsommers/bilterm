@@ -136,7 +136,7 @@ mod tests {
             ("XDG_RUNTIME_DIR", "/run/user/1"),
             ("DISPLAY", ":1"),
             ("COLORTERM", "bad\nvalue"),
-            ("SSH_AUTH_SOCK", "/tmp/agent"),
+            ("SSH_AUTH_SOCK", "/run/user/1/agent"),
         ]
         .map(|(n, v)| (n.to_string(), v.to_string()));
         let out = allowlisted_env(vars);

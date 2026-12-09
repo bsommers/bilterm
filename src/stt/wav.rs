@@ -124,7 +124,7 @@ pub fn parse_wav_s16le_mono(wav_bytes: &[u8]) -> Result<Vec<i16>, String> {
     }
 
     let mut samples = Vec::with_capacity(data.len() / 2);
-    for chunk in data.chunks_exact(2) {
+    for chunk in data.as_chunks::<2>().0.iter() {
         samples.push(i16::from_le_bytes([chunk[0], chunk[1]]));
     }
     Ok(samples)

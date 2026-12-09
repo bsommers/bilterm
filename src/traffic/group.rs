@@ -181,13 +181,10 @@ impl Acc {
 /// is typically switched on only while the window is open, so a lifetime ratio would be diluted
 /// by bytes received before that), else the lifetime ratio. Capped at 100.
 fn esc_pct(rates: &Rates, esc_total: u64, rx_total: u64) -> u64 {
-    let pct = if rates.rx_10 > 0 {
-        rates.esc_10 * 100 / rates.rx_10
-    } else if rx_total > 0 {
-        esc_total * 100 / rx_total
-    } else {
-        0
-    };
+    let pct = (rates.esc_10 * 100)
+        .checked_div(rates.rx_10)
+        .or_else(|| (esc_total * 100).checked_div(rx_total))
+        .unwrap_or(0);
     pct.min(100)
 }
 

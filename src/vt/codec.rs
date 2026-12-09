@@ -77,7 +77,7 @@ pub(super) fn hex_decode_ascii(hex: &str) -> Option<String> {
     }
     let nibble = |b: u8| (b as char).to_digit(16).filter(|_| b.is_ascii_hexdigit());
     let mut bytes = Vec::with_capacity(hex.len() / 2);
-    for pair in hex.chunks_exact(2) {
+    for pair in hex.as_chunks::<2>().0.iter() {
         bytes.push((nibble(pair[0])? << 4 | nibble(pair[1])?) as u8);
     }
     String::from_utf8(bytes).ok()

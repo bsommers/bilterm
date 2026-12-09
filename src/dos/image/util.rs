@@ -132,9 +132,10 @@ pub(crate) fn mark_sparse(f: &File) -> bool {
         ) -> i32;
     }
     let mut returned: u32 = 0;
-    // SAFETY: `f.as_raw_handle()` is a valid open writeable file handle for the duration of this
+    // `f.as_raw_handle()` is a valid open writeable file handle for the duration of this
     // synchronous (`lp_overlapped = null`) call; `FSCTL_SET_SPARSE` accepts null input/output
-    // buffers when setting the sparse flag to TRUE, and `returned` is a valid stack `u32` pointer.
+    // buffers when setting the sparse flag to TRUE.
+    // SAFETY: the handle is borrowed from a live `File`, and `returned` is a valid stack `u32` pointer.
     unsafe {
         DeviceIoControl(
             f.as_raw_handle(),

@@ -117,6 +117,20 @@ pub fn create_private_dir_all(dir: &Path) -> io::Result<()> {
     }
 }
 
+/// Creates a brand-new 0700 directory at `path` (single component, not recursive). Fails with
+/// [`ErrorKind::AlreadyExists`] if anything, including a symlink, already has that name, so on
+/// success this process is the directory's sole creator and nobody else can enter it.
+pub fn create_fresh_private_dir(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir(path)
+    }
+}
+
 /// Creates or verifies a private 0700 subdirectory named `name` inside pre-existing `base`.
 pub fn private_dir_in(base: &Path, name: &str) -> io::Result<PathBuf> {
     if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') || name.contains('\0') {
@@ -525,6 +539,19 @@ mod tests {
         let md = fs::symlink_metadata(&path).unwrap();
         assert!(md.is_dir());
         assert_eq!(md.permissions().mode() & 0o777, 0o700);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn create_fresh_private_dir_is_0700_and_never_reuses_a_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("stage");
+        create_fresh_private_dir(&path).unwrap();
+        assert_eq!(fs::symlink_metadata(&path).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(create_fresh_private_dir(&path).unwrap_err().kind(), ErrorKind::AlreadyExists);
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert_eq!(create_fresh_private_dir(&link).unwrap_err().kind(), ErrorKind::AlreadyExists);
     }
 
     #[test]

@@ -54,8 +54,8 @@ impl Rig {
     }
 
     fn shells(&self) -> Vec<u32> {
-        let Ok(o) = self.cmd(&["ctl", "--daemon-name", "main", "daemon.host_state", "{}"]).output() else { return vec![] };
-        let Some(v) = JsonValue::parse(String::from_utf8_lossy(&o.stdout).trim()) else { return vec![] };
+        let Some(o) = bounded(self.cmd(&["ctl", "--daemon-name", "main", "daemon.host_state", "{}"])) else { return vec![] };
+        let Some(v) = JsonValue::parse(String::from_utf8_lossy(&o).trim()) else { return vec![] };
         let r = v.get("result").cloned().unwrap_or(v);
         let Some(JsonValue::Array(panes)) = r.get("state").and_then(|s| s.get("panes")).cloned() else { return vec![] };
         let mut p: Vec<u32> = panes.iter().filter_map(|p| p.get("child_pid")?.as_i64().map(|n| n as u32)).collect();
@@ -71,22 +71,10 @@ impl Rig {
         Thin::spawn(self, EXE, extra, env)
     }
 
-    /// Processes (other than this test) whose environment names this runtime dir.
+    /// Processes (other than this test) whose environment names this runtime dir (procfs on
+    /// Linux, sysctl/ps on macOS: a `/proc` read finds nothing there, so the reaper leaked hosts).
     fn tagged_pids(&self) -> Vec<u32> {
-        let needle = format!("BILTERM_RUNTIME_DIR={}", self.rt.display()).into_bytes();
-        let me = std::process::id();
-        let mut out = Vec::new();
-        for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
-            let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
-            if pid == me {
-                continue;
-            }
-            let Ok(env) = std::fs::read(e.path().join("environ")) else { continue };
-            if env.split(|b| *b == 0).any(|kv| kv == needle.as_slice()) {
-                out.push(pid);
-            }
-        }
-        out
+        common::procs::pids_with_env_entry(format!("BILTERM_RUNTIME_DIR={}", self.rt.display()).as_bytes())
     }
 
     /// Live processes started with `--takeover` for this rig (a takeover supervisor or host; none
@@ -98,7 +86,7 @@ impl Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
-        let _ = self.cmd(&["daemon", "stop", "main", "--force"]).output();
+        let _ = bounded(self.cmd(&["daemon", "stop", "main", "--force"]));
         for _ in 0..3 {
             for p in self.tagged_pids() {
                 unsafe { libc::kill(p as i32, libc::SIGKILL) };
@@ -110,14 +98,17 @@ impl Drop for Rig {
 }
 
 fn has_arg(pid: u32, arg: &str) -> bool {
-    std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c.split(|b| *b == 0).any(|a| a == arg.as_bytes()))
+    common::procs::argv(pid).is_some_and(|a| a.iter().any(|a| a == arg.as_bytes()))
 }
 
+/// Live and not a zombie (a zombie still answers `kill(0)`).
 fn alive(pid: u32) -> bool {
-    if unsafe { libc::kill(pid as i32, 0) } != 0 {
-        return false;
-    }
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| !s.contains(") Z "))
+    common::procs::alive(pid)
+}
+
+/// A helper command (`ctl`, `daemon stop`) bounded by a deadline; see [`common::stdout_within`].
+fn bounded(cmd: Command) -> Option<Vec<u8>> {
+    common::stdout_within(cmd, common::PROCESS_DEADLINE)
 }
 
 fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
@@ -339,7 +330,11 @@ fn upgrade_host_flag_upgrades_an_older_host_without_asking() {
 
 #[test]
 fn upgrade_host_flag_refuses_a_remote_host() {
-    let o = Command::new(EXE).args(["--upgrade-host", "--remote", "nowhere.invalid"]).env("BILTERM_RUNTIME_DIR", "/nonexistent-bt").output().unwrap();
+    // Exactly how a script runs it: no terminal on stdin/stdout. On macOS that once counted as a
+    // desktop launch and opened the in-process GUI, which ignored both flags and never exited.
+    let mut cmd = Command::new(EXE);
+    cmd.args(["--upgrade-host", "--remote", "nowhere.invalid"]).env("BILTERM_RUNTIME_DIR", "/nonexistent-bt").env_remove("BILTERM_GUI").stdin(std::process::Stdio::null());
+    let o = common::run_with_deadline(cmd, common::PROCESS_DEADLINE);
     assert_eq!(o.status.code(), Some(2), "{o:?}");
     assert!(String::from_utf8_lossy(&o.stderr).contains("local host only"), "{o:?}");
 }

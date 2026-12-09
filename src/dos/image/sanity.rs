@@ -113,7 +113,7 @@ fn check_fat_and_root(
         rep.problems.push("cannot read root directory".into());
         return;
     }
-    for e in root.chunks_exact(32) {
+    for e in root.as_chunks::<32>().0.iter() {
         match e[0] {
             0x00 => break,
             0xE5 => continue,

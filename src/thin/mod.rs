@@ -165,6 +165,27 @@ fn load_config(args: &[String]) -> Option<crate::config::BiltermConfig> {
     crate::config::BiltermConfig::load(&path).ok().flatten()
 }
 
+/// Flags only the terminal thin client takes (`--thin`, `--upgrade-host`, `--remote`, `--socket`):
+/// a launch carrying one is never a desktop launch that defaults to the GUI (the GUI ignores
+/// them, so a script running `bilterm --remote host` with piped output got a window that never
+/// exited).
+pub fn wants_terminal_client(args: &[String]) -> bool {
+    transport::has_transport_flag(args) || has(args, "--thin") || has(args, UPGRADE_HOST_FLAG)
+}
+
+/// A thin-client command line that can never run, as the message to print (exit
+/// `EXIT_USAGE`): a malformed `--remote`/`--socket`, or `--upgrade-host` with either. Checked
+/// before any GUI or terminal relaunch, so the mistake is reported where it was made.
+pub fn usage_error(args: &[String]) -> Option<String> {
+    match transport::parse(args) {
+        Err(e) => Some(e),
+        Ok(t) if t != transport::Transport::Local && has(args, UPGRADE_HOST_FLAG) => {
+            Some(format!("{UPGRADE_HOST_FLAG} upgrades the local host only; on the other machine run `bilterm daemon restart --live main`"))
+        }
+        Ok(_) => None,
+    }
+}
+
 /// Whether this launch should be the thin client.
 pub fn selected(args: &[String]) -> bool {
     if transport::has_transport_flag(args) {
@@ -192,18 +213,12 @@ pub async fn run(args: &[String]) -> i32 {
     use crate::attach::client::link::ComposeOpts;
     use crate::attach::client::{EXIT_IO, EXIT_USAGE};
 
-    let transport = match transport::parse(args) {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln!("bilterm: {e}");
-            return EXIT_USAGE;
-        }
-    };
-    let auto_upgrade = has(args, UPGRADE_HOST_FLAG);
-    if auto_upgrade && transport != transport::Transport::Local {
-        eprintln!("bilterm: {UPGRADE_HOST_FLAG} upgrades the local host only; on the other machine run `bilterm daemon restart --live main`");
+    if let Some(e) = usage_error(args) {
+        eprintln!("bilterm: {e}");
         return EXIT_USAGE;
     }
+    let Ok(transport) = transport::parse(args) else { return EXIT_USAGE };
+    let auto_upgrade = has(args, UPGRADE_HOST_FLAG);
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         eprintln!("bilterm: --thin needs an interactive terminal");
         return EXIT_IO;
@@ -383,6 +398,20 @@ mod tests {
     }
 
     use UiChoice::{InProcess, Thin};
+
+    #[test]
+    fn terminal_client_flags_and_impossible_thin_command_lines() {
+        for a in [&["--thin"][..], &["--upgrade-host"], &["--remote", "h"], &["--socket=/s"]] {
+            assert!(wants_terminal_client(&v(a)), "{a:?}");
+        }
+        assert!(!wants_terminal_client(&v(&["-G"])) && !wants_terminal_client(&v(&[])));
+        assert!(usage_error(&v(&["--upgrade-host", "--remote", "nowhere.invalid"])).is_some_and(|e| e.contains("local host only")));
+        assert!(usage_error(&v(&["--upgrade-host", "--socket", "/s"])).is_some());
+        assert!(usage_error(&v(&["--remote"])).is_some(), "a flag without its value");
+        assert_eq!(usage_error(&v(&["--upgrade-host"])), None);
+        assert_eq!(usage_error(&v(&["--remote", "h"])), None);
+        assert_eq!(usage_error(&v(&["-G"])), None);
+    }
 
     #[test]
     fn bare_launch_defaults_to_the_platform_ui() {

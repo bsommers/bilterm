@@ -666,6 +666,12 @@ async fn real_main() -> color_eyre::Result<()> {
         return Ok(());
     }
 
+    // A thin-client command line that can never run fails here, before the GUI default or a
+    // terminal relaunch could swallow it (piped stdout on macOS used to open a GUI that never exited).
+    if let Some(e) = bilterm::thin::usage_error(&args) {
+        eprintln!("bilterm: {e}");
+        std::process::exit(bilterm::attach::client::EXIT_USAGE);
+    }
     let _ = bilterm::launcher::normalize_desktop_working_dir();
     // A bare `bilterm` started by the desktop (app launcher, Win+R) opens the GUI; `--tui` / BILTERM_GUI=0 opt out.
     let thin_gui_flag = has_switch(&args, &[bilterm::thin::THIN_GUI_SWITCH]);

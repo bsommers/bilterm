@@ -166,4 +166,5 @@ To make Bilterm rock-solid and comprehensive, we also surveyed hardware terminal
 Detailed milestone plans live in `docs/plans/`:
 
 - [Built-in editor and scratchpad (E1..E5)](plans/editor-milestones.md): text and markdown editor window, scratchpad, markdown highlight, multi-buffer, GUI polish, per-OS verification.
+- [Future enhancements](plans/future-enhancements.md): unscheduled ideas, starting with redraw cost on large scrollback buffers.
 - [DOS mode](plans/dos-mode.md), [session host](plans/session-host-architecture.md), [drawer session model](plans/drawer-session-model.md), [session checkpoint](plans/session-checkpoint.md).

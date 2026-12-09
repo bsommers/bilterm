@@ -99,6 +99,9 @@ bilterm ctl pane.exec '{"command": "git status", "pane_id": 1}'
 # Send synthetic key chords
 bilterm ctl pane.send_keys '{"keys": "Ctrl+C"}'
 
+# Send literal bytes (here Meta+M = ESC m) to the focused pane's PTY
+bilterm ctl pane.send_keys '{"hex": "1b6d"}'
+
 # Connect over TCP with token
 bilterm ctl -t ~/.bilterm.token 127.0.0.1:7370 workspace.status
 ```
@@ -134,7 +137,7 @@ bilterm ctl -t ~/.bilterm.token 127.0.0.1:7370 workspace.status
 | `pane.exec` | `command` (string, req), `pane_id` (int), `allow_echo_lock` (bool), `from_pane` (int, optional: attribute the call to that pane in the agent traffic graph) | `{"status": "submitted", "pane_id": int, "command": str}` | Submit shell command into pane command box or raw PTY. |
 | `pane.read` | `pane_id` (int) | Lines, cursor, hints, blocks, notifications | Extract visible screen text, cursor position, OSC 133 blocks, and field hints. |
 | `pane.feed_output` | `data` (string, req), `pane_id` (int) | `{"status": "processed", "pane_id": int, "bytes": int}` | Feed raw VT100/ANSI bytes into pane parser for headless testing. |
-| `pane.send_keys` | `keys` (string or string array, req), `from_pane` (int, optional: attribute the chords to that pane in the agent traffic graph) | `{"status": "dispatched", "count": int}` | Inject synthetic key chords into active pane. |
+| `pane.send_keys` | `keys` (string or string array), or `bytes` (escaped string: `\e \r \n \t \\ \xHH \u{H..}`) / `hex` (hex pairs) with optional `pane_id`/`selector`/`pane_key` and `allow_echo_lock`; `from_pane` (int, optional: attribute to that pane in the agent traffic graph) | `{"status": "dispatched", "count": int}`; raw form `{"status": "sent", "pane_id", "bytes", "escaped"}` | Inject synthetic key chords into the active pane, or literal bytes (max 4096) into a pane's PTY. |
 | `pane.mail_state` | `pane_id` (int) or `selector`; none = every pane with mail | `{"panes":[{"pane_id","unread","read","sender","age_ms"}],"unread":int}` | Pane-mail envelope state: set when another session, a tool (RPC/MCP/CLI `pane.send`, `pane.send_keys`, `find.send`), an attach client or agent mail messages a pane; local typing never sets it. Same as `:mail status`, `bilterm pane mail`, MCP `bilterm_agent_control` `action="pane_mail_state"`. `pane.list` and `workspace.status` carry the same object as `mail`. |
 | `pane.mail_ack` | `pane_id`/`selector` (default active pane) or `all` (bool) | `{"status":"acked","count":int,"panes":[...]}` | Marks pane mail read (closed envelope becomes open). Same as `:mail ack [pane\|all]`, `bilterm pane mail-ack`, MCP `action="pane_mail_ack"`. Config: `[ui] pane_mail_indicator`, `pane_mail_flash` (default true). |
 | `remote.status` | `pane_id` (int) or `selector`; none = every pane | `{"panes":[{"pane_id","remote":bool,"kind","host","tag"}],"remote_panes":int,"daemons":[{"name","host","kind"}]}` | Where each pane lives. `kind` is `local`, `ssh`, `tmux-link`, `attach-client`, `remote-daemon` or `other` (derived from `:ssh`/`:ssh-tmux` state; unknown is `local`). `tag` is the `[R:host]` text shown on the pane title (with a glyph in unicode packs), drawer and status line. Also the `remote` object on every `pane.list` / `workspace.status` pane and `remote_panes` in `workspace.status`. Same as `:remote status [pane]`, `bilterm pane remote`, MCP `bilterm_agent_control` `action="remote_status"`. |
@@ -430,6 +433,22 @@ Dispatches keyboard chords to drive interactive full-screen TUIs (`vim`, `nano`,
     }
   }
   ```
+
+**Raw bytes form.** Give `bytes` or `hex` instead of `keys` to write literal bytes straight to a pane's PTY (no key-chord parsing, no bracketed-paste wrapping; the bytes never pass through bilterm's prompt, so they cannot run a `:colon` command). Typical use: Meta+M (`ESC m`), Claude Code's "send a follow-up message" chord, when the OS or terminal eats Alt/Option.
+- **Parameters** (raw form):
+  - `bytes` (string): escaped text. Grammar: any character except `\` is sent as its UTF-8 bytes; escapes are `\e` / `\E` (ESC, 0x1B), `\r`, `\n`, `\t`, `\\`, `\xHH` (exactly two hex digits, one byte) and `\u{H..}` (1 to 6 hex digits, a Unicode scalar, sent as UTF-8). Any other `\` sequence, a trailing lone `\`, an empty payload or more than 4096 decoded bytes is an error. In JSON the backslash itself is escaped: `"\\em"`.
+  - `hex` (string): hex digit pairs, e.g. `"1b6d"`; ASCII whitespace is ignored, anything else is an error. Same 4096-byte cap.
+  - Exactly one of `bytes` / `hex`; combining either with `keys` is an error.
+  - `pane_id` (int), `selector` (string, e.g. `p2`, `w1:p3`) or `pane_key` (string): target pane (default: the focused pane). The chord form always targets the focused pane.
+  - `allow_echo_lock` (bool, default `false`): write even when the pane is at an `!ECHO LOCK` password prompt.
+  - `from_pane` (int, optional): attribute the traffic to that pane (agent traffic graph, pane-mail envelope).
+- **Guards**: same as `pane.send`: refused on read-only (PROT) panes, browser windows and `!ECHO LOCK` password prompts (unless `allow_echo_lock`); refused on a daemon without `--host-ptys`. The traffic label is the escaped form, masked when the pane is at a password prompt.
+- **Request / response**:
+  ```json
+  {"jsonrpc": "2.0", "id": 8, "method": "pane.send_keys", "params": {"bytes": "\\em", "selector": "p2"}}
+  {"jsonrpc": "2.0", "id": 8, "result": {"status": "sent", "pane_id": 2, "bytes": 2, "escaped": "\\em"}}
+  ```
+- **CLI**: `bilterm ctl pane.send_keys '{"hex":"1b6d"}'` (or `'{"bytes":"\\em"}'`). The keyboard and `:colon` forms are `:send \em`, `:send --hex 1b6d`, `:send --alt m`, leader `Enter` (Meta+M) and leader `Backspace` (meta prefix); see the user guide keyboard reference.
 
 #### `wm.command`
 Executes any internal Bilterm `:colon` command. Can include leading `:` or omit it.
@@ -971,7 +990,7 @@ The server exposes **14 tools** (the `tools/list` result).
 | `bilterm_workspace_status` | None (`{}`) | Inspect all composite panes, topology (Tiled/Stacked), active pane, and 3270 OIA telemetry. | `workspace.status` |
 | `bilterm_exec_command` | `command` (string, req), `pane_id` (integer) | Submit shell command into a pane with `!ECHO` password-lock safety. | `pane.exec` |
 | `bilterm_inspect_pane` | `pane_id` (integer) | Read visible lines, cursor coordinates, OSC 133 command blocks, field hints, and alerts. | `pane.read` |
-| `bilterm_send_keys` | `keys` (string, req) | Send synthetic key chords (`Ctrl+C`, `F12`, `Enter`, `Up`, `Alt+H`) to drive TUIs. | `pane.send_keys` |
+| `bilterm_send_keys` | `keys` (string), or `bytes` / `hex` with optional `pane_id`, `selector`, `allow_echo_lock`; `from_pane` | Send synthetic key chords (`Ctrl+C`, `F12`, `Enter`, `Up`, `Alt+H`) to drive TUIs, or literal bytes (`bytes: "\\em"` = Meta+M) to a pane's PTY. | `pane.send_keys` |
 | `bilterm_colon_command` | `command` (string, req) | Execute any `:colon` command (`:split v`, `:layout stack`, `:theme 3278`, `:get theme`). | `wm.command` |
 | `bilterm_run_playbook` | `toml` (string, req) | Execute a declarative TOML automation playbook against the workspace. | `playbook.run` |
 | `bilterm_remote_connect` | `target` (string, req), `tmux_session` (string) | Spawn remote SSH or `tmux -CC` pane and register in fleet registry. | `remote.connect_ssh` |

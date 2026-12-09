@@ -41,6 +41,7 @@ pub fn parse_statm_resident_pages(statm: &str) -> Option<u64> {
 
 #[cfg(target_os = "linux")]
 fn page_size() -> u64 {
+    // SAFETY: `sysconf` takes no pointers and only reads a constant system value.
     let n = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     if n > 0 { n as u64 } else { 4096 }
 }
@@ -49,9 +50,11 @@ fn page_size() -> u64 {
 fn macos_footprint(pid: u32) -> Option<u64> {
     // RUSAGE_INFO_V4 == 4 (sys/resource.h); the struct is the libc crate's `rusage_info_v4`.
     const RUSAGE_INFO_V4: libc::c_int = 4;
+    // SAFETY: `rusage_info_v4` is a plain-old-data C struct of integers; all-zero is a valid value.
     let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
     // C signature takes `rusage_info_t *` (void **) but the buffer it fills is the struct itself,
     // so pass the struct's address cast to that type (not the address of a pointer variable).
+    // SAFETY: `info` is a live, writable `rusage_info_v4`, the exact size the V4 flavor fills.
     let rc = unsafe { libc::proc_pid_rusage(pid as libc::c_int, RUSAGE_INFO_V4, &mut info as *mut libc::rusage_info_v4 as *mut libc::rusage_info_t) };
     (rc == 0).then_some(info.ri_phys_footprint)
 }
@@ -82,9 +85,10 @@ fn windows_footprint(pid: u32) -> Option<u64> {
         fn K32GetProcessMemoryInfo(process: *mut c_void, ppsmem_counters: *mut ProcessMemoryCountersEx, cb: u32) -> i32;
         fn CloseHandle(h_object: *mut c_void) -> i32;
     }
-    // SAFETY: `OpenProcess` opens a read-only process query handle for `pid` (returning null if not
+    // `OpenProcess` opens a read-only process query handle for `pid` (returning null if not
     // found/permitted); `K32GetProcessMemoryInfo` writes into stack `ProcessMemoryCountersEx` with
     // exact byte size `cb`; `CloseHandle` always closes the returned handle before returning.
+    // SAFETY: the handle is null-checked before use and the only buffer is a live, exactly sized stack struct.
     unsafe {
         let mut h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid);
         if h.is_null() {
