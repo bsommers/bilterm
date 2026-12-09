@@ -65,7 +65,9 @@ struct ThinSyms {
 impl ThinSyms {
     fn load(api: &X11Api) -> Option<Self> {
         Some(Self {
+            // SAFETY: `_lib_x11` is the non-null libX11 handle X11Api::load dlopen'd (never closed), and XConnectionNumber has the `int (Display*)` signature of the field type.
             connection_number: unsafe { load_sym(api._lib_x11, b"XConnectionNumber\0") }?,
+            // SAFETY: same live libX11 handle; XGetDefault matches `char* (Display*, const char*, const char*)`; a missing symbol yields None.
             get_default: unsafe { load_sym(api._lib_x11, b"XGetDefault\0") },
         })
     }
@@ -73,10 +75,12 @@ impl ThinSyms {
     /// The display's `Xft.dpi` resource, else 96.
     fn dpi(&self, dpy: *mut c_void) -> u32 {
         let Some(get) = self.get_default else { return window_core::DEFAULT_DPI };
+        // SAFETY: `dpy` is the non-null display from XOpenDisplay (still open), and both arguments are NUL-terminated C-string literals.
         let raw = unsafe { get(dpy, c"Xft".as_ptr(), c"dpi".as_ptr()) };
         if raw.is_null() {
             return window_core::DEFAULT_DPI;
         }
+        // SAFETY: `raw` is non-null (checked above) and points to a NUL-terminated string owned by Xlib that stays valid while `dpy` is open; it is copied out immediately.
         window_core::parse_xft_dpi(&unsafe { CStr::from_ptr(raw) }.to_string_lossy()).unwrap_or(window_core::DEFAULT_DPI)
     }
 }
@@ -121,17 +125,23 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
     let gui = |m: &str| crate::error::BiltermError::GuiUnavailable(m.into());
     let api = X11Api::load().ok_or_else(|| gui("libX11 could not be loaded"))?;
     let syms = ThinSyms::load(&api).ok_or_else(|| gui("libX11 lacks XConnectionNumber"))?;
+    // SAFETY: XOpenDisplay accepts a null name (use $DISPLAY); the result is null-checked before any use.
     let dpy = unsafe { (api.x_open_display)(null()) };
     if dpy.is_null() {
         return Err(gui("cannot open the X display (DISPLAY unset or unreachable)"));
     }
+    // SAFETY: `dpy` is the non-null display just opened; it is closed only at the end of this function.
     let display_fd = unsafe { (syms.connection_number)(dpy) };
     let defaults = GuiDefaults::from_config(&cfg);
+    // SAFETY: `dpy` is the open, non-null display.
     let root = unsafe { (api.x_default_root_window)(dpy) };
     let (win_w, win_h) = DEFAULT_WINDOW_PX;
+    // SAFETY: `dpy` is the open display and `root` its default root window.
     let win = unsafe { (api.x_create_simple_window)(dpy, root, 80, 60, win_w, win_h, 0, 0, 0) };
+    // SAFETY: `dpy` is the open display; the atom name is a NUL-terminated C-string literal.
     let mut wm_delete = unsafe { (api.x_intern_atom)(dpy, c"WM_DELETE_WINDOW".as_ptr(), 0) };
     let title = CString::new("bilterm").unwrap_or_default();
+    // SAFETY: `dpy` is open and `win` was created on it; `title` is a NUL-terminated CString alive for the calls, and `wm_delete` is a valid 1-element atom array matching the count of 1.
     unsafe {
         (api.x_store_name)(dpy, win, title.as_ptr());
         super::wm_icon::apply_wm_icon_and_class(&api, dpy, win);
@@ -163,13 +173,17 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
     let (mut dirty, mut left_down, mut last_motion) = (true, false, None::<(u16, u16)>);
     'run: loop {
         let mut zoom: Option<ZoomStep> = None;
+        // SAFETY: `dpy` is the open display, used only from this thread.
         while unsafe { (api.x_pending)(dpy) } > 0 {
             let mut xev = XEvent { pad: [0; 24] };
+            // SAFETY: `xev` is a full 24-long XEvent (the size of Xlib's XEvent), so XNextEvent's write stays in bounds; `dpy` is open.
             unsafe { (api.x_next_event)(dpy, &mut xev) };
             let (cw, ch) = geo.cell;
             let vp = Rect::new(0, 0, geo.grid.0, geo.grid.1);
+            // SAFETY: every XEvent variant starts with the `int type` field, and `xev` was fully written by XNextEvent (and zero-initialised via `pad`).
             match unsafe { xev.type_ } {
                 KEY_PRESS => {
+                    // SAFETY: `type_` is KeyPress, so XNextEvent filled the XKeyEvent variant (plain Copy data).
                     let mut kev = unsafe { xev.key };
                     if let Some(k) = translate_x11_key_event(&api, &mut kev) {
                         if let Some(step) = window_core::zoom_key(&k) {
@@ -181,9 +195,11 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
                     }
                 }
                 BUTTON_PRESS | BUTTON_RELEASE => {
+                    // SAFETY: `type_` is ButtonPress/ButtonRelease, so the XButtonEvent variant is the one XNextEvent filled.
                     let bev = unsafe { xev.button };
                     let (column, row) = pixel_to_cell_coords(bev.x, bev.y, cw, ch, vp);
                     let modifiers = modifiers_from_x11_state(bev.state);
+                    // SAFETY: `type_` is the common leading field of every XEvent variant and is always initialised.
                     let down = unsafe { xev.type_ } == BUTTON_PRESS;
                     if down
                         && matches!(bev.button, 4 | 5)
@@ -204,6 +220,7 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
                     send_input(Event::Mouse(MouseEvent { kind, column, row, modifiers }));
                 }
                 MOTION_NOTIFY => {
+                    // SAFETY: `type_` is MotionNotify, so the XMotionEvent variant is the one XNextEvent filled.
                     let mev = unsafe { xev.motion };
                     let (column, row) = pixel_to_cell_coords(mev.x, mev.y, cw, ch, vp);
                     // Cell-granular on the wire: sub-cell motion is never sent.
@@ -214,6 +231,7 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
                     }
                 }
                 CONFIGURE_NOTIFY => {
+                    // SAFETY: `type_` is ConfigureNotify, so the XConfigureEvent variant is the one XNextEvent filled.
                     let cev = unsafe { xev.configure };
                     let (nw, nh) = (cev.width.max(0) as u32, cev.height.max(0) as u32);
                     if (nw, nh) != geo.win && !is_below_min(nw, nh, cw, ch) {
@@ -228,6 +246,7 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
                 }
                 EXPOSE => dirty = true,
                 CLIENT_MESSAGE => {
+                    // SAFETY: `type_` is ClientMessage, so the XClientMessageEvent variant is the one XNextEvent filled.
                     let cme = unsafe { xev.client_message };
                     if cme.data_l[0] as c_ulong == wm_delete {
                         let _ = tx.send(FromWindow::Closed);
@@ -270,11 +289,13 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
                 }
                 Ok(ToWindow::Title(t)) => {
                     if let Ok(t) = CString::new(t) {
+                        // SAFETY: `dpy` is open, `win` lives on it, and `t` is a NUL-terminated CString alive for the call.
                         unsafe { (api.x_store_name)(dpy, win, t.as_ptr()) };
                     }
                 }
                 Ok(ToWindow::Bell) => {
                     if let Some(bell) = api.x_bell {
+                        // SAFETY: `dpy` is the open display; XBell(display, percent) was resolved from the same libX11.
                         unsafe { bell(dpy, 0) };
                     }
                 }
@@ -305,6 +326,7 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
         }
         // Block until X or the session has something; Xlib may already hold queued events
         // (XPending also flushes our output, so the server has every request before we sleep).
+        // SAFETY: `dpy` is the open display, used only from this thread.
         if unsafe { (api.x_pending)(dpy) } > 0 {
             continue;
         }
@@ -315,6 +337,7 @@ pub fn run_thin_x11(ends: WindowEnds, cfg: crate::config::BiltermConfig) -> Resu
         }
     }
     drop(canvas);
+    // SAFETY: `canvas` (which frees its pixmap/XftDraw via `dpy`) was dropped above; `win` is destroyed before `dpy` is closed, and neither is used afterwards.
     unsafe {
         (api.x_destroy_window)(dpy, win);
         (api.x_close_display)(dpy);
