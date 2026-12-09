@@ -9,6 +9,7 @@
 - [3. Z-Order Window Stacking, Deck Shuffling & Selective Raise (`WM-02`)](#3-z-order-window-stacking-deck-shuffling--selective-raise-wm-02)
 - [3a. Tabbed Layout (one window per tab)](#3a-tabbed-layout-one-window-per-tab)
 - [4. Persistent Guake / Quake-Style Drop-Down Quick Terminal (`WM-05`)](#4-persistent-guake--quake-style-drop-down-quick-terminal-wm-05)
+- [4a. Minimize Tray (`TR1`)](#4a-minimize-tray-tr1)
 - [5. Slide-Out Sessions/Windows/Panes & Fleet Drawer (`F7` / `:drawer`)](#5-slide-out-sessionswindowspanes--fleet-drawer-f7--drawer)
 - [6. Workspace Session Serialization, Multi-Pane Broadcast & 3270 Field Lock (`ECO-02`..`ECO-04`)](#6-workspace-session-serialization-multi-pane-broadcast--3270-field-lock-eco-02eco-04)
 
@@ -78,6 +79,27 @@ Need to run a quick "by-the-way" command without disrupting your tiled or stacke
 - **One per session (`QT1`).** Each session owns its quick terminal, created on the first toggle in the focused window's directory and parked with its session when you switch. Set `[quick_terminal] scope = "global"` to share a single one across sessions.
 - **Size presets.** `:quake size drop [<pct>] | full | half-h [bottom] | half-v [left] | tl | tr | bl | br | float [<x> <y> <w> <h>]`; while the quick terminal is focused, Window mode keys `D F H V Y U B N O` pick drop/full/half-h/half-v/TL/TR/BL/BR/float. On wide terminals (96+ columns) the title bar shows clickable chips `[drop][full][=][|][TL][TR][BL][BR][flt][x]`. The preset and cwd are saved with the session (scrollback is not). Other verbs: `:quake show|hide|focus|state`.
 - **Automation.** RPC `quick.toggle {op}`, `quick.size {preset, edge?, height_pct?, x,y,w,h?}`, `quick.state`; MCP `bilterm_window_manage` actions `quick_toggle`, `quick_size`, `quick_state`.
+
+---
+
+## 4a. Minimize Tray (`TR1`)
+
+A minimized window leaves the layout and goes into a one-row **tray strip** inside the session window (bottom edge by default). It keeps running (PTY, agent tracking and group membership are untouched) and comes back to where it was (tile slot, z position, zoom). Items read `[n title]` and carry the agent badge of the window.
+
+The tray is on in the modern looks and off in the Legacy look, where the `[_]` badge keeps its old collapse ("shade"). Set `[tray] enabled = true|false` to override; `edge = "bottom"|"top"`; `always = true` keeps the empty strip visible. With the tray off, `:window shade [id]` still collapses a window to its title bar.
+
+| Action | Mouse | Keys | Colon command | RPC / MCP |
+|---|---|---|---|---|
+| Minimize the focused or a given window | `[_]` title badge | Window mode `_` | `:window minimize [id]`, `:min [id]` | `tray.minimize`, `bilterm_window_manage` action `minimize` |
+| Restore | click an item | Window mode `+` restores the last one; tray focused: `Enter`, digits `1`-`9` | `:window restore [id\|last]`, `:tray restore [n\|last]` | `tray.restore`, action `restore` |
+| Focus the tray | click the strip | Window mode `T` | `:tray focus`, `:tray blur` | `wm.command` |
+| Move the cursor | wheel | `Left`/`h`, `Right`/`l`, `Home`, `End`, `Esc` blurs | `:tray next\|prev\|first\|last` | `wm.command` |
+| Close an item | | tray focused: `x` | `:tray close [n]` | `tray.close`, action `tray_close` |
+| Reorder | | tray focused: `Shift`+`Left`/`Right` | `:tray move <n> <to>` | `tray.move`, action `tray_move` |
+| List | | | `:tray` or `:tray list` | `tray.list`, action `tray_list` |
+| Shade (collapse to title bar) | | | `:window shade [id]` | `window.shade`, action `shade` |
+
+Item numbers are 1-based. Closing an item goes through the normal exit guards. The tray state is saved with the session and travels with live session transfer and host upgrade. `pane.list` reports `"minimized": true`.
 
 ---
 
