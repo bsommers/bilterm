@@ -170,6 +170,11 @@ pub const DEFAULT_LEADER_BINDINGS: &[(KeyCode, Action)] = &[
     (KeyCode::Char('0'), Action::FontZoomReset),
     // Force a full host-terminal repaint (`Ctrl+X )`): every letter is taken and bare Ctrl+L belongs to the pane's program
     (KeyCode::Char(')'), Action::Repaint),
+    // Meta+M to the focused pane (`Ctrl+X Enter`, also `Ctrl+X Ctrl+M`): Claude Code's send-message
+    // chord when the OS or terminal eats Alt/Option+M. Every printable key is taken.
+    (KeyCode::Enter, Action::Send(crate::wm::send_bytes::SendOp::Alt(KeyCode::Char('m')))),
+    // Meta prefix (`Ctrl+X Backspace`, then a key): the next key goes to the pane as Alt+key
+    (KeyCode::Backspace, Action::Send(crate::wm::send_bytes::SendOp::MetaPrefix)),
     (KeyCode::PageUp, Action::BlockPrev),
     (KeyCode::PageDown, Action::ScrollModeTogglePage),
 ];

@@ -1044,6 +1044,7 @@ pub fn execute_wm_colon_command(wm: &mut WindowManager, cmd: ColonCommand) -> bo
         ColonCommand::AgentGate(op) => super::execute_context::execute_agent_gate(wm, op),
         ColonCommand::AgentGuide(op) => super::execute_agent_mail::execute_agent_guide(wm, op),
         ColonCommand::AgentInterrupt { pane, source } => super::execute_agent_mail::execute_agent_interrupt(wm, pane, source.as_deref()),
+        ColonCommand::Send(op) => super::execute_agent_mail::execute_send(wm, &op),
         ColonCommand::Coords(op) => super::execute_coords::execute_coords(wm, op),
         ColonCommand::Tray(op) => crate::wm::tray::op::execute_tray(wm, op),
         ColonCommand::TrafficMonitor(op) => {

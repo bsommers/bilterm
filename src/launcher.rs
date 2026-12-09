@@ -159,7 +159,9 @@ pub fn should_default_to_gui(ctx: LaunchContext) -> bool {
 impl LaunchContext {
     /// Reads the live process environment. `args` are the CLI arguments after the program name.
     pub fn detect(args: &[String]) -> Self {
+        // Terminal-client flags (`--thin`, `--remote`, ...) are never a desktop launch either.
         let force_tui = args.iter().any(|a| a == "--tui")
+            || crate::thin::wants_terminal_client(args)
             || std::env::var("BILTERM_GUI").as_deref() == Ok("0");
         Self {
             has_tty: has_controlling_tty(),

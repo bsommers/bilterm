@@ -239,7 +239,7 @@ impl SttWorker {
                             match stream.next_chunk() {
                                 Ok(Some(chunk)) => {
                                     let mut samples = Vec::with_capacity(chunk.len() / 2);
-                                    for c in chunk.chunks_exact(2) {
+                                    for c in chunk.as_chunks::<2>().0.iter() {
                                         samples.push(i16::from_le_bytes([c[0], c[1]]));
                                     }
                                     let rms_db = compute_rms_dbfs(&samples);

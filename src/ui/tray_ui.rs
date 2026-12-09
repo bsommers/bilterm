@@ -13,8 +13,7 @@ use crate::ui::theme::ThemePalette;
 use crate::wm::WindowManager;
 
 fn put(buf: &mut Buffer, bounds: Rect, x: u16, text: &str, style: Style) {
-    let mut cx = x;
-    for ch in text.chars() {
+    for (cx, ch) in (x..).zip(text.chars()) {
         if cx >= bounds.x + bounds.width {
             break;
         }
@@ -22,7 +21,6 @@ fn put(buf: &mut Buffer, bounds: Rect, x: u16, text: &str, style: Style) {
             cell.set_symbol(ch.encode_utf8(&mut [0; 4]));
             cell.set_style(style);
         }
-        cx += 1;
     }
 }
 

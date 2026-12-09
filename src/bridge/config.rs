@@ -327,6 +327,9 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
 /// The section-7 sketch `bilterm bridge init` writes; `{dir}` is the bridge config dir.
 pub fn sketch(dir: &Path) -> String {
     let d = dir.display();
+    // Not HTML and no secret: TOML whose `<placeholder>` text trips the markup heuristic, and the
+    // only interpolation is the config dir naming the 0600 token *files* (contents never read here).
+    // nosemgrep: bilterm-html-interpolates-secret
     format!(
         r#"# bilterm chat bridge (docs/plans/chat-bridge-discord-slack.md section 7).
 # Replace every <placeholder> with a real id; `bilterm bridge check` refuses until then.

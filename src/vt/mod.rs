@@ -1,6 +1,7 @@
 pub mod backend;
 pub mod bounded;
 pub mod codec;
+mod cursor_shim;
 pub mod derived;
 pub mod detect;
 pub mod url_detect;

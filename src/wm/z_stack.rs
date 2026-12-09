@@ -47,6 +47,11 @@ pub enum WmMouseDrag {
     },
     /// Dragging the Quake quick terminal's bottom border or `◢` corner.
     ResizeQuickTerminal,
+    /// Dragging pane `pane_id`'s scrollbar thumb, grabbed `grab` rows below its top.
+    Scrollbar {
+        pane_id: PaneId,
+        grab: u16,
+    },
 }
 
 /// Per-window floating position and size override in `WorkspaceLayoutMode::Stacked`.

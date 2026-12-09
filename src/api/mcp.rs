@@ -216,8 +216,16 @@ impl AutomationControlPlane {
             ),
             Self::mcp_tool_schema(
                 "bilterm_send_keys",
-                "Send synthetic key chords (e.g. Ctrl+C, F12, Enter, Up, Alt+H) or text to drive interactive TUIs.",
-                &[("keys", "string", "Space-separated key chords or single key chord")],
+                "Send synthetic key chords (e.g. Ctrl+C, F12, Enter, Up, Alt+H) to the focused pane, or literal bytes (bytes / hex) to any pane's PTY, e.g. bytes \"\\\\em\" = Meta+M.",
+                &[
+                    ("keys", "string", "Space-separated key chords or single key chord (focused pane)"),
+                    ("bytes", "string", "Literal bytes; escapes \\e \\r \\n \\t \\\\ \\xHH \\u{H..}; max 4096 bytes; not with keys"),
+                    ("hex", "string", "Literal bytes as hex pairs, e.g. 1b6d (whitespace ignored); not with keys"),
+                    ("pane_id", "integer", "bytes/hex only: target pane ID (defaults to active pane)"),
+                    ("selector", "string", "bytes/hex only: target selector (e.g. p2, w1:p3)"),
+                    ("allow_echo_lock", "boolean", "bytes/hex only: write even at a !ECHO LOCK password prompt"),
+                    ("from_pane", "integer", "Attribute the traffic to this pane"),
+                ],
             ),
             Self::mcp_tool_schema(
                 "bilterm_colon_command",

@@ -463,6 +463,11 @@ pub fn spawn_daemon_soft(exe: &Path, runtime_dir: &Path, name: &str, mode: Resta
     Ok((pid, sock_path))
 }
 
+/// How long a start waits for a new daemon's socket. A host start (supervisor, then the host,
+/// config, first shell) took over 3 s, the old fixed limit, on a loaded machine (debug build,
+/// parallel tests); a dead supervisor ends the wait early, so this only bounds a slow start.
+const STARTUP_READY_WAIT: Duration = Duration::from_secs(20);
+
 /// Ensures the daemon for `name` is running. Returns `AlreadyRunning` or `Started`.
 /// The returned PID is always a real signalable PID (`> 1`), never `0`.
 pub fn ensure_started(runtime_dir: &Path, name: &str) -> io::Result<DaemonStartResult> {
@@ -547,11 +552,18 @@ pub fn ensure_started_exe_soft(exe: &Path, runtime_dir: &Path, name: &str, mode:
             format!("daemon '{name}' is restarting after a crash (supervisor PID {}); `daemon stop {name}` cancels it", rec.supervisor_pid),
         ));
     }
-    spawn_daemon_soft(exe, runtime_dir, name, mode, mem, host_ptys, attach, soft)?;
+    let (supervisor_pid, _) = spawn_daemon_soft(exe, runtime_dir, name, mode, mem, host_ptys, attach, soft)?;
     let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(3000) {
+    let mut supervisor_gone = false;
+    while start.elapsed() < STARTUP_READY_WAIT {
         std::thread::sleep(Duration::from_millis(25));
         if !crate::daemon::process::probe_or_cleanup_stale_socket(&sock_path) {
+            // Fail fast once the supervisor is gone (one last probe after it went): nothing
+            // will bind the socket any more.
+            if supervisor_gone {
+                return Err(io::Error::other(format!("daemon '{name}' exited before its socket was ready (supervisor PID {supervisor_pid})")));
+            }
+            supervisor_gone = !check_pid_alive(supervisor_pid);
             continue;
         }
         let pid = match lock_liveness(&lock_path) {
@@ -601,7 +613,7 @@ pub fn ensure_started_exe_soft(exe: &Path, runtime_dir: &Path, name: &str, mode:
 
     Err(io::Error::new(
         ErrorKind::TimedOut,
-        format!("timed out waiting for daemon '{name}' socket to become ready"),
+        format!("timed out after {}s waiting for daemon '{name}' socket to become ready", STARTUP_READY_WAIT.as_secs()),
     ))
 }
 

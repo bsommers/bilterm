@@ -69,6 +69,7 @@ pub fn wait_readable(display_fd: RawFd, wake_fd: RawFd, timeout_ms: i32) -> Read
         libc::pollfd { fd: display_fd, events: libc::POLLIN, revents: 0 },
         libc::pollfd { fd: wake_fd, events: libc::POLLIN, revents: 0 },
     ];
+    // SAFETY: `fds` is a live, writable array and the count passed is exactly its length.
     let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout_ms) };
     if n <= 0 {
         return Ready::default();

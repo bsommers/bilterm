@@ -61,7 +61,7 @@ pub fn net_wm_icon_from(images: &[(u32, &[u8])]) -> Vec<u64> {
         out.push(u64::from(size));
         out.push(u64::from(size));
         out.extend(
-            rgba.chunks_exact(4)
+            rgba.as_chunks::<4>().0.iter()
                 .map(|p| u64::from(rgba_to_argb([p[0], p[1], p[2], p[3]]))),
         );
     }

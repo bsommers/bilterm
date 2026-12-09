@@ -336,7 +336,7 @@ pub(crate) fn apply_theme_rgba<'a>(
         return Cow::Borrowed(rgba);
     }
     let mut mapped = Vec::with_capacity(rgba.len());
-    for px in rgba.chunks_exact(4) {
+    for px in rgba.as_chunks::<4>().0.iter() {
         let [r, g, b] = frame_sample::themed_pixel([px[0], px[1], px[2]], bg, fg);
         mapped.extend_from_slice(&[r, g, b, px[3]]);
     }

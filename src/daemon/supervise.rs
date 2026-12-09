@@ -516,8 +516,9 @@ fn send_signal(pid: u32, sig: i32) -> i32 {
             fn TerminateProcess(h_process: *mut c_void, u_exit_code: u32) -> i32;
             fn CloseHandle(h_object: *mut c_void) -> i32;
         }
-        // SAFETY: `pid` was verified against the daemon lock by the caller; `OpenProcess` opens a
+        // `pid` was verified against the daemon lock by the caller; `OpenProcess` opens a
         // termination handle, `TerminateProcess` terminates that process, and `CloseHandle` closes it.
+        // SAFETY: no memory pointers are passed and the handle is null-checked before use.
         unsafe {
             let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
             if !h.is_null() {

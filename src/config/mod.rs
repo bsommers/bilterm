@@ -211,6 +211,8 @@ pub struct BiltermConfig {
     pub ui: UiConfig,
     /// When `false`, mouse selection/drag only highlights text and requires an explicit copy (`Enter`/`y`/`Ctrl+C`/`:copy yank`). Default `true`.
     pub copy_on_select: bool,
+    /// Pane scrollbar: `auto` (default, shown while the pane has scrollback), `on`, `off` (`:set scrollbar`).
+    pub scrollbar: crate::ui::pane_scrollbar::ScrollbarMode,
     /// Modifier override policy for mouse selection over child applications with mouse tracking (`shift_alt`, `shift`, `alt`, `off`).
     pub mouse_select_override: String,
     /// Persists the cut-and-paste yank buffer history uniquely per Bilterm session (`true` by default, `:clipboard persist [on|off]`).
@@ -316,6 +318,7 @@ impl Default for BiltermConfig {
             quick_terminal: QuickTerminalConfig::default(),
             ui: UiConfig::default(),
             copy_on_select: true,
+            scrollbar: crate::ui::pane_scrollbar::ScrollbarMode::Auto,
             mouse_select_override: "shift_alt".to_string(),
             clipboard_history_persist: true,
             smart_ctrl_v_paste: true,

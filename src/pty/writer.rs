@@ -58,6 +58,8 @@ impl InputPool {
         POOL.get_or_init(|| Arc::new(InputPool::new(MAX_GLOBAL_QUEUED_INPUT_BYTES)))
     }
 
+    // `try_update` needs Rust 1.95 but our MSRV is 1.88, so keep the deprecated `fetch_update`.
+    #[allow(deprecated)]
     fn try_reserve(&self, n: usize) -> bool {
         self.used
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |u| {
@@ -66,6 +68,8 @@ impl InputPool {
             .is_ok()
     }
 
+    // `try_update` needs Rust 1.95 but our MSRV is 1.88, so keep the deprecated `fetch_update`.
+    #[allow(deprecated)]
     fn release(&self, n: usize) {
         let _ = self.used.fetch_update(Ordering::AcqRel, Ordering::Acquire, |u| Some(u.saturating_sub(n)));
     }

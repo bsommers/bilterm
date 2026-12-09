@@ -20,6 +20,7 @@ pub mod agent_state;
 pub mod agent_events;
 pub mod pane_key;
 pub mod agent_interrupt;
+pub mod send_bytes;
 pub mod agents_topology;
 pub mod agents_window;
 pub mod agents_window_ops;
@@ -79,6 +80,7 @@ pub mod pane_hold;
 pub mod panel_dock;
 mod pane_rebind;
 pub mod pty_drain;
+mod scrollbar_ops;
 pub mod pane_geometry;
 pub mod quick_terminal;
 pub mod registry;
@@ -953,6 +955,7 @@ impl WindowManager {
         if self.runs_ui_effects() && self.tick_lightcycle(Instant::now()) {
             changed = true;
         }
+        changed |= self.sync_scrollbar_rows();
         self.update_drawer_telemetry();
         let tm_ms = self.link_now_ms();
         if self.traffic_tick(tm_ms) {

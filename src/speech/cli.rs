@@ -158,7 +158,14 @@ pub fn run_with(args: &[String], player: &dyn Player, stdin: &mut dyn Read, out:
         let _ = writeln!(err, "bilterm say: {e}");
         return 1;
     }
-    let dir = super::service::default_out_dir().unwrap_or_else(|_| std::env::temp_dir());
+    // Only the private 0700 runtime speech dir: never fall back to the shared system temp dir.
+    let dir = match super::service::default_out_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            let _ = writeln!(err, "bilterm say: cannot create private speech dir: {e}");
+            return 1;
+        }
+    };
     let tmp = dir.join(format!("say-{}.wav", secure_fs::unique_suffix()));
     if let Err(e) = secure_fs::write_private_file(&tmp, &wav) {
         let _ = writeln!(err, "bilterm say: cannot write temp file: {e}");

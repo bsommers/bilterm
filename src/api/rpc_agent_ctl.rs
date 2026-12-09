@@ -333,6 +333,34 @@ impl AutomationControlPlane {
         Ok(JsonValue::obj([("status", s("sent")), ("pane_id", num(id)), ("bytes", num(bytes.len()))]))
     }
 
+    /// `pane.send_keys {bytes|hex}`: literal bytes to the target pane's PTY (see
+    /// `wm::send_bytes` for the grammar). Exactly one of `bytes` / `hex`, never with `keys`.
+    /// Target: `pane_id` / `selector` / `pane_key` (default focused). Same guards as `pane.send`:
+    /// PROT and browser panes refuse; `!ECHO LOCK` refuses unless `allow_echo_lock`.
+    pub(super) fn rpc_send_raw_bytes(&mut self, params: &JsonValue) -> Result<JsonValue, String> {
+        use crate::wm::send_bytes::{format_escaped, parse_escaped, parse_hex};
+        let field = |k: &str| match params.get(k) {
+            None | Some(JsonValue::Null) => Ok(None),
+            Some(v) => v.as_str().map(Some).ok_or_else(|| format!("'{k}' must be a string")),
+        };
+        let bytes = match (field("bytes")?, field("hex")?, params.get("keys").is_some()) {
+            (_, _, true) => return Err("'keys' cannot be combined with 'bytes' or 'hex'".to_string()),
+            (Some(b), None, _) => parse_escaped(b).map_err(|e| format!("invalid 'bytes': {e}"))?,
+            (None, Some(h), _) => parse_hex(h).map_err(|e| format!("invalid 'hex': {e}"))?,
+            (Some(_), Some(_), _) => return Err("give either 'bytes' or 'hex', not both".to_string()),
+            (None, None, _) => return Err("missing 'bytes' or 'hex' parameter".to_string()),
+        };
+        let source = self.traffic_source(params)?;
+        let (id, redact) = self.writable_target(params)?;
+        self.wm.send_bytes_to_pane(id, &bytes, Some(source), redact)?;
+        Ok(JsonValue::obj([
+            ("status", s("sent")),
+            ("pane_id", num(id)),
+            ("bytes", num(bytes.len())),
+            ("escaped", JsonValue::String(if redact { REDACTED.to_string() } else { format_escaped(&bytes) })),
+        ]))
+    }
+
     /// Every session except the active one, in `w2..` order, with whether its panes are live in
     /// the background: saved sessions by name, then live sessions that have no saved layout yet.
     fn other_workspaces(&self) -> Vec<(String, bool)> {

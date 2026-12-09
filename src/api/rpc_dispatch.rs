@@ -193,6 +193,10 @@ impl AutomationControlPlane {
                 ]))
             }
             "pane.send_keys" => {
+                // Raw form: `bytes` (escaped text) or `hex` go straight to the target's PTY.
+                if params.get("bytes").is_some() || params.get("hex").is_some() {
+                    return self.rpc_send_raw_bytes(params);
+                }
                 let mut chords = Vec::new();
                 if let Some(arr) = params.get("keys").and_then(JsonValue::as_array) {
                     for item in arr {

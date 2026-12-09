@@ -139,7 +139,7 @@ impl GuiSurfaces {
             let Some(px) = self.cache.get(&p.id) else { continue };
             let (col, row, cols, rows) = p.rect;
             let rgba_bytes = if is_top_layer(p.id) { px.rgba.clone() } else { clip_under(px, p.rect, &self.overlays) };
-            if rgba_bytes.chunks_exact(4).all(|c| c[3] == 0) && !px.rgba.chunks_exact(4).all(|c| c[3] == 0) {
+            if rgba_bytes.as_chunks::<4>().0.iter().all(|c| c[3] == 0) && !px.rgba.as_chunks::<4>().0.iter().all(|c| c[3] == 0) {
                 continue; // wholly under overlays
             }
             out.push(GuiImageTexture {

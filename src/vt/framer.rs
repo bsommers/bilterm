@@ -356,10 +356,8 @@ impl SeqFramer {
                 }
                 _ => return self.finish_csi(b, out),
             },
-            State::CsiDiscard => {
-                if (0x40..=0x7e).contains(&b) {
-                    self.state = State::Ground;
-                }
+            State::CsiDiscard if (0x40..=0x7e).contains(&b) => {
+                self.state = State::Ground;
             }
             _ => {}
         }

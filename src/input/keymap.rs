@@ -251,7 +251,12 @@ pub(super) fn handle_wm_leader_key(wm: &mut WindowManager, key: KeyEvent) -> Res
             wm.active_pane_mut().prompt_mut().move_cursor_home();
             return Ok(AppAction::Handled);
         }
-        KeyEvent::new(key.code, key.modifiers - KeyModifiers::CONTROL)
+        if c.eq_ignore_ascii_case(&'m') {
+            // Ctrl+M is CR on a legacy terminal: `<L> Ctrl+M` == `<L> Enter` on kitty/GUI too.
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)
+        } else {
+            KeyEvent::new(key.code, key.modifiers - KeyModifiers::CONTROL)
+        }
     } else {
         key
     };
@@ -383,6 +388,33 @@ pub(super) fn is_wm_toggle_chord(wm: &mut WindowManager, key: KeyEvent) -> bool 
             .is_some_and(|a| matches!(a, Action::PaletteToggle));
     }
     km.global_action(key, wm.active_pane().prompt().fuzzy_search.active).is_some_and(|a| toggle(&a))
+}
+
+/// Dispatches the key that completes a pending prefix: the leader chord or the meta prefix
+/// (`:send --meta`, `<L> Backspace`). `None` when no prefix is pending.
+pub(super) fn handle_pending_prefix(wm: &mut WindowManager, key: KeyEvent) -> Result<Option<AppAction>> {
+    if wm.is_leader_pending() {
+        wm.set_leader_pending(false);
+        wm.active_pane_mut().set_status_message(None);
+        return handle_wm_leader_key(wm, key).map(Some);
+    }
+    if !wm.is_meta_pending() {
+        return Ok(None);
+    }
+    wm.set_meta_pending(false);
+    wm.active_pane_mut().set_status_message(None);
+    if key.code == KeyCode::Esc {
+        return Ok(Some(AppAction::Handled));
+    }
+    let plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
+    match crate::wm::send_bytes::key_name(key.code) {
+        Some(_) if plain => wm.apply(Action::Send(crate::wm::send_bytes::SendOp::Alt(key.code))).map(Some),
+        _ => {
+            let msg = format!("META: {} has no Alt form here; prefix cancelled", KeyChord::new(key.modifiers, key.code).display(&wm.key_env()));
+            wm.active_pane_mut().set_status_message(Some(msg));
+            Ok(Some(AppAction::Handled))
+        }
+    }
 }
 
 /// Handles user-configured `[keybindings]` and Workspace Leader mode entry.

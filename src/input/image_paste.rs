@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn quoting() {
         assert_eq!(quote_path_for_paste("/run/user/1000/bilterm/img-1-ab.png", false), "/run/user/1000/bilterm/img-1-ab.png");
-        assert_eq!(quote_path_for_paste("/tmp/a b/it's.png", false), "'/tmp/a b/it'\\''s.png'");
+        assert_eq!(quote_path_for_paste("/home/a b/it's.png", false), "'/home/a b/it'\\''s.png'");
         assert_eq!(quote_path_for_paste("C:\\Users\\Some One\\x.png", true), "\"C:\\Users\\Some One\\x.png\"");
         assert_eq!(quote_path_for_paste("C:\\Users\\x\\x.png", true), "C:\\Users\\x\\x.png");
         assert_eq!(quote_path_for_paste("/a;rm -rf $HOME", false), "'/a;rm -rf $HOME'");

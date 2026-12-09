@@ -21,6 +21,8 @@ pub enum KeyMode {
     LeaderPending,
     /// Sticky Window mode with its active sub-mode.
     Window(WinSub),
+    /// The meta prefix (`:send --meta`, leader `Backspace`) awaits a key to send as Alt+key.
+    MetaPending,
 }
 
 impl KeyMode {
@@ -86,6 +88,23 @@ impl WindowManager {
             self.key_mode = KeyMode::LeaderPending;
             self.reset_which_key();
         } else if self.key_mode.is_leader_pending() {
+            self.key_mode = KeyMode::Normal;
+            self.reset_which_key();
+        }
+    }
+
+    /// `true` while the meta prefix awaits the key to send as Alt+key.
+    pub fn is_meta_pending(&self) -> bool {
+        self.key_mode == KeyMode::MetaPending
+    }
+
+    /// Arms (`true`) or cancels (`false`) the meta prefix; arming replaces a pending leader but
+    /// never clobbers Window mode.
+    pub fn set_meta_pending(&mut self, pending: bool) {
+        if pending && !self.key_mode.is_window() {
+            self.key_mode = KeyMode::MetaPending;
+            self.reset_which_key();
+        } else if !pending && self.is_meta_pending() {
             self.key_mode = KeyMode::Normal;
             self.reset_which_key();
         }

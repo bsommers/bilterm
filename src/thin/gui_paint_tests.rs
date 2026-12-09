@@ -199,7 +199,7 @@ fn overlay_rects_hide_pane_pixels_per_cell_but_never_top_layer_textures() {
     let alpha = |x: usize, y: usize| t7.rgba_bytes[(y * 8 + x) * 4 + 3];
     assert_eq!((alpha(0, 0), alpha(3, 3)), (255, 255), "left half (cols 0-1) stays");
     assert_eq!((alpha(4, 0), alpha(7, 3)), (0, 0), "right half (cols 2-3) is under the overlay");
-    assert!(out.images[1].rgba_bytes.chunks_exact(4).all(|c| c[3] == 255), "agents textures sit inside overlays");
+    assert!(out.images[1].rgba_bytes.as_chunks::<4>().0.iter().all(|c| c[3] == 255), "agents textures sit inside overlays");
     let (w, _, fb) = out.rasterize_rgba();
     let at = |x: u32, y: u32| fb[((y * w + x) * 4) as usize..][..3].to_vec();
     assert_eq!(at(1, 1), [250, 0, 250], "visible part painted");
@@ -209,7 +209,7 @@ fn overlay_rects_hide_pane_pixels_per_cell_but_never_top_layer_textures() {
     assert!(apply_layer(&mut s, vec![rect(11, 0, 2, 1)], vec![]).is_err());
     prepare_frame(&mut screen, &s, CW, CH, 12, GuiDefaults::default(), &mut out);
     assert_eq!(out.images.len(), 3);
-    assert!(out.images[0].rgba_bytes.chunks_exact(4).all(|c| c[3] == 255));
+    assert!(out.images[0].rgba_bytes.as_chunks::<4>().0.iter().all(|c| c[3] == 255));
 }
 
 #[test]

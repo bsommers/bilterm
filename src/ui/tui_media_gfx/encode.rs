@@ -126,7 +126,7 @@ pub(crate) fn encode_bmp_bgra(width: u16, height: u16, rgba: &[u8]) -> Option<Ve
     buf.extend_from_slice(&2835u32.to_le_bytes());
     buf.extend_from_slice(&0u32.to_le_bytes());
     buf.extend_from_slice(&0u32.to_le_bytes());
-    for px in rgba.chunks_exact(4).take(pixels as usize) {
+    for px in rgba.as_chunks::<4>().0.iter().take(pixels as usize) {
         buf.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
     }
     Some(buf)

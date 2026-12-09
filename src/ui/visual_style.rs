@@ -258,6 +258,8 @@ pub const fn modern_glyph_set() -> GlyphSet {
         zone_arrows: ["◀", "▶", "▲", "▼"],
         zone_ok: "✔",
         zone_no: "✘",
+        scroll_track: "│",
+        scroll_thumb: "┃",
     }
 }
 

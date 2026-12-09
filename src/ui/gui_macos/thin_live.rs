@@ -86,6 +86,7 @@ fn delegate_class() -> Id {
     if !existing.is_null() {
         return existing;
     }
+    // SAFETY: runs on the main thread (via install); the pair is null-checked before use, each IMP matches the "v@:@" encoding (void, self, _cmd, id) it is registered with, and the class is registered exactly once after its methods are added.
     unsafe {
         let cls = objc_allocateClassPair(class(c"NSObject"), CLASS_NAME.as_ptr(), 0);
         if cls.is_null() {
@@ -109,11 +110,13 @@ pub(super) fn install(window: Id, hook: Hook) -> Id {
     if cls.is_null() {
         return null_mut();
     }
+    // SAFETY: `cls` is the non-null registered NSObject subclass; alloc/init returns a +1 object (or nil, checked below) owned by the caller until uninstall.
     let delegate = unsafe { msg_send_id_0(msg_send_id_0(cls, sel(c"alloc")), sel(c"init")) };
     if delegate.is_null() {
         return null_mut();
     }
     HOOK.with(|h| *h.borrow_mut() = Some(hook));
+    // SAFETY: main thread; `window` is a live NSWindow and `delegate` a live object; NSWindow keeps the delegate unretained, and uninstall clears it before releasing the delegate.
     unsafe { msg_send_void_id(window, sel(c"setDelegate:"), delegate) };
     delegate
 }
@@ -123,14 +126,18 @@ pub(super) fn uninstall(window: Id, delegate: Id) {
     if delegate.is_null() {
         return;
     }
+    // SAFETY: main thread; `window` is still a live NSWindow and setting a nil delegate stops AppKit calling the object released below.
     unsafe { msg_send_void_id(window, sel(c"setDelegate:"), null_mut()) };
     HOOK.with(|h| h.borrow_mut().take());
-    // A perform still queued keeps its own retain of the delegate, so this is safe.
+    // A perform still queued, and the wake thread (`spawn_waker`), each hold their own retain.
+    // SAFETY: balances the +1 from alloc/init in install; the window no longer references it and other users hold their own retains.
     unsafe { msg_send_void_0(delegate, sel(c"release")) };
 }
 
 unsafe fn msg_send_perform(obj: Id, s: Sel, action: Sel, arg: Id, wait: bool, modes: Id) {
+    // SAFETY: objc_msgSend is retyped to the `(id, SEL, SEL, id, BOOL, NSArray*) -> void` ABI of performSelectorOnMainThread:withObject:waitUntilDone:modes:.
     let f: unsafe extern "C" fn(Id, Sel, Sel, Id, bool, Id) = unsafe { std::mem::transmute(objc_msgSend as *const ()) };
+    // SAFETY: the caller guarantees `obj` is a live NSObject and `s` is that selector, so the typed call matches.
     unsafe { f(obj, s, action, arg, wait, modes) }
 }
 
@@ -141,6 +148,9 @@ pub(super) fn schedule_wake(delegate: Id) {
     if delegate.is_null() || WAKE_QUEUED.swap(true, Ordering::AcqRel) {
         return;
     }
+    // `delegate` stays alive here even after `uninstall`: the wake thread holds its own retain
+    // (`thin_cocoa::spawn_waker`), and the queued perform retains it again until it has run.
+    // SAFETY: live receivers; `arrayWithObject:`/`performSelectorOnMainThread:...` match their typed sends.
     unsafe {
         let modes = msg_send_id_id(class(c"NSArray"), sel(c"arrayWithObject:"), NSEventTrackingRunLoopMode);
         msg_send_perform(delegate, sel(c"performSelectorOnMainThread:withObject:waitUntilDone:modes:"), sel(c"biltermWake:"), null_mut(), false, modes);
@@ -148,6 +158,8 @@ pub(super) fn schedule_wake(delegate: Id) {
 }
 
 unsafe fn msg_send_id_id(obj: Id, s: Sel, a: Id) -> Id {
+    // SAFETY: objc_msgSend is retyped to the `(id, SEL, id) -> id` ABI of the one-object-argument selectors this is used with (`arrayWithObject:`).
     let f: unsafe extern "C" fn(Id, Sel, Id) -> Id = unsafe { std::mem::transmute(objc_msgSend as *const ()) };
+    // SAFETY: the caller guarantees `obj` responds to `s` with that signature.
     unsafe { f(obj, s, a) }
 }

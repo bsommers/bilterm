@@ -94,6 +94,9 @@
 | `Alt+L` | `<L> l` | `:lock [on\|off]` | Toggle Read-Only Protected 3270 Field Lock (`🔒 PROT`) on focused pane |
 | `Alt+P` | `<L> P` / `<L> H` | `:history` / `:hist` | Toggle Borland Command History Pop-up Window |
 | — | `<L> R` | `:record workspace` | Start or stop whole-workspace Asciicast v2 (`.cast`) recording (`⏺ REC`) |
+| — | `<L> Enter` / `<L> Ctrl+M` | `:send --alt m` | Send **Meta+M** to the focused pane, encoded like a real keypress (`ESC m`, or `CSI 109;3u` when the program enabled the kitty keyboard protocol). Claude Code uses Meta+M to send a follow-up message to a working agent; use this when macOS or the terminal eats Alt/Option+M. Refused on read-only (PROT) panes |
+| — | `<L> Backspace`, then a key | `:send --meta` | **Meta prefix** (Emacs-style ESC prefix): the next key goes to the focused pane as Alt+key (`<L> Backspace m` = Meta+M, `<L> Backspace Enter` = Alt+Enter). Characters plus `Enter Tab Backspace Space Up Down Left Right Home End PageUp PageDown Delete`; `Esc` cancels; other keys cancel with a note |
+| — | — | `:send <bytes>` / `:send --hex <hex>` | Write literal bytes to the focused pane's PTY, never wrapped in bracketed paste. Escapes: `\e` (ESC), `\r`, `\n`, `\t`, `\\`, `\xHH`, `\u{H..}`; every other character is sent as UTF-8; unknown escapes, an empty payload and more than 4096 bytes are errors; leading/trailing spaces are trimmed (write them as `\x20`) and a payload starting with `--` needs `\x2d`. Example: `:send \em`, `:send --hex 1b 6d`. To bind a key of your own: `[keys.bind] "Ctrl+Meta+M" = ":send --alt m"`. API: `pane.send_keys {bytes\|hex}` |
 | `Ctrl+Alt+G` | `<L> ^` | `:agent guide` | Hand Bilterm's agent instructions to the focused agent pane: writes the guide to a private file and injects a one-line pointer (reserved in raw passthrough; refused on read-only panes and password prompts; menu Help > Inject Agent Guide) |
 | `Ctrl+Alt+R` | `<L> U` | `:ssh-tmux reconnect` | Reconnect persistent remote tmux link now (skips retry timer; reserved in raw passthrough; menu Tmux > Reconnect link) |
 | — | `<L> u` | `:ssh-tmux prefill` | Open prompt prefilled with `:ssh-tmux ` and the hint `Type <user@host> [session] and press Enter`. Works from any state: closes open modals, leaves copy mode, and works while a link waits for a password (menu Tmux > SSH tmux link...) |
@@ -290,6 +293,8 @@ The previous defaults stay available on the `legacy` profile and, for one releas
 | **`Ctrl + Mouse Scroll Wheel` over any pane** | **Per-Pane Font Zoom In / Out** (`+10%` / `-10%`) for the pane under the cursor |
 | **Mouse Scroll Wheel inside multi-line prompt** | Scroll multi-line command prompt lines up or down |
 | **Mouse Scroll Wheel over `OutputCanvas`** | Scroll VT100 scrollback history up or down (`3` lines per tick) |
+| **LeftClick on a pane scrollbar track** | Page the scrollback up (above the thumb) or down (below the thumb) by one screen. The bar sits on the window's right border (on the canvas's last column when windows have no frame) and shows while the pane has history (`:set scrollbar auto\|on\|off`) |
+| **Drag a pane scrollbar thumb** | Scroll the scrollback proportionally; the thumb at the top shows the oldest line, at the bottom the live screen. `Alt`/`Ctrl`/`Shift` + click on the border still resizes the window |
 | **`Alt + LeftClick + Drag` over `OutputCanvas`** | **2D Rectangular Block Selection**: Drag-select a rectangular region on the canvas (even inside `RawPtyPassthrough` apps); keeps highlight visible on release and yanks the block to the system/OSC 52 clipboard (or plain `LeftDrag` when `:rect mode on` is active) |
 | **`Ctrl + LeftClick` on `OutputCanvas` URL / `OSC 8` link** | Copy URL to clipboard via `OSC 52` (`:links`) |
 | **LeftClick on a URL in `OutputCanvas`** | Select the whole URL (wrapped rows included) and open it in the default browser (`:open-url`; `[browser] url_click`). A drag never opens. In mouse-reporting apps use `Shift + LeftClick`. See [Chapter 18](18-mouse-selection-and-urls.md) |
@@ -364,6 +369,7 @@ The previous defaults stay available on the `legacy` profile and, for one releas
 | `:hints` | `:hint`, `:fields` | *(none)* | Toggle QuickSelect 3270 Field Hints (`[a]..[z]`) |
 | `:clear` | — | *(none)* | Clear `OutputCanvas` and reset scrollback |
 | `:scrollback` | `:sb` | `[info \| status \| clear]` | Display active pane scrollback line/memory telemetry or clear scrollback history |
+| `:set scrollbar` | — | `auto \| on \| off` | Pane scrollbar: `auto` (default) shows it while the pane has scrollback (hidden on the alternate screen), `on` always shows it (a dim track when there is no history), `off` hides it. `:config save` persists it |
 | `:lock` | `:readonly`, `:prot` | `[on \| off]` | Toggle Read-Only Protected 3270 Field Lock (`🔒 PROT`) on active pane |
 | `:broadcast` | `:bcast` | `[on \| off]` | Toggle synchronized command broadcast (`📡 BCAST`) across all unlocked panes |
 
