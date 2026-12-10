@@ -50,19 +50,26 @@ impl WindowManager {
     }
 }
 
-#[cfg(unix)]
 impl Drop for WindowManager {
     fn drop(&mut self) {
+        // Before any child is signalled (the panes drop after this). A panic is a crash: the
+        // last checkpoint and the running marker stay for recovery.
+        if !std::thread::panicking() {
+            self.write_final_snapshot();
+        }
         if !self.keep_sessions_on_exit {
             return;
         }
         self.keep_sessions_on_exit = false;
         let Ok(dir) = crate::daemon::supervisor::resolve_runtime_dir() else { return };
         match crate::daemon::quit_handoff::hand_off_sessions(self, &dir) {
-            Ok(Some(r)) => eprintln!(
-                "[bilterm: UI closed; {} terminal(s) in {} session(s) keep running in daemon '{d}' - `bilterm attach {d}` to resume, `bilterm daemon stop {d}` to end them]",
-                r.panes, r.sessions.len(), d = r.daemon
-            ),
+            Ok(Some(r)) => {
+                self.final_snapshot_held(&r.pids);
+                eprintln!(
+                    "[bilterm: UI closed; {} terminal(s) in {} session(s) keep running in daemon '{d}' - `bilterm attach {d}` to resume, `bilterm daemon stop {d}` to end them]",
+                    r.panes, r.sessions.len(), d = r.daemon
+                );
+            }
             Ok(None) => {}
             Err(e) => eprintln!("bilterm: could not keep sessions running ({e}); terminals will be closed"),
         }

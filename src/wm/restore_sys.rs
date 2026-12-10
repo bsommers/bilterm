@@ -50,6 +50,36 @@ pub fn parse_vm_stat(text: &str) -> Option<u64> {
     (total > 0).then(|| total * page / (1024 * 1024))
 }
 
+/// First field of `/proc/uptime` (`12345.67 98765.43`), whole seconds.
+pub fn parse_uptime(text: &str) -> Option<u64> {
+    let secs = text.split_whitespace().next()?.parse::<f64>().ok()?;
+    (secs.is_finite() && secs >= 0.0).then_some(secs as u64)
+}
+
+/// Boot time (Unix seconds) of `sysctl -n kern.boottime` (`{ sec = 170, usec = 0 } ...`).
+pub fn parse_boottime(text: &str) -> Option<u64> {
+    text.split("sec = ").nth(1)?.split([',', ' ', '}']).next()?.parse().ok()
+}
+
+/// Seconds since the machine booted; `None` where unknown.
+pub fn uptime_secs() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string("/proc/uptime").ok().and_then(|t| parse_uptime(&t))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("sysctl").args(["-n", "kern.boottime"]).output().ok()?;
+        let boot = parse_boottime(&String::from_utf8_lossy(&out.stdout))?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+        Some(now.saturating_sub(boot))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        None
+    }
+}
+
 fn cores() -> f64 {
     std::thread::available_parallelism().map_or(1.0, |n| n.get() as f64)
 }
@@ -93,6 +123,9 @@ mod tests {
         assert_eq!(parse_loadavg("0.52 0.58 0.59 1/467 12345\n"), Some(0.52));
         assert_eq!(parse_loadavg("nan 1 2"), None);
         assert_eq!(parse_loadavg(""), None);
+        assert_eq!(parse_uptime("42.90 100.00\n"), Some(42));
+        assert_eq!(parse_uptime("x"), None);
+        assert_eq!(parse_boottime("{ sec = 1700000000, usec = 5 } Tue"), Some(1_700_000_000));
         assert_eq!(parse_sysctl_loadavg("{ 1.23 0.90 0.80 }\n"), Some(1.23));
         assert_eq!(parse_meminfo("MemTotal: 100 kB\nMemAvailable:   2097152 kB\n"), Some(2048));
         assert_eq!(parse_meminfo("MemTotal: 100 kB\n"), None);

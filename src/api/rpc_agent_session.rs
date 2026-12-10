@@ -14,7 +14,12 @@ impl AutomationControlPlane {
         let text = |k: &str| p.get(k).and_then(JsonValue::as_str);
         let agent = text("agent").ok_or("missing 'agent' parameter")?;
         let id = text("id").or_else(|| text("session_id")).ok_or("missing 'id' parameter")?;
-        self.wm.report_agent_session(pane, agent, id, text("state"))?;
+        // The hook sends its pid so a nested agent's report can be told apart.
+        let reporter = match p.get("pid") {
+            Some(JsonValue::Number(n)) => u32::try_from(*n).ok(),
+            _ => None,
+        };
+        self.wm.report_agent_session(pane, agent, id, text("state"), reporter)?;
         Ok(JsonValue::obj([("status", JsonValue::String("recorded".into())), ("pane_id", JsonValue::Number(pane as i64))]))
     }
 }

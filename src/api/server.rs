@@ -526,7 +526,7 @@ async fn serve_loop<A: RpcAcceptor>(
     loop {
         tokio::select! {
             _ = &mut shutdown, if plane.is_host() => {
-                plane.host_shutdown();
+                plane.host_stop();
                 return Ok(());
             }
             accepted = acceptor.accept() => {

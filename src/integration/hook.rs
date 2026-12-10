@@ -53,6 +53,7 @@ pub async fn run(agent: &str) {
         ("pane", JsonValue::Number(pane)),
         ("agent", JsonValue::String(agent.to_string())),
         ("id", JsonValue::String(id)),
+        ("pid", JsonValue::Number(i64::from(std::process::id()))),
     ]);
     let _ = tokio::time::timeout(SEND_WAIT, crate::api::send_rpc_request(&socket, "agent.session.report", params)).await;
 }

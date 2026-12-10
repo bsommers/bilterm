@@ -48,6 +48,11 @@ pub struct ResilienceState {
     pub(super) dos_last: Option<super::dos_jobs::DosJobDone>,
     restore_note: Option<String>,
     worker: Option<Sender<CheckpointJob>>,
+    worker_thread: Option<std::thread::JoinHandle<()>>,
+    /// Set by `begin_run`: this workspace owns the session and writes a final snapshot.
+    owns_session: bool,
+    /// The final snapshot written, kept so a quit hand-off can add the processes it kept alive.
+    final_snapshot: Option<(PathBuf, Box<SavedWorkspaceSession>)>,
     worker_errors: Option<Receiver<String>>,
     last_probe: Option<Instant>,
     last_sig: Option<u64>,
@@ -84,7 +89,7 @@ impl ResilienceState {
             let (tx, rx) = mpsc::channel::<CheckpointJob>();
             let (err_tx, err_rx) = mpsc::channel::<String>();
             let written = Arc::clone(&self.written);
-            std::thread::Builder::new()
+            let thread = std::thread::Builder::new()
                 .name("checkpoint-writer".to_string())
                 .spawn(move || {
                     for job in rx {
@@ -109,6 +114,7 @@ impl ResilienceState {
                     }
                 })
                 .ok()?;
+            self.worker_thread = Some(thread);
             self.worker = Some(tx);
             self.worker_errors = Some(err_rx);
         }
@@ -176,6 +182,8 @@ impl WindowManager {
         let mut h = DefaultHasher::new();
         self.config.history_session.hash(&mut h);
         format!("{:?}{:?}{:?}{:?}", self.layout_mode, self.split_tree, self.z_stack.order(), self.zoomed_pane).hash(&mut h);
+        // The end of a restore wave is checkpointed too (see `mid_wave`).
+        self.restore_mid_wave().hash(&mut h);
         for p in self.panes.values() {
             (p.id(), p.title(), p.resolve_cwd()).hash(&mut h);
         }
@@ -280,6 +288,12 @@ impl WindowManager {
     /// previous run ended uncleanly, restores its last checkpoint. Returns a status message
     /// when an unclean shutdown was detected.
     pub fn begin_run(&mut self, recover: bool) -> Option<String> {
+        self.begin_run_resuming(recover, false)
+    }
+
+    /// [`Self::begin_run`]; with `resume_clean_quit`, a previous run that quit cleanly has its
+    /// final snapshot restored. Pass it only when nothing else was restored or reattached.
+    pub fn begin_run_resuming(&mut self, recover: bool, resume_clean_quit: bool) -> Option<String> {
         let dir = self.resolve_session_dir().ok()?;
         crate::secure_fs::create_private_dir_all(&dir).ok()?;
         let sess = sanitize(&self.config.history_session);
@@ -290,9 +304,14 @@ impl WindowManager {
         {
             return None; // another live instance owns this session; leave its marker alone
         }
-        let note = previous.filter(|_| recover).map(|_| self.recover_from_checkpoint(&sess));
+        let note = match previous {
+            Some(_) => recover.then(|| self.recover_from_checkpoint(&sess)),
+            None if resume_clean_quit => self.resume_clean_quit(&sess),
+            None => None,
+        };
         if crate::secure_fs::write_private_file(&marker, format!("{}\n", std::process::id()).as_bytes()).is_ok() {
             self.resilience.run_marker = Some(marker);
+            self.resilience.owns_session = true;
         }
         self.resilience.last_sig = Some(self.workspace_signature());
         note
@@ -319,10 +338,14 @@ impl WindowManager {
                             self.panes.len()
                         );
                     }
+                    if snap.mid_wave {
+                        self.restore_safe_mode_next();
+                    }
                     let panes = self.apply_saved_session_snapshot_keeping_live(&snap);
+                    let safe = if snap.mid_wave { "; it died while restoring, so nothing is started (safe mode, :restore all)" } else { "" };
                     let from = if source == DurableSource::Backup { " (backup copy; newest was corrupt)" } else { "" };
                     format!(
-                        "Recovered session '{sess}' after an unclean shutdown: {panes} pane(s) restored from the checkpoint{age}{from}; windows still running were kept, the others start fresh shells"
+                        "Recovered session '{sess}' after an unclean shutdown: {panes} pane(s) restored from the checkpoint{age}{from}; windows still running were kept, the others start fresh shells{safe}"
                     )
                 }
                 None => format!("Session '{sess}' ended uncleanly; its checkpoint could not be read"),
@@ -331,8 +354,10 @@ impl WindowManager {
         }
     }
 
-    /// Clears the running marker (clean exit). Also happens when the workspace is dropped.
+    /// Clears the running marker (clean exit) after writing the final snapshot. Also happens
+    /// when the workspace is dropped.
     pub fn end_run(&mut self) {
+        self.write_final_snapshot();
         if let Some(marker) = self.resilience.run_marker.take() {
             let _ = std::fs::remove_file(marker);
         }
@@ -403,3 +428,6 @@ pub fn run_daemon_job(runtime_dir: &Path, job: &DaemonJob) -> String {
         },
     }
 }
+
+#[path = "restore_final.rs"]
+mod restore_final;

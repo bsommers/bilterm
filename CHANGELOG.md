@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (restore hardening, R5)
+- A clean end writes a final snapshot before any program is signalled, tagged `quit_reason = "clean-quit"` (TUI, GUI, SIGTERM). The next plain start of the same session resumes it when nothing else was restored or reattached; it does not while the terminals still run in a quit's background host, with `[restore] mode = "off"`, or when every terminal had already ended by itself.
+- A session host stopped by a signal (`bilterm daemon stop`, logout, reboot) keeps a final journal and restores it on its next start. `:quit --end` still leaves nothing.
+- Boot guard: with uptime under 90 s or load per core above 0.5, the first launch waits for the load to settle (10 s quiet after a fresh boot, at most 60 s).
+- Safe mode: if bilterm or its host died while a restore was still launching, the next start brings back layout and shells and parks everything (`:restore all` to launch).
+- Calibration replay test (46 panes, 27 agents, invented inventory).
+
+### Fixed
+- An agent started by a pane's own agent (for example `claude -p`) could replace the pane's session id through the hook. A hook report must now come from the pane's foreground agent (Linux and macOS process ancestry); manual `ctl agent.session` reports are unchanged.
+- A parked pane restored a second time kept its pre-typed command after it was launched.
+
 ### Added (agent hooks and scrape fallbacks, R4)
 - `bilterm integration install|uninstall|status [claude|codex|grok|agy|antigravity-cli]`: adds a session-start hook to that agent's own configuration so it reports its conversation id. Only ever run on request; merges with existing hooks (herdr's included), keeps file modes and key order, leaves `<file>.bilterm-bak` before the first change, and uninstall removes only bilterm's entries. The hook does nothing outside bilterm and never fails the agent. No opencode integration yet.
 - RPC `agent.session.report {pane, agent, id, state?}`, `bilterm ctl agent.session --pane N --agent A --id ID`, MCP `bilterm_agent_control` action `session_report`. A reported id (`id_source = hook`) outranks every other source.

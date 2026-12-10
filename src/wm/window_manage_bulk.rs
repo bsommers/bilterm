@@ -368,6 +368,9 @@ impl WindowManager {
                         window_order: bg.ordered_window_ids(),
                         quick_terminal: None,
                         tray: bg.tray.saved_items(),
+                        quit_reason: None,
+                        mid_wave: false,
+                        held_pids: Vec::new(),
                     };
                     snapshot_before.insert(s.clone(), snap);
                 }
