@@ -737,7 +737,9 @@ impl Widget for WorkspaceWidget<'_> {
                 );
                 let tmux = self.wm.tmux_pane_of(id);
                 let badge = self.wm.pane_badge(id).map(|b| (b.text(), b.color()));
+                let restore_label = self.wm.restore_tile_label(id);
                 let bar = pane_frame::TopBar {
+                    restore: restore_label.as_deref(),
                     id, tmux: tmux.as_deref(), name: self.wm.agent_mail().frame_name_for_pane(id), title: &frame_title,
                     active: is_active, lights: cfg.is_modern(),
                     chips: emphasis,

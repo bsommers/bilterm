@@ -6,7 +6,7 @@ use crate::wm::SplitDirection;
 
 /// A WM with `n` panes whose saved running command is `cmd_for(i)`, snapshotted and restored into
 /// a fresh WM (as a restart would).
-fn restored_wm(n: usize, cmd_for: impl Fn(usize) -> String, tweak: impl Fn(&mut WindowManager)) -> WindowManager {
+pub(super) fn restored_wm(n: usize, cmd_for: impl Fn(usize) -> String, tweak: impl Fn(&mut WindowManager)) -> WindowManager {
     let mut wm = WindowManager::new_headless(24, 80);
     let mut ids = vec![wm.active_pane_id()];
     for _ in 1..n {
@@ -36,7 +36,7 @@ fn restored_wm(n: usize, cmd_for: impl Fn(usize) -> String, tweak: impl Fn(&mut 
 
 /// Ticks `wm` every 100 ms of fake time. A launched pane "prints a banner" `boot_ms` later.
 /// Returns `(launch times by pane, peak simultaneous starting, time of the last launch)`.
-fn run(wm: &mut WindowManager, end_ms: u64, boot_ms: u64) -> (Vec<(u64, PaneId)>, usize, u64) {
+pub(super) fn run(wm: &mut WindowManager, end_ms: u64, boot_ms: u64) -> (Vec<(u64, PaneId)>, usize, u64) {
     let mut launched: Vec<(u64, PaneId)> = Vec::new();
     let mut boots: Vec<(u64, PaneId)> = Vec::new();
     let mut peak = 0;
@@ -66,7 +66,7 @@ fn run(wm: &mut WindowManager, end_ms: u64, boot_ms: u64) -> (Vec<(u64, PaneId)>
     (launched, peak, last)
 }
 
-fn open_gates(wm: &mut WindowManager) {
+pub(super) fn open_gates(wm: &mut WindowManager) {
     wm.restore_set_sample(SysSample { load_per_core: Some(0.1), mem_available_mb: Some(64_000) });
 }
 
@@ -125,7 +125,8 @@ fn enter_on_a_parked_pane_counts_as_launched_and_restore_all_queues_the_rest() {
     assert_eq!(wm.restore_run.sched.summary().queued, 2);
     let (launched, _, _) = run(&mut wm, 10_000, 200);
     assert_eq!(launched.len(), 2);
-    assert!(wm.restore_tile_label(ids[0]).is_none());
+    // The Enter-run pane shows `resumed` for a while, like a paced launch does.
+    assert_eq!(wm.restore_tile_label(ids[0]).as_deref(), Some("✔ resumed"));
 }
 
 #[test]

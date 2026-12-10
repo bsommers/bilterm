@@ -68,7 +68,7 @@ pub const PALETTE_CATALOG: &[(&str, &str, &str)] = &[
     (":editor menu", "F10 / Alt+F", "Open the editor's DOS-style menu bar (:editor menu open <file|edit|search|view|help>, close, do <item>)"),
     (":restore status", "—", "Show the paced session restore: queued, starting, parked and failed panes"),
     (":restore now", "—", "Launch a parked or queued pane at once (:restore now [pane]; default the focused pane)"),
-    (":restore all", "—", "Put every parked pane into the paced launch queue"),
+    (":restore all", "Ctrl+X Insert", "Put every parked pane into the paced launch queue (a click on a pane's restore chip, or Enter on its drawer / AGENTS row, launches just that one)"),
     (":restore pause", "—", "Stop launching queued panes during a restore"),
     (":restore resume", "—", "Continue a paused restore"),
     (":dos run", "—", "Open a FreeDOS pane (feature `dos`; qemu-curses): [--name N | --image FILE] [--drive-c DIR]"),
