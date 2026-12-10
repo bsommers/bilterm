@@ -631,6 +631,7 @@ impl WindowManager {
                     pane.prompt_mut().push_yank_entry(item);
                 }
             }
+            pane.seed_saved_agent(sp.agent.clone());
             if let Some(cmd) = sp
                 .running_command
                 .as_deref()
@@ -639,7 +640,7 @@ impl WindowManager {
             {
                 pane.prompt_mut().running_command = Some(cmd.to_string());
                 if !sp.read_only && !Self::is_unsafe_auto_relaunch_command(cmd) {
-                    restore_entries.push(super::restore_run::RestoreEntry { pane: sp.id, command: cmd.to_string() });
+                    restore_entries.push(super::restore_run::RestoreEntry::plan(sp.id, cmd, sp.agent.as_ref()));
                 }
             }
             if let Some(name) = &sp.custom_name

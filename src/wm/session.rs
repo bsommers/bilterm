@@ -93,10 +93,17 @@ pub struct SavedPaneState {
     /// Set for browser windows (BW1): the page URL; no shell is spawned on restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser: Option<crate::wm::browser_window::SavedBrowser>,
+    /// The agent CLI running in the pane and its conversation id (format v2); absent for plain
+    /// shells and for files written by v1 builds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<SavedAgent>,
 }
 
-/// Newest session file format this build writes and understands.
-pub const SESSION_FORMAT_VERSION: u32 = 1;
+pub use crate::pane::SavedAgent;
+
+/// Newest session file format this build writes and understands. v2 added `SavedPaneState::agent`;
+/// v1 files load unchanged (the new field defaults to absent).
+pub const SESSION_FORMAT_VERSION: u32 = 2;
 
 /// Declarative TOML snapshot of a multi-pane Bilterm workspace (`ECO-02`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -472,6 +479,7 @@ impl WindowManager {
                     agent_name: self.agent_mail.name_for_pane(p.id()).map(str::to_string),
                     agent_name_auto: self.agent_mail.is_auto(p.id()),
                     browser: Self::saved_browser(p),
+                    agent: p.saved_agent().cloned(),
                 }
             })
             .collect();
