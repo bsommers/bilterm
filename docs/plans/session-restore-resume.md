@@ -1,6 +1,6 @@
 # Session restore & agent resume, with a paced relaunch (herdr-style)
 
-Status: DESIGN, nothing implemented. Branch `docs/restore-design`.
+Status: R1 implemented (PR for `feat/restore-scheduler`, verify PASS 269/269); R2-R5 not started. Branch `docs/restore-design`.
 
 ## Goal
 
