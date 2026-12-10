@@ -1,6 +1,6 @@
 # Session restore & agent resume, with a paced relaunch (herdr-style)
 
-Status: R1 (#291), R2 (#292) and R3 (launch UX, chips, toasts, MCP; stacked PR) implemented, verify PASS each; R4-R5 not started. Branch `docs/restore-design`.
+Status: R1 (#291), R2 (#292), R3 (#293) and R4 (#294) implemented, verify PASS each, none merged; R5 in progress. Branch `docs/restore-design`.
 
 ## Goal
 
