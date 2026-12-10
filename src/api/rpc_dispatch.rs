@@ -512,6 +512,7 @@ impl AutomationControlPlane {
             "window.select" => self.handle_window_select(params),
             "window.bulk" => self.handle_window_bulk(params),
             "window.undo" => self.handle_window_undo(params),
+            "agent.session.report" => self.rpc_agent_session_report(params),
             "agent.name" => self.rpc_agent_name(params),
             "agent.send" => self.rpc_agent_send(params),
             "agent.broadcast" => self.rpc_agent_broadcast(params),

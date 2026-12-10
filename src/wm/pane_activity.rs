@@ -15,6 +15,9 @@ use crate::vt::sanitize_display;
 use crate::wm::WindowManager;
 use crate::wm::agent_registry::{self, Badge};
 use crate::wm::agent_ident;
+use crate::wm::agent_ident::IdSource;
+use crate::wm::agent_scrape::{self, Claimant};
+use crate::wm::fg_probe::start_unix_ms;
 use crate::wm::fg_probe::{Foreground, LABEL_CAP, probe_foreground};
 use crate::wm::pane_names::{KindSignals, detect_agent, head_word, slug};
 
@@ -38,6 +41,7 @@ impl WindowManager {
         let mut updates = Vec::new();
         let now = std::time::Instant::now();
         let home = self.restore_run.agent_home();
+        let mut due = false;
         for (&id, pane) in self.window_panes() {
             let fg = probe_foreground(pane);
             let running = pane.resolve_running_command();
@@ -56,6 +60,7 @@ impl WindowManager {
             // the agent is gone. The checkpoint reads the cached value, never the disk.
             let ident = match &activity.agent {
                 Some(agent) if pane.agent_ident_due(now) => {
+                    due = true;
                     let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                     let prev = pane.saved_agent();
                     Some(home.as_deref().map_or_else(
@@ -77,7 +82,44 @@ impl WindowManager {
                 }
             }
         }
+        if due && let Some(home) = home.as_deref() {
+            self.scrape_agent_ids(home, &fgs, now);
+        }
         fgs
+    }
+
+    /// Scrape fallback (`agent_scrape`) for the panes no better source could name.
+    fn scrape_agent_ids(&mut self, home: &std::path::Path, fgs: &HashMap<PaneId, Foreground>, now: std::time::Instant) {
+        let mut claimants = Vec::new();
+        let mut taken = std::collections::BTreeSet::new();
+        for (&id, pane) in &self.panes {
+            let Some(saved) = pane.saved_agent() else { continue };
+            // A pane already holding a scraped id keeps claiming, so a newer shared one is
+            // seen as ambiguous rather than handed to the other pane.
+            if saved.session_id.is_some() && saved.id_source != IdSource::Scrape {
+                taken.extend(saved.session_id.clone());
+                continue;
+            }
+            let started = fgs.get(&id).filter(|f| !f.shell).and_then(|f| f.start).and_then(start_unix_ms);
+            if let Some(started_ms) = started
+                && agent_scrape::supports(&saved.agent)
+            {
+                let cwd = pane.resolve_cwd().to_string_lossy().into_owned();
+                claimants.push(Claimant { pane: id, agent: saved.agent.clone(), cwd, started_ms });
+            }
+        }
+        if claimants.is_empty() {
+            return;
+        }
+        for (id, session_id) in agent_scrape::scrape(home, &claimants, &taken) {
+            if let Some(p) = self.panes.get_mut(&id)
+                && let Some(mut saved) = p.saved_agent().cloned()
+            {
+                saved.session_id = Some(session_id);
+                saved.id_source = IdSource::Scrape;
+                p.set_saved_agent(Some(saved), now);
+            }
+        }
     }
 
     fn badge_ascii(&self) -> bool {

@@ -12,7 +12,9 @@ pub mod pane_origin;
 pub mod pane_names;
 pub mod agent_ident;
 pub mod agent_registry;
+mod agent_report;
 pub mod agent_resume;
+pub mod agent_scrape;
 pub mod fg_probe;
 pub mod pane_activity;
 #[cfg(test)]
