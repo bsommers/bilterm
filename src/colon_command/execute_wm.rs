@@ -1076,6 +1076,14 @@ pub fn execute_wm_colon_command(wm: &mut WindowManager, cmd: ColonCommand) -> bo
             super::execute_dos::execute_dos_op(wm, a);
             false
         }
+        a @ (ColonCommand::RestoreStatus
+        | ColonCommand::RestoreNow(_)
+        | ColonCommand::RestoreAll
+        | ColonCommand::RestorePause
+        | ColonCommand::RestoreResume) => {
+            wm.apply_restore_op(a);
+            false
+        }
         ColonCommand::Editor(op) => {
             wm.apply_editor_op(op);
             false

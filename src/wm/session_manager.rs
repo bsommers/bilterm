@@ -792,6 +792,11 @@ mod tests {
         execute_wm_colon_command(&mut wm2, parse_colon_command(":session processes on").unwrap().unwrap());
         execute_wm_colon_command(&mut wm2, parse_colon_command(":session restore dev-stack").unwrap().unwrap());
         assert_eq!(wm2.pane_count(), 2);
+        // Restore only enqueues: nothing is typed until the paced scheduler ticks.
+        assert!(wm2.panes().values().all(|p| p.last_pty_write().is_empty()));
+        for ms in (0..3_000).step_by(100) {
+            wm2.restore_tick_ms(ms);
+        }
         let pane1 = wm2.panes().get(&1).unwrap();
         assert_eq!(pane1.shell_program(), "/bin/zsh");
         assert_eq!(pane1.shell_args(), &["-l".to_string()]);
@@ -812,8 +817,16 @@ mod tests {
         execute_wm_colon_command(&mut wm3, parse_colon_command(":session processes off").unwrap().unwrap());
         assert!(!wm3.config().session_restore_processes);
         execute_wm_colon_command(&mut wm3, parse_colon_command(":session restore dev-stack").unwrap().unwrap());
+        for ms in (0..3_000).step_by(100) {
+            wm3.restore_tick_ms(ms);
+        }
+        // `npm run dev` is an arbitrary command: parked (pre-typed), not run, with processes off.
         assert!(wm3.panes().get(&1).unwrap().last_pty_write().is_empty());
+        assert_eq!(wm3.panes().get(&1).unwrap().prompt().text(), "npm run dev -- --port 3000");
         execute_wm_colon_command(&mut wm3, parse_colon_command(":session relaunch").unwrap().unwrap());
+        for ms in (3_000..6_000).step_by(100) {
+            wm3.restore_tick_ms(ms);
+        }
         assert_eq!(wm3.panes().get(&1).unwrap().last_pty_write(), b"npm run dev -- --port 3000\n");
     }
 }

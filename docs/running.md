@@ -193,6 +193,11 @@ If you toggle `INPUT: RAW PTY` (via **`F12`**, **`Ctrl+G`**, or `:raw`), pressin
 | `[recording] max_bytes` | `int` / `string` | Cap on one in-memory recording (`"64MiB"`, `"128M"`, bytes); reaching it stops and saves the recording and shows a notice | `"64MiB"` |
 | `[scrollback] initial_lines` | `int` | Capacity a new pane starts at before doubling | `10000` |
 | `[scrollback] low_memory_pct` | `u8` | Shrink panes when available RAM falls below this % of total | `10` |
+| `[restore] mode` | `string` | `"resume"` (agents, ssh and watchers relaunch paced; other typed commands are parked), `"layout-only"` (everything parked), `"off"` (nothing queued) | `"resume"` |
+| `[restore] background` | `string` | `"on-focus"` (panes of unfocused sessions start when the session is first focused), `"trickle"` (also once the focused session drained) | `"on-focus"` |
+| `[restore] agent_concurrency` | `usize` | Agents that may be starting at once (min 1; halved while a provider back-off is active) | `2` |
+| `[restore] agent_spacing_ms` | `u64` | Minimum ms between agent launches (plus up to 1000 ms deterministic jitter) | `2000` |
+| `[restore] load_ceiling` | `f64` | Defer launches while 1-minute load average per core is at or above this | `0.75` |
 | `[keybindings]` | `table` | Custom keychord -> `:command` mappings (e.g. `"Ctrl+T" = ":split v"`) | `{}` |
 | `[remotes.<name>]` | `table` | Named SSH / `herdr`-style remote host profiles (`destination`, `port`, `identity_file`, `tmux_session`, `rpc_endpoint`, `jump_host`) | `{}` |
 

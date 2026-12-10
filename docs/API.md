@@ -206,6 +206,9 @@ Every verb lowers to `Action::Dos*` and runs the same code as `:dos ...` and `bi
 | Method | Params | Result |
 |---|---|---|
 | `dos.run` | `name`, `backend` (strings). `image`/`drive_c` are refused over the API | `{"status":"ok","message"}`; opens a DOS pane |
+| `session.restore.status` | none | `{mode, paused, queued, retrying, starting, started, parked, failed, agent_concurrency_halved, breaker_remaining_ms, panes:[{pane, session, class, state, command, attempts, position}]}`; same as `:restore status` |
+| `session.restore.now` | optional `pane` (id; default the focused pane) or `all: true` | Launches a parked or queued pane at once, or queues every parked pane for the paced launch. Needs `[api] allow_config_write`. Same as `:restore now [pane]` / `:restore all` |
+| `session.restore.pause`, `session.restore.resume` | none | Stop or continue launching queued panes; same as `:restore pause|resume` |
 | `dos.setup` | `yes` (bool, required), `full` (bool), `entries` (string array) | Long: `{"op":"setup","status":"started"}`; finishes on a worker, poll `dos.status` |
 | `dos.doctor` | none | `{op, status, exit_code, output}` (a failing doctor is a report, not an error) |
 | `dos.status` | none | `{data_dir, emulator:{found,usable,version,detail}, downloads, boot_sector_cached, images:[{name,snapshots,in_use_by}], job:{pending,last}}` |
