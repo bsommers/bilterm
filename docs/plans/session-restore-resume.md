@@ -1,6 +1,6 @@
 # Session restore & agent resume, with a paced relaunch (herdr-style)
 
-Status: R1 implemented (PR for `feat/restore-scheduler`, verify PASS 269/269); R2-R5 not started. Branch `docs/restore-design`.
+Status: R1 (#291) and R2 (agent ids + resume argv, stacked PR) implemented, verify PASS 269/269 each; R3-R5 not started. Branch `docs/restore-design`.
 
 ## Goal
 
