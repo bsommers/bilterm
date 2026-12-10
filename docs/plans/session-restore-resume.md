@@ -168,7 +168,7 @@ the whole fleet in ~70-120 s at concurrency 2 / ~2.5 s spacing; peak concurrent 
 ```toml
 [restore]
 mode = "resume"            # resume | layout-only | off
-background = "trickle"     # trickle | on-focus
+background = "on-focus"     # on-focus (default) | trickle
 agent_concurrency = 2
 agent_spacing_ms = 2000
 load_ceiling = 0.75
@@ -190,12 +190,13 @@ soft target: `agent_resume.rs`, `restore_sched.rs`, `agent_ident.rs` (id capture
 Order R1 first: it is useful on its own (it fixes the burst even for the existing replay) and
 carries no format change.
 
-## Open decisions for the owner
+## Decisions (owner, 2026-12-09)
 
-1. Default for `other` typed commands: park (recommended) or auto-run as today's opt-in.
-2. Lazy background sessions by default (recommended) or eager trickle for everything.
-3. Hooks (R4) edit files under `~/.claude`, `~/.gemini`, `~/.grok`: acceptable as an explicit
-   `integration install` only, never automatic?
+1. Non-agent typed commands are **parked**: tracked in the checkpoint, never lost, and launched
+   by the user. Launching must be trivial: `Enter` in the pane, a click on the banner, `:restore now <pane>`,
+   and `:restore all` / `Ctrl-R` for every parked pane in a session. Parked panes also appear in the agents/drawer list.
+2. Background sessions restore **lazily** (on first focus) to balance load; `restore.background = "on-focus"` is the default.
+3. Hook integration is approved, but only through an explicit `bilterm integration install`, never automatically.
 
 ## Not verified
 
