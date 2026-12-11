@@ -1,6 +1,6 @@
 # Session restore & agent resume, with a paced relaunch (herdr-style)
 
-Status: R1 (#291), R2 (#292), R3 (#293) and R4 (#294) implemented, verify PASS each, none merged; R5 in progress. Branch `docs/restore-design`.
+Status: R1 (#291), R2 (#292), R3 (#293), R4 (#294) and R5 (#295) implemented, verify PASS each, none merged. Open: only the session you start in is resumed. Branch `docs/restore-design`.
 
 ## Goal
 
