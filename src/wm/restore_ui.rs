@@ -20,6 +20,7 @@ impl WindowManager {
     /// Queue state of a pane for its tile: `⏳ #3 queued`, `▶ starting`, `⏸ parked`, `↻ retrying`,
     /// `✖ failed (3/3)`, and `✔ resumed` for a short while after a launch settled.
     pub fn restore_tile_label(&self, pane: PaneId) -> Option<String> {
+        let pane = self.restore_here(pane);
         let sched = &self.restore_run.sched;
         let st = sched.state_of(pane)?;
         let now_ms = self.restore_run.last_ms;
@@ -46,14 +47,15 @@ impl WindowManager {
     /// Whether one gesture (click, Enter) can launch `pane` now: parked, queued, retrying or failed.
     pub fn restore_launchable(&self, pane: PaneId) -> bool {
         matches!(
-            self.restore_run.sched.state_of(pane),
+            self.restore_run.sched.state_of(self.restore_here(pane)),
             Some(JobState::Parked | JobState::Queued | JobState::Retrying { .. } | JobState::Failed)
         )
     }
 
     /// Panes the restore holds back (parked, or still waiting in the queue), in pane order.
     pub fn restore_pending_panes(&self) -> Vec<PaneId> {
-        self.restore_run.sched.panes_in(|s| matches!(s, JobState::Parked | JobState::Queued | JobState::Retrying { .. }))
+        let keys = self.restore_run.sched.panes_in(|s| matches!(s, JobState::Parked | JobState::Queued | JobState::Retrying { .. }));
+        keys.into_iter().map(|k| self.restore_split(k)).filter(|(s, _)| *s == self.config.history_session).map(|(_, p)| p).collect()
     }
 
     /// Number of parked panes (the `Ctrl+X Insert` chord is a no-op message without any).
@@ -74,7 +76,15 @@ impl WindowManager {
     /// Starts tracking a wave when work is pending; `announce` shows the start toast.
     pub(super) fn restore_wave_begin(&mut self, announce: bool) {
         let sum = self.restore_run.sched.summary();
-        let waiting = sum.queued + sum.retrying;
+        // Jobs of the session in front; others start when focused.
+        let queued: Vec<PaneId> = self
+            .restore_run
+            .sched
+            .panes_in(|s| matches!(s, JobState::Queued | JobState::Retrying { .. }))
+            .into_iter()
+            .filter(|k| self.restore_split(*k).0 == self.config.history_session)
+            .collect();
+        let waiting = queued.len();
         if waiting == 0 && sum.parked == 0 {
             return;
         }
@@ -85,7 +95,7 @@ impl WindowManager {
             return;
         }
         let sched = &self.restore_run.sched;
-        let agents = sched.panes_in(|s| *s == JobState::Queued).into_iter().filter(|p| sched.class_of(*p) == Some(LaunchClass::Agent)).count();
+        let agents = sched.panes_in(|s| *s == JobState::Queued).into_iter().filter(|p| queued.contains(p) && sched.class_of(*p) == Some(LaunchClass::Agent)).count();
         let others = waiting.saturating_sub(agents);
         let conc = self.restore_sched_config().agent_concurrency.max(1);
         let mut msg = if agents > 0 {
@@ -107,7 +117,7 @@ impl WindowManager {
 
     /// Ends the wave with a summary toast once nothing is queued, retrying or starting.
     pub(super) fn restore_wave_check(&mut self) -> bool {
-        if self.restore_run.wave.is_none() || !self.restore_run.sched.is_drained() {
+        if self.restore_run.wave.is_none() || !self.restore_run.sched.is_drained_for(&self.config.history_session) {
             return false;
         }
         self.restore_run.wave = None;

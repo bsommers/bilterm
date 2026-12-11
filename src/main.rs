@@ -548,6 +548,10 @@ async fn real_main() -> color_eyre::Result<()> {
             #[cfg(not(unix))]
             let took_over = false;
             let mut recovered = false;
+            // A live restart moves running sessions only: the ones still waiting come from the file.
+            if took_over && let Some(Ok((j, _))) = journal.as_ref().map(|j| j.load()) {
+                wm.restore_adopt_pending(j.others);
+            }
             if let Some(j) = journal.as_mut() {
                 if took_over {
                     j.discard();
@@ -943,6 +947,10 @@ async fn real_main() -> color_eyre::Result<()> {
     let fresh_flags = blank_session_flag || new_session_flag;
     // Nothing else brought terminals back: resume what the last clean quit saved.
     let resume_clean_quit = !(fresh_flags || reattached || restored_saved || explicit_profile.is_some());
+    // No session named: start in the one that was active at the last quit or crash.
+    if resume_clean_quit && switch_value(&args, &["-s", "--session"]).is_none() {
+        app.wm.resume_last_active_session();
+    }
     if let Some(note) = app.wm.begin_run_resuming(!fresh_flags, resume_clean_quit) {
         app.wm.active_pane_mut().set_status_message(Some(note));
     }

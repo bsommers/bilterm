@@ -47,6 +47,9 @@ pub struct HostJournal {
     pub saved_at_epoch_secs: u64,
     pub host_name: String,
     pub session: SavedWorkspaceSession,
+    /// The other sessions the host holds (live or still waiting), restored when focused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<SavedWorkspaceSession>,
 }
 
 fn clip(s: &mut String, max: usize) {
@@ -60,9 +63,18 @@ fn clip(s: &mut String, max: usize) {
 }
 
 impl HostJournal {
+    /// What decides whether the file needs rewriting (everything but the timestamp).
+    fn body(&self) -> Result<String, toml::ser::Error> {
+        let mut body = toml::to_string(&self.session)?;
+        for s in &self.others {
+            body.push_str(&toml::to_string(s)?);
+        }
+        Ok(body)
+    }
+
     /// Applies every size bound in place (used on write and again on untrusted read).
     pub fn bound(&mut self, keep_tails: bool) {
-        for p in &mut self.session.panes {
+        for p in std::iter::once(&mut self.session).chain(&mut self.others).flat_map(|s| &mut s.panes) {
             let skip = p.scrollback_lines.len().saturating_sub(if keep_tails { MAX_TAIL_LINES } else { 0 });
             p.scrollback_lines.drain(..skip);
             p.scrollback_lines.iter_mut().for_each(|l| clip(l, MAX_LINE_BYTES));
@@ -237,6 +249,7 @@ impl HostJournalStore {
                 j.bound(true);
                 let stopped = j.session.quit_reason.is_some();
                 let panes = wm.restore_host_journal(&j.session);
+                wm.restore_adopt_pending(std::mem::take(&mut j.others));
                 tracing::info!(panes, from_backup, "restored workspace from host journal");
                 Recovery::Restored { panes, saved_at_epoch_secs: j.saved_at_epoch_secs, from_backup, stopped }
             }
@@ -281,9 +294,13 @@ impl HostJournalStore {
         let mut journal = wm.host_journal_snapshot(&self.host_name);
         if let Some(previous) = &self.final_of {
             wm.mark_clean_quit(&mut journal.session, previous.as_ref());
+            journal.others.iter_mut().for_each(|s| {
+                s.mid_wave = false;
+                s.quit_reason = journal.session.quit_reason.clone();
+            });
         }
         journal.bound(true);
-        let mut body = match toml::to_string(&journal.session) {
+        let mut body = match journal.body() {
             Ok(b) => b,
             Err(e) => {
                 tracing::warn!(error = %e, "host journal serialize failed");
@@ -292,7 +309,7 @@ impl HostJournalStore {
         };
         if body.len() > MAX_JOURNAL_BYTES {
             journal.bound(false);
-            body = toml::to_string(&journal.session).unwrap_or_default();
+            body = journal.body().unwrap_or_default();
             if body.len() > MAX_JOURNAL_BYTES {
                 tracing::warn!(bytes = body.len(), "host journal over the size cap even without tails; not written");
                 return false;
@@ -331,6 +348,7 @@ impl WindowManager {
             saved_at_epoch_secs: 0,
             host_name: host_name.to_string(),
             session: self.snapshot_session(name),
+            others: self.other_live_sessions(),
         }
     }
 

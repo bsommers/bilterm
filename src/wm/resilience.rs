@@ -35,7 +35,8 @@ pub enum DaemonJob {
 }
 
 enum CheckpointJob {
-    Session { path: PathBuf, snap: Box<SavedWorkspaceSession> },
+    /// `set` (every live session) is written before the active session's checkpoint.
+    Session { path: PathBuf, snap: Box<SavedWorkspaceSession>, set: Option<(PathBuf, Box<restore_set::RestoreSet>)> },
     Tree { path: PathBuf, tree: SessionTree },
 }
 
@@ -51,6 +52,13 @@ pub struct ResilienceState {
     worker_thread: Option<std::thread::JoinHandle<()>>,
     /// Set by `begin_run`: this workspace owns the session and writes a final snapshot.
     owns_session: bool,
+    /// This run owns the file listing every live session (`restore_set`).
+    owns_set: bool,
+    /// Sessions that run was started in and hand-off candidates of the last final set.
+    marker_session: String,
+    final_set: Option<restore_set::FinalSet>,
+    /// The last session was ended on purpose: the quit saves nothing of it.
+    last_session_ended: bool,
     /// The final snapshot written, kept so a quit hand-off can add the processes it kept alive.
     final_snapshot: Option<(PathBuf, Box<SavedWorkspaceSession>)>,
     worker_errors: Option<Receiver<String>>,
@@ -94,9 +102,16 @@ impl ResilienceState {
                 .spawn(move || {
                     for job in rx {
                         let res = match &job {
-                            CheckpointJob::Session { path, snap } => toml::to_string_pretty(snap.as_ref())
-                                .map_err(|e| e.to_string())
-                                .and_then(|t| write_private_file_durable(path, t.as_bytes()).map_err(|e| e.to_string())),
+                            CheckpointJob::Session { path, snap, set } => {
+                                if let Some((path, set)) = set
+                                    && let Err(e) = restore_set::write_set(path, set)
+                                {
+                                    let _ = err_tx.send(e);
+                                }
+                                toml::to_string_pretty(snap.as_ref())
+                                    .map_err(|e| e.to_string())
+                                    .and_then(|t| write_private_file_durable(path, t.as_bytes()).map_err(|e| e.to_string()))
+                            }
                             CheckpointJob::Tree { path, tree } => toml::to_string_pretty(tree)
                                 .map_err(|e| e.to_string())
                                 .and_then(|t| write_private_file_durable(path, t.as_bytes()).map_err(|e| e.to_string())),
@@ -184,6 +199,13 @@ impl WindowManager {
         format!("{:?}{:?}{:?}{:?}", self.layout_mode, self.split_tree, self.z_stack.order(), self.zoomed_pane).hash(&mut h);
         // The end of a restore wave is checkpointed too (see `mid_wave`).
         self.restore_mid_wave().hash(&mut h);
+        // A session ending, appearing or being brought up is checkpointed at once.
+        for (name, bg) in &self.window_manage.background_sessions {
+            (name, bg.panes.len()).hash(&mut h);
+        }
+        for name in self.window_manage.pending_restore.keys() {
+            name.hash(&mut h);
+        }
         for p in self.panes.values() {
             (p.id(), p.title(), p.resolve_cwd()).hash(&mut h);
         }
@@ -208,8 +230,9 @@ impl WindowManager {
             let _ = crate::secure_fs::create_private_dir_all(dir);
         }
         let snap = Box::new(self.snapshot_session(&sanitize(&self.config.history_session)));
+        let set = self.live_restore_set();
         let Some(tx) = self.resilience.sender() else { return false };
-        let sent = tx.send(CheckpointJob::Session { path, snap }).is_ok();
+        let sent = tx.send(CheckpointJob::Session { path, snap, set }).is_ok();
         self.resilience.last_ui_cost = started.elapsed();
         self.resilience.dirty_since = None;
         self.resilience.last_write = Some(Instant::now());
@@ -304,11 +327,23 @@ impl WindowManager {
         {
             return None; // another live instance owns this session; leave its marker alone
         }
-        let note = match previous {
-            Some(_) => recover.then(|| self.recover_from_checkpoint(&sess)),
-            None if resume_clean_quit => self.resume_clean_quit(&sess),
+        let found = self.load_restore_set(&sess);
+        let mut note = match previous {
+            Some(_) => recover.then(|| self.recover_from_checkpoint(&sess, found.mine, resume_clean_quit)),
+            // The run that crashed was started in another session.
+            None if found.crashed && recover => Some(self.recover_from_checkpoint(&sess, found.mine, resume_clean_quit)),
+            None if resume_clean_quit => match found.mine {
+                Some(mine) => self.resume_from_set(&sess, mine),
+                None => self.resume_clean_quit(&sess),
+            },
             None => None,
         };
+        if found.pending > 0 {
+            let more = format!("{} other session(s) are restored when focused (:session list)", found.pending);
+            note = Some(note.map_or(more.clone(), |n| format!("{n}; {more}")));
+        }
+        self.resilience.owns_set = found.ownable;
+        self.resilience.marker_session = sess.clone();
         if crate::secure_fs::write_private_file(&marker, format!("{}\n", std::process::id()).as_bytes()).is_ok() {
             self.resilience.run_marker = Some(marker);
             self.resilience.owns_session = true;
@@ -317,7 +352,13 @@ impl WindowManager {
         note
     }
 
-    fn recover_from_checkpoint(&mut self, sess: &str) -> String {
+    /// `mine` is the entry of a session that was not the active one when the run died (its own
+    /// checkpoint is older); `pristine` says the windows here are untouched startup shells.
+    fn recover_from_checkpoint(&mut self, sess: &str, mine: Option<(SavedWorkspaceSession, Option<Duration>)>, pristine: bool) -> String {
+        if let Some((snap, _)) = mine {
+            let (panes, safe) = self.apply_recovered(&snap, pristine);
+            return format!("Recovered session '{sess}' after an unclean shutdown: {panes} pane(s){safe}");
+        }
         let Some(path) = self.checkpoint_path() else {
             return format!("Session '{sess}' ended uncleanly; no checkpoint location available");
         };
@@ -338,11 +379,7 @@ impl WindowManager {
                             self.panes.len()
                         );
                     }
-                    if snap.mid_wave {
-                        self.restore_safe_mode_next();
-                    }
-                    let panes = self.apply_saved_session_snapshot_keeping_live(&snap);
-                    let safe = if snap.mid_wave { "; it died while restoring, so nothing is started (safe mode, :restore all)" } else { "" };
+                    let (panes, safe) = self.apply_recovered(&snap, pristine);
                     let from = if source == DurableSource::Backup { " (backup copy; newest was corrupt)" } else { "" };
                     format!(
                         "Recovered session '{sess}' after an unclean shutdown: {panes} pane(s) restored from the checkpoint{age}{from}; windows still running were kept, the others start fresh shells{safe}"
@@ -352,6 +389,19 @@ impl WindowManager {
             },
             Err(e) => format!("Session '{sess}' ended uncleanly; no usable checkpoint ({e})"),
         }
+    }
+
+    fn apply_recovered(&mut self, snap: &SavedWorkspaceSession, pristine: bool) -> (usize, &'static str) {
+        if snap.mid_wave {
+            self.restore_safe_mode_next();
+        }
+        let panes = if pristine {
+            self.apply_saved_session_snapshot(snap)
+        } else {
+            self.apply_saved_session_snapshot_keeping_live(snap)
+        };
+        let safe = if snap.mid_wave { "; it died while restoring, so nothing is started (safe mode, :restore all)" } else { "" };
+        (panes, safe)
     }
 
     /// Clears the running marker (clean exit) after writing the final snapshot. Also happens
@@ -431,3 +481,5 @@ pub fn run_daemon_job(runtime_dir: &Path, job: &DaemonJob) -> String {
 
 #[path = "restore_final.rs"]
 mod restore_final;
+#[path = "restore_set.rs"]
+pub(in crate::wm) mod restore_set;

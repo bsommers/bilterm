@@ -106,6 +106,11 @@ impl WindowManager {
                 names.push(mem_name.clone());
             }
         }
+        for name in self.window_manage.pending_restore.keys() {
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
         let order = self.load_session_order();
         names.sort_by(|a, b| {
             let pos_a = order.iter().position(|x| x == a);
@@ -202,6 +207,12 @@ impl WindowManager {
                 "session '{new_name}' is already running in the background (use :session switch {new_name})"
             )));
         }
+        if new_name != outgoing && self.window_manage.pending_restore.contains_key(&new_name) {
+            return Err(crate::error::BiltermError::Config(format!(
+                "session '{new_name}' is waiting to be restored (use :session switch {new_name})"
+            )));
+        }
+        self.restore_drop_session(&new_name);
         // An empty pane map means the caller already parked the outgoing session.
         if !blank && self.config.layout_autosave && !self.panes.is_empty() {
             let snap = self.snapshot_session(&outgoing);
@@ -304,6 +315,11 @@ impl WindowManager {
             order.push(new_name.clone());
         }
 
+        self.restore_rename_session(&old_name, &new_name);
+        if let Some(mut snap) = self.window_manage.pending_restore.remove(&old_name) {
+            snap.name = new_name.clone();
+            self.window_manage.pending_restore.insert(new_name.clone(), snap);
+        }
         if let Some(mut snap) = self.layout_profiles_mem.remove(&old_name) {
             snap.name = new_name.clone();
             self.layout_profiles_mem.insert(new_name.clone(), snap);
@@ -375,6 +391,7 @@ impl WindowManager {
             return Ok((target, self.panes.len(), false));
         }
         let saved = self.layout_profiles_mem.contains_key(&target)
+            || self.window_manage.pending_restore.contains_key(&target)
             || self
                 .resolve_session_dir()
                 .map(|d| d.join(format!("{target}.toml")).is_file())
@@ -464,6 +481,8 @@ impl WindowManager {
     pub(crate) fn forget_session_everywhere(&mut self, name: &str) -> bool {
         let target = sanitize_profile_name(name);
         let mut removed = self.layout_profiles_mem.remove(&target).is_some();
+        removed |= self.window_manage.pending_restore.remove(&target).is_some();
+        self.restore_forget_ended(&target);
         for key in [name, target.as_str()] {
             removed |= self.window_manage.background_sessions.remove(key).is_some();
         }

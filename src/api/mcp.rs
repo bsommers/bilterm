@@ -578,7 +578,7 @@ impl AutomationControlPlane {
             ),
             Self::mcp_tool_schema(
                 "bilterm_restore",
-                "Paced session restore (same as :restore): status of every pane's restore job (queued, starting, started, parked, failed), launch one parked or queued pane now, queue every parked pane, pause or resume the paced launches. now and all run saved commands, so they need [api] allow_config_write.",
+                "Paced session restore (same as :restore): status of every pane's restore job (queued, starting, started, parked, failed) and the sessions still waiting to be restored on focus, launch one parked or queued pane now, queue every parked pane, pause or resume the paced launches. now and all run saved commands, so they need [api] allow_config_write.",
                 &[
                     ("action", "string", "status (default) | now | all | pause | resume"),
                     ("pane", "integer", "now: the pane to launch (default the focused pane)"),
