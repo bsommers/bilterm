@@ -291,3 +291,44 @@ fn an_autosaved_layout_does_not_swallow_the_clean_quit_resume() {
     run(&mut next, 20_000, 500);
     assert_eq!(next.panes()[&a].last_pty_write(), format!("claude --resume {SID}\n").as_bytes());
 }
+
+/// A kill -9 leaves a checkpoint and a marker. The next start (with the autosaved layout loaded
+/// first, or with `layout_autosave = false` so the startup shell is the only window) must replace
+/// the fresh shells with the checkpoint and relaunch the command, not keep them "live".
+fn crashed_then_started(autosave: bool) -> (WindowManager, PaneId) {
+    let dir = Dir::new();
+    let (mut wm, a, _) = working_wm(&dir);
+    assert!(wm.checkpoint_now());
+    let end = Instant::now() + std::time::Duration::from_secs(5);
+    while wm.resilience().checkpoints_written() == 0 && Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    if autosave {
+        wm.config_mut().default_layout_profile = "t".into();
+        wm.save_layout_profile(Some("t")).unwrap();
+    }
+    std::mem::forget(wm); // kill -9: no final snapshot, the marker stays
+    let mut next = empty_wm(&dir);
+    std::mem::forget(dir);
+    if autosave {
+        assert!(next.restore_default_layout_profile_on_startup().is_some());
+    }
+    let note = next.begin_run_resuming(true, true);
+    assert!(note.unwrap().contains("Recovered"), "marker of a dead process must trigger recovery");
+    (next, a)
+}
+
+#[test]
+fn a_crash_relaunches_the_agent_after_the_autosaved_layout() {
+    let (mut next, a) = crashed_then_started(true);
+    run(&mut next, 20_000, 500);
+    assert_eq!(next.panes()[&a].last_pty_write(), format!("claude --resume {SID}\n").as_bytes());
+}
+
+#[test]
+fn a_crash_relaunches_pane_one_without_layout_autosave() {
+    let (mut next, a) = crashed_then_started(false);
+    run(&mut next, 20_000, 500);
+    assert_eq!(next.panes()[&a].last_pty_write(), format!("claude --resume {SID}\n").as_bytes());
+    assert_eq!(next.snapshot_session("t").panes.iter().filter(|p| p.running_command.is_some()).count(), 2);
+}

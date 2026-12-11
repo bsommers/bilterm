@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (second restore trial)
+- A live transfer (a quit's hand-off to a `kept-*` host, reattaching from it, `daemon restart --live`) now carries each pane's typed command and agent conversation id. Before, the next quit after a reattach wrote no commands and a later reboot resumed nothing.
+- `bilterm ctl wm.command ":quit"` (and the other RPC colon commands) now ends the foreground UI when the command answers `quit`; it used to report quit and stay open.
+- A session host that took sessions over (a keeper reattach, `daemon restart --live`) keeps their layout. It used to apply `default_layout_mode` on top, so a Stacked workspace came back Tiled.
+- `bilterm daemon start main` with no flags starts the per-user session host with real PTYs, the attach socket and crash-journal recovery, the same as a plain `bilterm` does. It used to start a model-only host that showed one empty pane.
+- codex is resumed: `codex resume <id>` in the typed line gives the pane its conversation id, so the restore relaunches it instead of parking it.
+- Regression tests for a crash relaunch (with and without `layout_autosave`); both already hold on this branch.
+
 ### Fixed
 - A shell that runs a command (`bash -c`, `zsh -lic`, `bash script.sh`, a pipeline) is parked on restore, as is `watch`. Load and memory gates, including the boot guard, apply to shells too.
 - An agent restore slot stays occupied until a foreground program has produced output, or until any output when the foreground cannot be probed. Shell echo does not count as ready; the 25 s timeout still releases the slot. Back-pressure matches `429` only as its own number, and only in output written after the launch.

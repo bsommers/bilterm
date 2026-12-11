@@ -61,6 +61,8 @@ pub struct ResilienceState {
     final_set: Option<restore_set::FinalSet>,
     /// The last session was ended on purpose: the quit saves nothing of it.
     last_session_ended: bool,
+    /// An RPC `:quit` asked the foreground app to leave.
+    quit_requested: bool,
     /// The final snapshot written, kept so a quit hand-off can add the processes it kept alive.
     final_snapshot: Option<(PathBuf, Box<SavedWorkspaceSession>)>,
     worker_errors: Option<Receiver<String>>,
@@ -140,6 +142,16 @@ impl ResilienceState {
 }
 
 impl WindowManager {
+    /// Records that an automation call (`wm.command :quit`) asked the foreground app to quit.
+    pub fn request_quit(&mut self) {
+        self.resilience.quit_requested = true;
+    }
+
+    /// Whether [`Self::request_quit`] was called.
+    pub fn quit_requested(&self) -> bool {
+        self.resilience.quit_requested
+    }
+
     /// Removes this run's marker. Called only after a final snapshot (and any held-pid record)
     /// has landed. A panic, a failed write, or a kill leaves the file for the next start.
     pub(super) fn clear_run_marker(&mut self) {

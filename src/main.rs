@@ -547,15 +547,15 @@ async fn real_main() -> color_eyre::Result<()> {
             if let Some(e) = cfg_err {
                 eprintln!("bilterm: {e}");
             }
-            wm.apply_host_config(host_cfg);
-            // Crash recovery (thin-client PR 8): a leftover journal means the previous host died.
-            // A live takeover already carries the sessions, so it never restores.
-            let state_dir = bilterm::wm::host_journal::HostJournalStore::durable_state_root().unwrap_or_else(|_| runtime_dir.clone());
-            let mut journal = bilterm::wm::host_journal::HostJournalStore::open_durable(&state_dir, &runtime_dir, daemon_name).ok();
             #[cfg(unix)]
             let took_over = has_switch(&args, &["--takeover"]);
             #[cfg(not(unix))]
             let took_over = false;
+            wm.apply_host_config_with(host_cfg, took_over);
+            // Crash recovery (thin-client PR 8): a leftover journal means the previous host died.
+            // A live takeover already carries the sessions, so it never restores.
+            let state_dir = bilterm::wm::host_journal::HostJournalStore::durable_state_root().unwrap_or_else(|_| runtime_dir.clone());
+            let mut journal = bilterm::wm::host_journal::HostJournalStore::open_durable(&state_dir, &runtime_dir, daemon_name).ok();
             let mut recovered = false;
             // A live restart moves running sessions only: the ones still waiting come from the file.
             if took_over && let Some(Ok((j, _))) = journal.as_ref().map(|j| j.load()) {

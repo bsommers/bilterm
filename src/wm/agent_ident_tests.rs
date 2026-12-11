@@ -88,6 +88,10 @@ fn grok_registry_picks_the_entry_of_the_foreground_pid() {
 
 #[test]
 fn argv_ids_per_agent() {
+    assert_eq!(id_from_argv("codex", &args(&["codex", "resume", UUID])).as_deref(), Some(UUID));
+    assert_eq!(id_from_argv("codex", &args(&["codex", "--model", "o3", "resume", UUID])).as_deref(), Some(UUID));
+    assert_eq!(id_from_argv("codex", &args(&["codex", "resume", "--last"])), None);
+    assert_eq!(id_from_argv("codex", &args(&["codex"])), None);
     assert_eq!(id_from_argv("agy", &args(&["agy", "--conversation", UUID])).as_deref(), Some(UUID));
     assert_eq!(id_from_argv("agy", &args(&["agy", "-r", UUID])).as_deref(), Some(UUID));
     assert_eq!(id_from_argv("agy", &args(&["agy", &format!("--conversation={UUID}")])).as_deref(), Some(UUID));
@@ -99,7 +103,6 @@ fn argv_ids_per_agent() {
     assert_eq!(id_from_argv("claude", &args(&["claude", "--resume"])), None);
     assert_eq!(id_from_argv("claude", &args(&["claude", "--resume", "latest"])), None, "not an id");
     assert_eq!(id_from_argv("claude", &args(&["claude", "--resume", "a;b;c;d;e;f;g"])), None);
-    assert_eq!(id_from_argv("codex", &args(&["codex", "resume", UUID])), None);
     // The last valid occurrence wins.
     let two = args(&["agy", "-r", "11111111-aaaa", "--conversation", UUID]);
     assert_eq!(id_from_argv("agy", &two).as_deref(), Some(UUID));

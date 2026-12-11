@@ -352,7 +352,7 @@ impl App {
 
     /// The one quit decision for every loop (TUI, X11, Windows, macOS GUI).
     pub fn should_exit(&self) -> bool {
-        self.should_quit || self.wm.should_quit()
+        self.should_quit || self.wm.quit_requested() || self.wm.should_quit()
     }
 
     pub fn all_panes_exited(&self) -> bool {

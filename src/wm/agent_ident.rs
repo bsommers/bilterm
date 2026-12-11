@@ -107,6 +107,9 @@ pub fn parse_grok_active(text: &str, pid: u32, fg_start: Option<u64>) -> Option<
 /// The id named by a resume flag in `args`. agy: `--conversation`, `-r`; the rest: `--resume`.
 /// Both `--flag id` and `--flag=id` forms. The last valid occurrence wins.
 pub fn id_from_argv(agent: &str, args: &[String]) -> Option<String> {
+    if agent == "codex" {
+        return codex_resume_id(args);
+    }
     let flags: &[&str] = match agent {
         "agy" => &["--conversation", "-r"],
         "cursor-agent" | "grok" | "claude" => &["--resume", "-r"],
@@ -126,6 +129,12 @@ pub fn id_from_argv(agent: &str, args: &[String]) -> Option<String> {
         }
     }
     out
+}
+
+/// codex names its conversation as a subcommand: `codex [flags] resume <id>` (also `r`). `resume --last` and `resume --all` name no id.
+fn codex_resume_id(args: &[String]) -> Option<String> {
+    let at = args.iter().position(|a| matches!(a.as_str(), "resume" | "r"))?;
+    args.get(at + 1).filter(|a| valid_id(a)).cloned()
 }
 
 /// Reads at most [`FILE_CAP`] bytes of a regular file as text.
