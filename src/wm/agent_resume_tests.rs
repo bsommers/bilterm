@@ -57,6 +57,18 @@ fn env_assignments_program_paths_and_quoting() {
 }
 
 #[test]
+fn wrappers_are_stripped_and_a_foreign_word_parks() {
+    assert_eq!(r("grok", "env grok").unwrap(), format!("grok --resume {ID}"));
+    assert_eq!(r("grok", "FOO=1 env grok").unwrap(), format!("FOO=1 grok --resume {ID}"));
+    assert_eq!(r("claude", "exec claude --model x").unwrap(), format!("claude --model x --resume {ID}"));
+    assert_eq!(r("grok", "env -i grok").unwrap(), format!("grok --resume {ID}"));
+    assert!(r("grok", "env grok").unwrap().contains("grok --resume"));
+    assert!(!r("grok", "env grok").unwrap().starts_with("env "));
+    assert_eq!(r("claude", "sudo -u user claude"), None, "the wrapper's argument is not the agent");
+    assert_eq!(r("claude", "env --resume"), None);
+}
+
+#[test]
 fn lines_that_cannot_be_resumed_return_none() {
     assert_eq!(r("claude", "claude -p 'summarize'"), None, "print mode is one-shot");
     assert_eq!(r("claude", "claude --print hi"), None);

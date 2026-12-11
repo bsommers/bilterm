@@ -488,6 +488,14 @@ async fn real_main() -> color_eyre::Result<()> {
             ListenEndpoint::Unix(p) => p.clone(),
             _ => bilterm::daemon::process::session_daemon_socket_path_in(&runtime_dir, daemon_name)?,
         };
+        // The first shells are spawned by takeover or `new_host`, before the listener serves.
+        // Announce the stable socket first so they inherit `BILTERM_SOCKET`.
+        #[cfg(unix)]
+        if has_switch(&args, &["--host-ptys"])
+            && let ListenEndpoint::Unix(p) = &cfg.endpoint
+        {
+            let _ = bilterm::daemon::host_adopt::announce_before_panes(&runtime_dir, daemon_name, p);
+        }
         // Live restart (`--takeover`, unix): receive the old host's sessions BEFORE taking the lock.
         #[cfg(unix)]
         let mut takeover_wm = if has_switch(&args, &["--takeover"]) {
@@ -542,7 +550,8 @@ async fn real_main() -> color_eyre::Result<()> {
             wm.apply_host_config(host_cfg);
             // Crash recovery (thin-client PR 8): a leftover journal means the previous host died.
             // A live takeover already carries the sessions, so it never restores.
-            let mut journal = bilterm::wm::host_journal::HostJournalStore::open(&runtime_dir, daemon_name).ok();
+            let state_dir = bilterm::wm::host_journal::HostJournalStore::durable_state_root().unwrap_or_else(|_| runtime_dir.clone());
+            let mut journal = bilterm::wm::host_journal::HostJournalStore::open_durable(&state_dir, &runtime_dir, daemon_name).ok();
             #[cfg(unix)]
             let took_over = has_switch(&args, &["--takeover"]);
             #[cfg(not(unix))]

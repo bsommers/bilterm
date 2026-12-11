@@ -313,9 +313,10 @@ impl App {
                     LoopStats::bump(&stats.inputs);
                     stats.last_input_turn.set(stats.turns.get());
                 }
-                Some((line, reply)) = next_live_request(&mut live_rx) => {
+                Some(req) = next_live_request(&mut live_rx) => {
+                    let crate::api::RpcRequest { line, reply, peer_pid } = req;
                     if let Some(handler) = live.as_mut() {
-                        handler.handle(&mut self.wm, &line, reply);
+                        handler.handle(&mut self.wm, &line, reply, peer_pid);
                     }
                     self.needs_redraw = true;
                 }

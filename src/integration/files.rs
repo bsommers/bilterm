@@ -69,22 +69,50 @@ fn put(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     result
 }
 
-/// The file an edit of `path` lands in (the link target for a symlink).
-fn target(path: &Path) -> io::Result<PathBuf> {
-    match std::fs::symlink_metadata(path) {
-        Ok(md) if md.file_type().is_symlink() => std::fs::canonicalize(path),
-        _ => Ok(path.to_path_buf()),
+const SETTINGS_NAMES: &[&str] = &["settings.json", "hooks.json", "bilterm.json"];
+
+/// The file an edit of `path` lands in. A symlink must resolve to an owned regular settings file;
+/// anything else is refused and not created. A path that is not a symlink may create its parent
+/// as a private directory.
+fn resolved_target(path: &Path) -> io::Result<PathBuf> {
+    let linked = std::fs::symlink_metadata(path).is_ok_and(|md| md.file_type().is_symlink());
+    if !linked {
+        if let Some(dir) = path.parent()
+            && !dir.as_os_str().is_empty()
+        {
+            secure_fs::create_private_dir_all(dir)?;
+        }
+        return Ok(path.to_path_buf());
     }
+    let dest = std::fs::canonicalize(path)?;
+    let name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if !SETTINGS_NAMES.contains(&name) {
+        return Err(io::Error::other(format!("refusing to follow a symlink to {}", dest.display())));
+    }
+    let meta = std::fs::metadata(&dest)?;
+    if !meta.file_type().is_file() {
+        return Err(io::Error::other("not a regular file"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.uid() != secure_fs::current_euid() {
+            return Err(io::Error::other("owned by another user"));
+        }
+    }
+    eprintln!("bilterm: editing {}", dest.display());
+    Ok(dest)
 }
 
 /// Replaces (or creates) `path`. An existing file keeps its mode and is copied to
 /// `<name>.bilterm-bak` unless that backup already exists; a new one gets `new_mode`.
 /// `backup` is off for files bilterm itself owns.
+///
+/// A symlink is followed only when it points at a regular file named `settings.json`,
+/// `hooks.json` or `bilterm.json` and owned by this user. The hook script is not a symlink
+/// and is not subject to that name list. New directories are created mode `0700`.
 pub fn write(path: &Path, text: &str, new_mode: u32, backup: bool) -> io::Result<()> {
-    let path = target(path)?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
+    let path = resolved_target(path)?;
     let mode = mode_of(&path)?;
     if backup && let Some(old) = read(&path)? {
         let mut bak = path.clone().into_os_string();

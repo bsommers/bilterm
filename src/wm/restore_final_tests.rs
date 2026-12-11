@@ -186,10 +186,62 @@ fn dying_during_a_wave_starts_the_next_run_in_safe_mode() {
     std::fs::write(&path, toml::to_string(&saved).unwrap()).unwrap();
 
     let (mut safe, note) = resumed(&dir);
-    assert!(note.unwrap().contains("safe mode"));
+    let note = note.unwrap();
+    assert!(note.contains("safe mode"), "{note}");
+    assert!(!note.contains(":restore all"), "{note}");
     assert!(run(&mut safe, 30_000, 500).0.is_empty(), "layout and shells only");
     assert_eq!(safe.restore_run.sched.state_of(a), Some(JobState::Parked));
     assert!(!safe.restore_mid_wave(), "the next start after this one is normal");
+}
+
+#[test]
+fn safe_mode_queues_a_bare_shell_and_parks_other_commands() {
+    let dir = Dir::new();
+    let mut wm = empty_wm(&dir);
+    wm.begin_run(false);
+    let shell = wm.active_pane_id();
+    let other = wm.split_focused(SplitDirection::Vertical).unwrap();
+    wm.restore_safe_mode_next();
+    wm.restore_begin(vec![
+        crate::wm::restore_run::RestoreEntry::plain(shell, "bash".into()),
+        crate::wm::restore_run::RestoreEntry::plain(other, "make deploy".into()),
+    ]);
+    assert_eq!(wm.restore_run.sched.state_of(shell), Some(JobState::Queued));
+    assert_eq!(wm.restore_run.sched.state_of(other), Some(JobState::Parked));
+}
+
+#[test]
+fn a_failed_final_snapshot_leaves_the_running_marker() {
+    let dir = Dir::new();
+    let (mut wm, _, _) = working_wm(&dir);
+    let path = wm.checkpoint_path().unwrap();
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("keep"), b"x").unwrap();
+    assert!(!wm.write_final_snapshot());
+    assert!(dir.0.join("t.running").exists());
+    drop(wm);
+    assert!(dir.0.join("t.running").exists(), "drop does not clear a marker the snapshot missed");
+    let (_next, note) = resumed(&dir);
+    assert!(note.unwrap().contains("unclean"));
+}
+
+#[test]
+fn an_empty_held_list_with_a_live_host_does_not_relaunch() {
+    let dir = Dir::new();
+    let (mut wm, _, _) = working_wm(&dir);
+    wm.end_run();
+    assert!(wm.final_snapshot_held(&[]));
+    drop(wm);
+    struct Off;
+    impl Drop for Off {
+        fn drop(&mut self) {
+            crate::wm::resilience::set_host_alive_for_test(false);
+        }
+    }
+    let _off = Off;
+    crate::wm::resilience::set_host_alive_for_test(true);
+    let (next, note) = resumed(&dir);
+    assert!(note.is_none() && next.pane_count() == 1, "{note:?}");
 }
 
 #[test]
@@ -218,4 +270,24 @@ fn a_stopped_host_keeps_a_final_journal_and_the_next_start_restores_it() {
     assert!(matches!(rec, Recovery::Restored { panes: 2, stopped: true, .. }), "{rec:?}");
     assert!(rec.notice().unwrap().contains("after a stop"));
     assert!(!HostJournalStore::open(&dir.0, "kept-1").unwrap().finalize(&wm), "keepers are transient");
+}
+
+/// Startup restores the autosaved layout before the clean-quit snapshot. The layout must not
+/// keep the fresh shell or clear the queue the snapshot just built.
+#[test]
+fn an_autosaved_layout_does_not_swallow_the_clean_quit_resume() {
+    let dir = Dir::new();
+    let (mut wm, a, _) = working_wm(&dir);
+    wm.end_run();
+    wm.config_mut().default_layout_profile = "t".into();
+    wm.save_layout_profile(Some("t")).unwrap();
+    drop(wm);
+    let mut next = empty_wm(&dir);
+    assert!(next.restore_default_layout_profile_on_startup().is_some());
+    let note = next.begin_run_resuming(true, true);
+    assert!(note.unwrap().contains("from the last quit"));
+    next.refresh_pane_activity(&[]);
+    assert_eq!(next.panes()[&a].saved_agent().and_then(|s| s.session_id.as_deref()), Some(SID));
+    run(&mut next, 20_000, 500);
+    assert_eq!(next.panes()[&a].last_pty_write(), format!("claude --resume {SID}\n").as_bytes());
 }

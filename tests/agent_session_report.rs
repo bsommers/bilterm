@@ -30,10 +30,10 @@ fn a_report_is_validated_and_touches_only_the_named_pane() {
         assert!(report(&mut cp, &bad).is_err(), "{bad}");
     }
     assert!(cp.wm.panes().values().all(|p| p.saved_agent().is_none()));
-    report(&mut cp, &format!(r#"{{"pane":{a},"agent":"claude","id":"{ID}","state":"ready"}}"#)).unwrap();
-    let saved = cp.wm.panes()[&a].saved_agent().unwrap();
-    assert_eq!((saved.session_id.as_deref(), saved.id_source.as_str()), (Some(ID), "hook"));
-    assert!(cp.wm.panes()[&b].saved_agent().is_none());
+    let err = report(&mut cp, &format!(r#"{{"pane":{a},"agent":"claude","id":"{ID}","state":"ready"}}"#)).unwrap_err();
+    assert!(err.contains("calling process"), "{err}");
+    assert!(cp.wm.panes().values().all(|p| p.saved_agent().is_none()));
+    let _ = (a, b);
 }
 
 #[test]
@@ -44,7 +44,7 @@ fn mcp_and_ctl_reach_the_same_method() {
         r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"bilterm_agent_control","arguments":{{"action":"session_report","pane_id":{pane},"agent":"grok","id":"{ID}"}}}}}}"#
     );
     let resp = cp.handle_mcp_line(&line).unwrap();
-    assert!(resp.contains("recorded"), "{resp}");
+    assert!(resp.contains("calling process"), "{resp}");
     let argv: Vec<String> = ["agent.session", "--pane", "3", "--agent", "claude", "--id", "12345678"].iter().map(ToString::to_string).collect();
     let (_, method, params) = parse_ctl_args(&argv, "unix:/x");
     assert_eq!(method, "agent.session.report");

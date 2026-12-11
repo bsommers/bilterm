@@ -57,6 +57,8 @@ fn drive(s: &mut RestoreScheduler, panes: &[Pane], focus: &str, focused: PaneId,
     loop {
         pending.retain(|(at, pane)| {
             if *at <= t {
+                // The banner is the program's own output, so the agent is in front.
+                s.note_foreground(*pane);
                 s.note_output(*pane, t);
                 false
             } else {

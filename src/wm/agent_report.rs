@@ -15,8 +15,9 @@ impl WindowManager {
     /// Records `id` as the conversation of `agent` in `pane`. Refused for an unknown pane, an
     /// agent without a resume form, a malformed id, or a pane detected to run another agent (a
     /// nested or hook-compatible CLI must not take over its host's pane).
-    /// `reporter` is the pid of the hook's process (`None` for a manual `ctl` report): it must
-    /// descend from the pane's foreground agent ([`super::agent_ancestry`]).
+    /// `reporter` is the pid of the process that opened the RPC connection. It must descend
+    /// from the pane's foreground agent ([`super::agent_ancestry`]). A missing reporter, shell
+    /// pid, or foreground pid is a refusal: the ancestry cannot be shown.
     pub fn report_agent_session(
         &mut self,
         pane: PaneId,
@@ -41,10 +42,10 @@ impl WindowManager {
             return Err(format!("pane #{pane} runs {running}, not {agent}"));
         }
         let fg = super::fg_probe::probe_foreground(p);
-        // Without a local PTY or a probe (remote, model-only, Windows) there is nothing to check.
-        if let (Some(reporter), Some(shell), Some(job)) = (reporter, p.child_pid(), fg.pid) {
-            super::agent_ancestry::from_foreground(reporter, shell, job, super::agent_ancestry::read_proc)?;
-        }
+        let reporter = reporter.ok_or_else(|| "session report requires the calling process".to_string())?;
+        let shell = p.child_pid().ok_or_else(|| "ancestry cannot be shown".to_string())?;
+        let job = fg.pid.ok_or_else(|| "ancestry cannot be shown".to_string())?;
+        super::agent_ancestry::from_foreground(reporter, shell, job, super::agent_ancestry::read_proc)?;
         let typed = p.resolve_running_command();
         let prev = p.saved_agent().filter(|a| a.agent == agent);
         let saved = SavedAgent {

@@ -26,6 +26,7 @@ fn drive(
     while t <= end_ms {
         pending.retain(|(at, pane)| {
             if *at <= t {
+                s.note_foreground(*pane);
                 s.note_output(*pane, t);
                 false
             } else {
@@ -55,6 +56,13 @@ fn classification_table() {
         ("", Shell),
         ("bash", Shell),
         ("/bin/zsh -l", Shell),
+        ("zsh -l", Shell),
+        ("bash -c 'make deploy'", Other),
+        ("zsh -lic 'claude'", Other),
+        ("sh -c make", Other),
+        ("bash script.sh", Other),
+        ("bash | tee", Other),
+        ("env bash -c foo", Other),
         ("claude", Agent),
         ("claude --dangerously-skip-permissions", Agent),
         ("FOO=1 codex resume", Agent),
@@ -73,6 +81,8 @@ fn classification_table() {
         ("nvim", Watcher),
         ("tail -f /var/log/syslog", Watcher),
         ("tail -n 5 x", Other),
+        ("watch make deploy", Other),
+        ("watch -n 1 htop", Other),
         ("make deploy", Other),
         ("rm -rf x && make", Other),
         ("claude; rm -rf /", Other),
@@ -107,9 +117,14 @@ fn backpressure_patterns() {
     for yes in ["HTTP 429", "Rate limit reached", "API is Overloaded", "Too Many Requests", "rate_limit_error"] {
         assert!(looks_like_backpressure(yes), "{yes}");
     }
-    for no in ["welcome", "ready", "all good"] {
+    for no in ["welcome", "ready", "all good", "14290", "4290", "1429"] {
         assert!(!looks_like_backpressure(no), "{no}");
     }
+    let before = "welcome 14290\n";
+    let after = "welcome 14290\nHTTP 429\n";
+    assert!(!looks_like_backpressure(&fresh_text(before, before)));
+    assert!(looks_like_backpressure(&fresh_text(before, after)));
+    assert!(looks_like_backpressure(&fresh_text("old line", "redraw\nerror 429")));
 }
 
 #[test]
@@ -250,8 +265,10 @@ fn breaker_pauses_agents_doubles_and_halves_concurrency() {
     assert!(s.summary().agent_halved);
     assert_eq!(s.summary().breaker_until_ms, Some(34_000));
     assert!(s.poll(&inp(33_900)).is_empty(), "agent class paused 30 s");
-    // Both earlier agents are done, so only the halved cap (1) limits now.
+    // Both earlier agents are in front and quiet, so only the halved cap (1) limits now.
+    s.note_foreground(1);
     s.note_output(1, 20_000);
+    s.note_foreground(2);
     s.note_output(2, 20_000);
     let after = s.poll(&inp(34_000));
     assert_eq!(after.len(), 1);
@@ -266,6 +283,7 @@ fn breaker_pauses_agents_doubles_and_halves_concurrency() {
         next = s.poll(&inp(t));
         t += 100;
     }
+    s.note_foreground(next[0].pane);
     s.note_output(next[0].pane, t);
     s.poll(&inp(t + 2_000));
     assert!(!s.summary().agent_halved);
@@ -346,6 +364,36 @@ fn parked_panes_launch_on_request() {
     assert_eq!(s.state_of(2), Some(JobState::Queued));
     let (launches, _) = drive(&mut s, 5_000, Some(200), inp);
     assert_eq!(launches.len(), 1);
+}
+
+#[test]
+fn shells_wait_on_the_load_and_memory_gates() {
+    let mut s = RestoreScheduler::new(SchedConfig::default());
+    s.enqueue(spec(1, "main", "bash"), false);
+    let blocked = Inputs { load_per_core: Some(f64::INFINITY), ..inp(0) };
+    assert!(s.poll(&blocked).is_empty(), "an unreachable load defers shells too");
+    let tight = Inputs { mem_available_mb: Some(10), ..inp(50) };
+    assert!(s.poll(&tight).is_empty(), "a shell wants twice its 16 MiB estimate free");
+    assert_eq!(s.state_of(1), Some(JobState::Queued));
+    let ok = Inputs { load_per_core: Some(0.1), mem_available_mb: Some(64), ..inp(100) };
+    assert_eq!(s.poll(&ok).len(), 1);
+}
+
+#[test]
+fn agent_shell_echo_does_not_open_a_slot() {
+    let mut s = RestoreScheduler::new(SchedConfig::default());
+    for p in 1..=3 {
+        s.enqueue(spec(p, "main", "claude"), false);
+    }
+    let (early, _) = drive(&mut s, 4_000, None, inp);
+    assert_eq!(early.len(), 2, "the agent cap fills");
+    for (t, l) in &early {
+        s.note_output(l.pane, t + 100);
+    }
+    assert!(s.poll(&inp(10_000)).is_empty(), "shell echo is not the agent becoming ready");
+    s.note_foreground(early[0].1.pane);
+    s.note_output(early[0].1.pane, 10_000);
+    assert_eq!(s.poll(&inp(11_500)).len(), 1, "foreground output, then quiet, frees one slot");
 }
 
 #[test]

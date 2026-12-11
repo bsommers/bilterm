@@ -91,10 +91,7 @@ pub fn parse_stat_starttime(stat: &str) -> Option<u64> {
 /// Wall-clock start (Unix milliseconds) of a [`Foreground::start`] value.
 #[cfg(target_os = "linux")]
 pub fn start_unix_ms(start: u64) -> Option<u64> {
-    use std::io::Read;
-    let mut stat = String::new();
-    std::fs::File::open("/proc/stat").ok()?.take(1 << 20).read_to_string(&mut stat).ok()?;
-    let boot: u64 = stat.lines().find_map(|l| l.strip_prefix("btime "))?.trim().parse().ok()?;
+    let boot = crate::wm::restore_sys::cached_btime()?;
     // SAFETY: `sysconf` takes no pointers.
     let hz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok().filter(|h| *h > 0)?;
     Some(boot.saturating_mul(1000).saturating_add(start.saturating_mul(1000) / hz))

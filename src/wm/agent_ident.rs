@@ -60,11 +60,12 @@ fn num(v: &serde_json::Value) -> Option<u64> {
     }
 }
 
-/// `true` unless both starts are known and differ (an unknown start cannot disprove a match).
+/// Both starts must be known and equal. A pidfile without a start, or a foreground process
+/// whose start was not observed, is not a match.
 fn start_matches(file_start: Option<u64>, fg_start: Option<u64>) -> bool {
     match (file_start, fg_start) {
         (Some(a), Some(b)) => a == b,
-        _ => true,
+        _ => false,
     }
 }
 
@@ -141,14 +142,14 @@ fn read_capped(path: &Path) -> Option<String> {
 /// Identifies the conversation of `agent` running as the foreground process `fg`, with agent
 /// state under `home`. Pidfile first, then argv. `None` when nothing trustworthy is found.
 ///
-/// The process start time is compared only on Linux, where the agents' own files and
-/// `/proc/<pid>/stat` use the same unit; elsewhere the pid match alone applies.
+/// The process start in the pidfile must equal [`Foreground::start`]. A file that records no
+/// start is ignored (a reused pid would otherwise look like the same process).
 pub fn identify(agent: &str, fg: &Foreground, home: &Path) -> Option<Ident> {
     if fg.shell {
         return None;
     }
     let pid = fg.pid?;
-    let start = if cfg!(target_os = "linux") { fg.start } else { None };
+    let start = fg.start;
     let pidfile = match agent {
         "claude" => read_capped(&home.join(".claude").join("sessions").join(format!("{pid}.json"))).and_then(|t| parse_claude_pidfile(&t, pid, start)),
         "grok" => read_capped(&home.join(".grok").join("active_sessions.json")).and_then(|t| parse_grok_active(&t, pid, start)),

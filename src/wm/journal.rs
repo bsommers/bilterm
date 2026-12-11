@@ -321,7 +321,7 @@ impl super::WindowManager {
                     .map(|(pane, command)| super::restore_run::RestoreEntry::plan(pane, &command, self.panes.get(&pane).and_then(|p| p.saved_agent())))
                     .collect();
                 let count = entries.len();
-                self.restore_enqueue_entries(entries, false, true);
+                self.restore_enqueue_entries(entries, false, true, false);
                 self.active_pane_mut().set_status_message(Some(format!(
                     "Relaunching running command(s) in {count} pane(s), paced (:restore status)"
                 )));
