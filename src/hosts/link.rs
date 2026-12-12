@@ -230,6 +230,12 @@ async fn run(
     }
 }
 
+/// Prefer what ssh itself said (`Permission denied`, `Could not resolve hostname`, ...).
+async fn failed_with_stderr(tail: &crate::thin::connect::StderrTail, e: String) -> End {
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    End::Failed(tail.text().map_or_else(|| e.clone(), |t| format!("{e}: {t}")))
+}
+
 async fn session(
     argv: &[String],
     cfg: &LinkConfig,
@@ -245,11 +251,7 @@ async fn session(
     };
     let (r, mut w) = tokio::io::split(stream);
     let mut rd = BufReader::new(r);
-    let why = |e: String| async {
-        // Prefer what ssh itself said (`Permission denied`, `Could not resolve hostname`, ...).
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        End::Failed(tail.text().map_or(e.clone(), |t| format!("{e}: {t}")))
-    };
+    let why = |e: String| failed_with_stderr(&tail, e);
     match exchange(&mut rd, &mut w, &status_line(), cfg.handshake).await {
         Ok(first) => match parse_reply(&first) {
             Ok(v) => set(snap, |s| s.status_json = Some(v.to_json_string())),
