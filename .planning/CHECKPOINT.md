@@ -1,6 +1,6 @@
 # Superseded 2026-12-11
 
-The live checkpoint is `docs/CHECKPOINT.md` (restore review done at `6b383fb`; resume the uncommitted cvm skill in `~/src/swe-skills-2/docs/CHECKPOINT.md`). The note below is the 2026-11-09 session and is not current.
+The live checkpoint is `docs/CHECKPOINT.md` (COMPLETE: restore at `6b383fb` / docs `f5d0f0a`; swe-skills cvm skill at `5719e18`). The note below is the 2026-11-09 session and is not current.
 
 # Session Checkpoint (2026-11-09T23:18:00-05:00)
 
