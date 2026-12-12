@@ -445,6 +445,16 @@ impl RestoreScheduler {
         self.jobs.get(&pane).map(|j| j.spec.command.as_str())
     }
 
+    /// Launch attempts so far (0 while parked or never started).
+    pub fn attempts_of(&self, pane: PaneId) -> u32 {
+        self.jobs.get(&pane).map_or(0, |j| j.attempts)
+    }
+
+    /// Scheduler time of the pane's last launch, or `None` when it never launched.
+    pub fn launched_ms_of(&self, pane: PaneId) -> Option<u64> {
+        self.jobs.get(&pane).filter(|j| j.attempts > 0 || j.state == JobState::Started).map(|j| j.launched_ms)
+    }
+
     /// Panes in `state`, in pane order.
     pub fn panes_in(&self, state: fn(&JobState) -> bool) -> Vec<PaneId> {
         self.jobs.iter().filter(|(_, j)| state(&j.state)).map(|(p, _)| *p).collect()

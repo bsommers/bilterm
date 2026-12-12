@@ -90,6 +90,10 @@ pub struct RestoreRunState {
     seen_fg: BTreeSet<PaneId>,
     /// Where agents keep their state; `None` = the user's home.
     home_override: Option<std::path::PathBuf>,
+    /// The restore wave being announced and summarised (toasts), if one is running.
+    wave: Option<ui::Wave>,
+    /// Scheduler clock of the last tick (labels and wave summaries read it).
+    last_ms: u64,
     /// Test hook: `Some(true)` = shell in front, `Some(false)` = a program is, absent = unknown.
     #[cfg(test)]
     fg_override: std::collections::BTreeMap<PaneId, bool>,
@@ -115,6 +119,8 @@ impl Default for RestoreRunState {
             notes: Default::default(),
             seen_fg: BTreeSet::new(),
             home_override: None,
+            wave: None,
+            last_ms: 0,
             #[cfg(test)]
             fg_override: Default::default(),
         }
@@ -146,11 +152,13 @@ impl WindowManager {
         self.restore_run.pretyped.clear();
         self.restore_run.notes.clear();
         self.restore_run.seen_fg.clear();
+        self.restore_run.wave = None;
         let mode = self.config.restore.mode;
         if entries.is_empty() || mode == RestoreMode::Off {
             return;
         }
         self.restore_enqueue_entries(entries, mode == RestoreMode::LayoutOnly, false);
+        self.restore_wave_begin(true);
     }
 
     /// Adds `entries` to the queue; `force` queues even classes that would be parked.
@@ -232,7 +240,9 @@ impl WindowManager {
 
     /// [`Self::restore_tick`] with an explicit clock (milliseconds since the WM was created).
     pub fn restore_tick_ms(&mut self, now_ms: u64) -> bool {
+        self.restore_run.last_ms = now_ms;
         if self.restore_run.sched.all_panes().is_empty() {
+            self.restore_run.wave = None;
             return false;
         }
         let mut changed = false;
@@ -259,6 +269,7 @@ impl WindowManager {
         for l in launches {
             changed |= self.restore_exec(l);
         }
+        changed |= self.restore_wave_check();
         changed
     }
 
@@ -401,6 +412,9 @@ impl WindowManager {
     /// `:restore all`: every parked pane joins the paced queue.
     pub(super) fn restore_all(&mut self) -> String {
         let n = self.restore_run.sched.unpark_all(None);
+        if n == 0 {
+            return "restore: nothing is parked".to_string();
+        }
         for p in self.restore_run.sched.panes_in(|s| *s == JobState::Queued) {
             self.restore_run.pretyped.remove(&p);
             let text = self.restore_run.sched.command_of(p).map(str::to_string).unwrap_or_default();
@@ -411,6 +425,7 @@ impl WindowManager {
                 pane.set_status_message(Some(format!("⏳ restore queued: {text}")));
             }
         }
+        self.restore_wave_begin(false);
         format!("restore: queued {n} parked pane(s) for a paced launch")
     }
 
@@ -422,24 +437,6 @@ impl WindowManager {
     pub(super) fn restore_resume(&mut self) -> String {
         self.restore_run.sched.resume();
         "restore: resumed".to_string()
-    }
-
-    /// Queue state of a pane for its tile: `⏳ #3 queued`, `▶ starting`, `⏸ parked`, `✖ failed`.
-    pub fn restore_tile_label(&self, pane: PaneId) -> Option<String> {
-        let sched = &self.restore_run.sched;
-        let st = sched.state_of(pane)?;
-        let inp = self.restore_inputs_for_status(self.restore_now_ms(Instant::now()));
-        Some(match st {
-            JobState::Queued => {
-                let pos = sched.status(&inp).into_iter().find(|j| j.pane == pane).and_then(|j| j.position).unwrap_or(0);
-                format!("⏳ #{pos} queued")
-            }
-            JobState::Retrying { .. } => "↻ retrying".to_string(),
-            JobState::Parked => "⏸ parked".to_string(),
-            JobState::Starting => "▶ starting".to_string(),
-            JobState::Failed => "✖ failed (3/3)".to_string(),
-            JobState::Started => return None,
-        })
     }
 
     fn restore_inputs_for_status(&self, now_ms: u64) -> Inputs<'_> {
@@ -508,6 +505,13 @@ impl WindowManager {
     }
 }
 
+#[path = "restore_ui.rs"]
+mod ui;
+
 #[cfg(test)]
 #[path = "restore_run_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "restore_ui_tests.rs"]
+mod ui_tests;
