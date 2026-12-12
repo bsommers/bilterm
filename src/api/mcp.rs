@@ -89,6 +89,7 @@ impl AutomationControlPlane {
                     "bilterm_canvas" => Some("canvas.command"),
                     "bilterm_find" => Some(Self::find_method_for_kind(&args).unwrap_or("")),
                     "bilterm_session_find" => Some(Self::session_find_method(&args).unwrap_or("")),
+                    "bilterm_sem_resolve" => Some("sem.resolve"),
                     "bilterm_agents_list" => Some(Self::agents_list_method(&args).unwrap_or("")),
                     "bilterm_agents_demo" => Some("agents.demo"),
                     "bilterm_session_map" => Some("session.map"),
@@ -569,6 +570,14 @@ impl AutomationControlPlane {
                     ("name", "string", "New session/window name (new_session, new_window, rename_*)"),
                     ("detach", "boolean", "new_session: create without attaching a link"),
                     ("horizontal", "boolean", "split: side by side (default true) or stacked"),
+                ],
+            ),
+            Self::mcp_tool_schema(
+                "bilterm_sem_resolve",
+                "Semantic addressing: resolve an @phrase (for example @build, @claude bilterm; typos, synonyms and spoken forms tolerated) to ranked panes with the reasons each matched. Deterministic; reads titles, session, cwd, program names and agent kind, never screen text. mode=go focuses the top hit (an ambiguous result still focuses it and says so).",
+                &[
+                    ("phrase", "string", "The phrase, with or without a leading @ (max 256 bytes)"),
+                    ("mode", "string", "resolve (default) | explain (adds tokens and facts) | go (focus the top hit)"),
                 ],
             ),
             Self::mcp_tool_schema(
