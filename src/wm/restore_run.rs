@@ -1,0 +1,403 @@
+//! WindowManager glue of the restore scheduler (R1): enqueue on restore, drive from the tick,
+//! execute launches, show parked panes, and the `:restore` operations.
+//!
+//! The scheduler itself is pure (`restore_sched.rs`); everything that touches a pane lives here.
+//! "Ready" is PTY output quiet for 1.5 s after the first output, or a 25 s timeout.
+
+use std::collections::BTreeSet;
+use std::time::Instant;
+
+use super::restore_sched::{
+    looks_like_backpressure, Background, Inputs, JobSpec, JobState, Launch, LaunchClass, RestoreScheduler, SchedConfig,
+};
+use super::restore_sys::SysSample;
+use super::WindowManager;
+use crate::api::json::JsonValue;
+use crate::config::restore::{RestoreBackground, RestoreMode};
+use crate::pane::PaneId;
+
+/// How long a load/memory sample is reused.
+const SAMPLE_EVERY_MS: u64 = 2_000;
+
+/// A saved command to restore.
+#[derive(Clone, Debug)]
+pub(super) struct RestoreEntry {
+    pub pane: PaneId,
+    pub command: String,
+}
+
+/// Per-workspace restore state (one private field on [`WindowManager`]).
+#[derive(Debug)]
+pub struct RestoreRunState {
+    sched: RestoreScheduler,
+    base: Instant,
+    /// `output_seq` of each watched pane at its launch / last observation.
+    seen_seq: std::collections::BTreeMap<PaneId, u64>,
+    /// Parked panes whose prompt holds the pre-typed command.
+    pretyped: BTreeSet<PaneId>,
+    sample: SysSample,
+    sample_at_ms: Option<u64>,
+    sample_override: Option<SysSample>,
+}
+
+impl Default for RestoreRunState {
+    fn default() -> Self {
+        Self {
+            sched: RestoreScheduler::new(SchedConfig::default()),
+            base: Instant::now(),
+            seen_seq: Default::default(),
+            pretyped: BTreeSet::new(),
+            sample: SysSample::default(),
+            sample_at_ms: None,
+            sample_override: None,
+        }
+    }
+}
+
+impl WindowManager {
+    fn restore_sched_config(&self) -> SchedConfig {
+        let c = &self.config.restore;
+        SchedConfig {
+            background: match c.background {
+                RestoreBackground::OnFocus => Background::OnFocus,
+                RestoreBackground::Trickle => Background::Trickle,
+            },
+            agent_concurrency: c.agent_concurrency.max(1),
+            agent_spacing_ms: c.agent_spacing_ms,
+            load_ceiling: if c.load_ceiling > 0.0 { c.load_ceiling } else { 0.75 },
+            run_other: self.config.session_restore_processes,
+            ..SchedConfig::default()
+        }
+    }
+
+    /// Replaces the restore queue with `entries` (the panes a snapshot restore just rebuilt).
+    pub(super) fn restore_begin(&mut self, entries: Vec<RestoreEntry>) {
+        let cfg = self.restore_sched_config();
+        self.restore_run.sched.set_config(cfg);
+        self.restore_run.sched.clear();
+        self.restore_run.seen_seq.clear();
+        self.restore_run.pretyped.clear();
+        let mode = self.config.restore.mode;
+        if entries.is_empty() || mode == RestoreMode::Off {
+            return;
+        }
+        self.restore_enqueue_entries(entries, mode == RestoreMode::LayoutOnly, false);
+    }
+
+    /// Adds `entries` to the queue; `force` queues even classes that would be parked.
+    pub(super) fn restore_enqueue_entries(&mut self, entries: Vec<RestoreEntry>, park_all: bool, force: bool) {
+        let session = self.config.history_session.clone();
+        let order: Vec<PaneId> = self.z_stack.order().iter().rev().copied().collect();
+        for e in entries {
+            if !self.panes.contains_key(&e.pane) {
+                continue;
+            }
+            let recency = order.iter().position(|p| *p == e.pane).unwrap_or(usize::MAX).min(u32::MAX as usize) as u32;
+            let spec = JobSpec {
+                pane: e.pane,
+                session: session.clone(),
+                command: e.command.clone(),
+                visible: !self.z_stack.is_minimized(e.pane),
+                recency,
+            };
+            let state = self.restore_run.sched.enqueue(spec, park_all && !force);
+            if force {
+                self.restore_run.sched.force_queue(e.pane);
+            }
+            let msg = match self.restore_run.sched.state_of(e.pane).unwrap_or(state) {
+                JobState::Parked => {
+                    let pretype = self.panes.get_mut(&e.pane).is_some_and(|p| {
+                        let empty = p.prompt().text().trim().is_empty();
+                        if empty {
+                            p.prompt_mut().set_text(&e.command);
+                        }
+                        empty
+                    });
+                    if pretype {
+                        self.restore_run.pretyped.insert(e.pane);
+                    }
+                    format!("⏸ parked: {}  [Enter] run  :restore now  :restore all", e.command)
+                }
+                _ => format!("⏳ restore queued: {}", e.command),
+            };
+            if let Some(p) = self.panes.get_mut(&e.pane) {
+                p.set_status_message(Some(msg));
+            }
+        }
+    }
+
+    fn restore_now_ms(&self, now: Instant) -> u64 {
+        now.saturating_duration_since(self.restore_run.base).as_millis() as u64
+    }
+
+    fn restore_sys(&mut self, now_ms: u64) -> SysSample {
+        if let Some(s) = self.restore_run.sample_override {
+            return s;
+        }
+        if self.model_only_panes() {
+            return SysSample::default();
+        }
+        if self.restore_run.sample_at_ms.is_none_or(|t| now_ms.saturating_sub(t) >= SAMPLE_EVERY_MS) {
+            self.restore_run.sample = super::restore_sys::sample();
+            self.restore_run.sample_at_ms = Some(now_ms);
+        }
+        self.restore_run.sample
+    }
+
+    /// Test hook: fixed load and memory instead of sampling the machine.
+    #[cfg(test)]
+    pub(crate) fn restore_set_sample(&mut self, s: SysSample) {
+        self.restore_run.sample_override = Some(s);
+    }
+
+    /// Per-tick driver (called next to `resilience_tick`). Returns `true` when a pane changed.
+    pub fn restore_tick(&mut self, now: Instant) -> bool {
+        let ms = self.restore_now_ms(now);
+        self.restore_tick_ms(ms)
+    }
+
+    /// [`Self::restore_tick`] with an explicit clock (milliseconds since the WM was created).
+    pub fn restore_tick_ms(&mut self, now_ms: u64) -> bool {
+        if self.restore_run.sched.all_panes().is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        for p in self.restore_run.sched.all_panes() {
+            if !self.panes.contains_key(&p) {
+                self.restore_run.sched.remove(p);
+                self.restore_run.pretyped.remove(&p);
+            }
+        }
+        let cfg = self.restore_sched_config();
+        self.restore_run.sched.set_config(cfg);
+        changed |= self.restore_observe(now_ms);
+        let sys = self.restore_sys(now_ms);
+        let focused = self.active_pane_id();
+        let session = self.config.history_session.clone();
+        let inp = Inputs {
+            now_ms,
+            focused_session: &session,
+            focused_pane: Some(focused),
+            load_per_core: sys.load_per_core,
+            mem_available_mb: sys.mem_available_mb,
+        };
+        let launches = self.restore_run.sched.poll(&inp);
+        for l in launches {
+            changed |= self.restore_exec(l);
+        }
+        changed
+    }
+
+    /// Feeds output, back-pressure, exits and user-run parked commands into the scheduler.
+    fn restore_observe(&mut self, now_ms: u64) -> bool {
+        let mut changed = false;
+        for pane in self.restore_run.sched.watch_list(now_ms) {
+            let Some(p) = self.panes.get(&pane) else { continue };
+            let seq = p.output_seq();
+            let moved = self.restore_run.seen_seq.insert(pane, seq).is_some_and(|old| old != seq);
+            if moved {
+                self.restore_run.sched.note_output(pane, now_ms);
+                if self.restore_run.sched.class_of(pane) == Some(LaunchClass::Agent)
+                    && looks_like_backpressure(&p.screen_text())
+                    && self.restore_run.sched.note_pressure(pane, now_ms)
+                    && let Some(p) = self.panes.get_mut(&pane)
+                {
+                    p.set_status_message(Some("⏸ provider is rate limiting: agent restores paused (back-off)".to_string()));
+                    changed = true;
+                }
+            }
+            let exit = self.panes.get(&pane).and_then(|p| {
+                p.held_exited_shell().map(|h| h.exit_code).or_else(|| p.has_exited().then(|| p.exit_code()))
+            });
+            if let Some(code) = exit {
+                let clean = code == Some(0);
+                if let Some(state) = self.restore_run.sched.note_exit(pane, clean, now_ms) {
+                    let cmd = self.restore_run.sched.command_of(pane).unwrap_or("").to_string();
+                    let msg = match state {
+                        JobState::Retrying { at_ms } => Some(format!("↻ restore of `{cmd}` failed; retrying in {}s", at_ms.saturating_sub(now_ms) / 1000)),
+                        JobState::Failed => Some(format!("✖ restore of `{cmd}` failed (3 in 5 min); not retrying. :restore now {pane} to try again")),
+                        _ => None,
+                    };
+                    if let (Some(m), Some(p)) = (msg, self.panes.get_mut(&pane)) {
+                        p.set_status_message(Some(m));
+                        changed = true;
+                    }
+                }
+            }
+        }
+        // A parked pane whose pre-typed prompt was submitted or edited has been handled by the user.
+        for pane in self.restore_run.sched.panes_in(|s| *s == JobState::Parked) {
+            if !self.restore_run.pretyped.contains(&pane) {
+                continue;
+            }
+            let cmd = self.restore_run.sched.command_of(pane).unwrap_or("").to_string();
+            if self.panes.get(&pane).is_some_and(|p| p.prompt().text() != cmd) {
+                self.restore_run.pretyped.remove(&pane);
+                self.restore_run.sched.user_ran(pane, now_ms);
+            }
+        }
+        changed
+    }
+
+    /// Types the command into the pane (respawning its shell first when it already exited).
+    fn restore_exec(&mut self, l: Launch) -> bool {
+        let Some(p) = self.panes.get_mut(&l.pane) else { return false };
+        if (p.has_exited() || p.held_exited_shell().is_some()) && p.respawn_shell_in_place().is_err() {
+            p.set_status_message(Some(format!("✖ restore: shell of #{} could not be restarted", l.pane)));
+            return true;
+        }
+        if self.restore_run.pretyped.remove(&l.pane) && p.prompt().text() == l.command {
+            p.prompt_mut().set_text("");
+        }
+        let payload = format!("{}\n", l.command);
+        match p.write_to_pty(payload.as_bytes()) {
+            Ok(()) => {
+                self.restore_run.seen_seq.insert(l.pane, p.output_seq());
+                let tag = if l.attempt > 1 { format!(" (try {})", l.attempt) } else { String::new() };
+                p.set_status_message(Some(format!("▶ restoring{tag}: {}", l.command)));
+            }
+            Err(e) => p.set_status_message(Some(format!("✖ restore of `{}` failed: {e}", l.command))),
+        }
+        true
+    }
+
+    /// Runs a `:restore ...` action and shows the one-line result on the active pane.
+    pub fn apply_restore_op(&mut self, op: crate::action::Action) {
+        use crate::action::Action;
+        let now = Instant::now();
+        let msg = match op {
+            Action::RestoreStatus => self.restore_status(now),
+            Action::RestoreNow(p) => self.restore_now(p, now),
+            Action::RestoreAll => self.restore_all(),
+            Action::RestorePause => self.restore_pause(),
+            Action::RestoreResume => self.restore_resume(),
+            _ => return,
+        };
+        self.active_pane_mut().set_status_message(Some(msg));
+    }
+
+    /// `:restore now [pane]`: launches the pane (default: the focused one) at once.
+    pub(super) fn restore_now(&mut self, pane: Option<PaneId>, now: Instant) -> String {
+        let id = pane.unwrap_or_else(|| self.active_pane_id());
+        let ms = self.restore_now_ms(now);
+        match self.restore_run.sched.launch_now(id, ms) {
+            Some(l) => {
+                let cmd = l.command.clone();
+                self.restore_exec(l);
+                format!("restore: launched #{id}: {cmd}")
+            }
+            None => match self.restore_run.sched.state_of(id) {
+                Some(s) => format!("restore: #{id} is already {}", s.as_str()),
+                None => format!("restore: #{id} has nothing to restore"),
+            },
+        }
+    }
+
+    /// `:restore all`: every parked pane joins the paced queue.
+    pub(super) fn restore_all(&mut self) -> String {
+        let n = self.restore_run.sched.unpark_all(None);
+        for p in self.restore_run.sched.panes_in(|s| *s == JobState::Queued) {
+            self.restore_run.pretyped.remove(&p);
+            let text = self.restore_run.sched.command_of(p).map(str::to_string).unwrap_or_default();
+            if let Some(pane) = self.panes.get_mut(&p) {
+                if pane.prompt().text() == text {
+                    pane.prompt_mut().set_text("");
+                }
+                pane.set_status_message(Some(format!("⏳ restore queued: {text}")));
+            }
+        }
+        format!("restore: queued {n} parked pane(s) for a paced launch")
+    }
+
+    pub(super) fn restore_pause(&mut self) -> String {
+        self.restore_run.sched.pause();
+        "restore: paused (queued panes wait; :restore resume continues)".to_string()
+    }
+
+    pub(super) fn restore_resume(&mut self) -> String {
+        self.restore_run.sched.resume();
+        "restore: resumed".to_string()
+    }
+
+    /// Queue state of a pane for its tile: `⏳ #3 queued`, `▶ starting`, `⏸ parked`, `✖ failed`.
+    pub fn restore_tile_label(&self, pane: PaneId) -> Option<String> {
+        let sched = &self.restore_run.sched;
+        let st = sched.state_of(pane)?;
+        let inp = self.restore_inputs_for_status(self.restore_now_ms(Instant::now()));
+        Some(match st {
+            JobState::Queued => {
+                let pos = sched.status(&inp).into_iter().find(|j| j.pane == pane).and_then(|j| j.position).unwrap_or(0);
+                format!("⏳ #{pos} queued")
+            }
+            JobState::Retrying { .. } => "↻ retrying".to_string(),
+            JobState::Parked => "⏸ parked".to_string(),
+            JobState::Starting => "▶ starting".to_string(),
+            JobState::Failed => "✖ failed (3/3)".to_string(),
+            JobState::Started => return None,
+        })
+    }
+
+    fn restore_inputs_for_status(&self, now_ms: u64) -> Inputs<'_> {
+        Inputs {
+            now_ms,
+            focused_session: &self.config.history_session,
+            focused_pane: Some(self.active_pane_id()),
+            load_per_core: None,
+            mem_available_mb: None,
+        }
+    }
+
+    /// `:restore status`: text lines and JSON (`command_data`, for `session.restore.status`).
+    pub(super) fn restore_status(&mut self, now: Instant) -> String {
+        let now_ms = self.restore_now_ms(now);
+        let inp = self.restore_inputs_for_status(now_ms);
+        let sched = &self.restore_run.sched;
+        let (sum, jobs) = (sched.summary(), sched.status(&inp));
+        let rows: Vec<JsonValue> = jobs
+            .iter()
+            .map(|j| {
+                JsonValue::obj([
+                    ("pane", JsonValue::Number(j.pane as i64)),
+                    ("session", JsonValue::String(j.session.clone())),
+                    ("class", JsonValue::String(j.class.as_str().into())),
+                    ("state", JsonValue::String(j.state.as_str().into())),
+                    ("command", JsonValue::String(j.command.clone())),
+                    ("attempts", JsonValue::Number(i64::from(j.attempts))),
+                    ("position", j.position.map_or(JsonValue::Null, |p| JsonValue::Number(p as i64))),
+                ])
+            })
+            .collect();
+        let breaker = sum.breaker_until_ms.filter(|t| *t > now_ms).map_or(JsonValue::Null, |t| JsonValue::Number((t - now_ms) as i64));
+        let json = JsonValue::obj([
+            ("mode", JsonValue::String(format!("{:?}", self.config.restore.mode).to_ascii_lowercase())),
+            ("paused", JsonValue::Bool(sum.paused)),
+            ("queued", JsonValue::Number(sum.queued as i64)),
+            ("retrying", JsonValue::Number(sum.retrying as i64)),
+            ("starting", JsonValue::Number(sum.starting as i64)),
+            ("started", JsonValue::Number(sum.started as i64)),
+            ("parked", JsonValue::Number(sum.parked as i64)),
+            ("failed", JsonValue::Number(sum.failed as i64)),
+            ("agent_concurrency_halved", JsonValue::Bool(sum.agent_halved)),
+            ("breaker_remaining_ms", breaker),
+            ("panes", JsonValue::Array(rows)),
+        ]);
+        self.set_command_data(json.to_json_string());
+        let mut line = format!(
+            "restore: {} queued, {} starting, {} started, {} parked, {} failed{}",
+            sum.queued + sum.retrying,
+            sum.starting,
+            sum.started,
+            sum.parked,
+            sum.failed,
+            if sum.paused { " (PAUSED)" } else { "" }
+        );
+        if sum.agent_halved {
+            line.push_str(" [provider back-off: agent concurrency halved]");
+        }
+        line
+    }
+}
+
+#[cfg(test)]
+#[path = "restore_run_tests.rs"]
+mod tests;

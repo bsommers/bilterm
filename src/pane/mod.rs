@@ -154,6 +154,8 @@ pub struct CompositePane {
     last_osc52_sequence: Option<String>,
     /// Last raw byte payload written to the underlying PTY (`write_to_pty`).
     last_pty_write: Vec<u8>,
+    /// Count of PTY output batches fed to the VT (restore readiness probe).
+    output_seq: u64,
     /// GUARD-03: a focus-only click was consumed; its Drag/Up tail must not reach the child.
     focus_click_pending: bool,
     last_canvas_size: (u16, u16),
@@ -244,6 +246,7 @@ impl CompositePane {
             status_message: None,
             last_osc52_sequence: None,
             last_pty_write: Vec::new(),
+            output_seq: 0,
             focus_click_pending: false,
             last_canvas_size: (canvas_rows, canvas_cols),
             resize_events: 0,
@@ -833,6 +836,7 @@ impl CompositePane {
 
     /// Feeds raw PTY output bytes into the pane's `VtParser` and updates line-discipline state.
     pub fn process_pty_output(&mut self, bytes: &[u8]) {
+        self.output_seq = self.output_seq.wrapping_add(1);
         self.observe_ingest(bytes);
         self.mirror_output_tap(bytes);
         self.vt.process(bytes);
@@ -890,6 +894,7 @@ impl CompositePane {
             // Every byte must reach the parser in order: truncating the stream splits escape
             // sequences and loses mode changes (DECSET 1049/2004, OSC 133). Per-frame work is
             // already bounded by `PtySession::drain_events` plus the bounded reader channel.
+            self.output_seq = self.output_seq.wrapping_add(1);
             self.observe_ingest(&coalesced);
             self.mirror_output_tap(&coalesced);
             self.vt.process(&coalesced);
@@ -1070,6 +1075,16 @@ impl CompositePane {
     pub fn set_link_raw_input(&mut self, on: bool) {
         self.prompt.manual_raw_override = on;
         self.prompt.force_command_prompt = !on;
+    }
+
+    /// Number of output batches this pane's VT has processed (changes whenever output arrives).
+    pub fn output_seq(&self) -> u64 {
+        self.output_seq
+    }
+
+    /// Visible screen text (plain, unsanitised) for pattern probes such as the restore breaker.
+    pub fn screen_text(&self) -> String {
+        self.vt.contents()
     }
 
     /// Last non-empty screen row, sanitised and at most 80 characters.
