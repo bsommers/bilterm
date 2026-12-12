@@ -101,6 +101,21 @@ pub struct SavedPaneState {
 
 pub use crate::pane::SavedAgent;
 
+impl SavedPaneState {
+    /// The typed line a restore replays: the saved `running_command`, else (agents started
+    /// through attach / a raw PTY never set one) `<agent> <resume_flags>` rebuilt from `agent`.
+    pub fn effective_command(&self) -> Option<String> {
+        let typed = self.running_command.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        if let Some(t) = typed {
+            return Some(t.to_string());
+        }
+        let a = self.agent.as_ref().filter(|a| !a.agent.is_empty())?;
+        let mut words = vec![crate::wm::agent_resume::quote(&a.agent)];
+        words.extend(a.resume_flags.iter().map(|w| crate::wm::agent_resume::quote(w)));
+        Some(words.join(" "))
+    }
+}
+
 /// Newest session file format this build writes and understands. v2 added `SavedPaneState::agent`;
 /// v1 files load unchanged (the new field defaults to absent).
 pub const SESSION_FORMAT_VERSION: u32 = 2;
@@ -456,7 +471,7 @@ impl WindowManager {
                 scrollback_lines.push(trimmed.to_string());
             }
         }
-        SavedPaneState {
+        let mut saved = SavedPaneState {
             id: p.id(),
             title: p.title().to_string(),
             cwd: p.resolve_cwd().to_string_lossy().into_owned(),
@@ -491,7 +506,11 @@ impl WindowManager {
             agent_name_auto,
             browser: Self::saved_browser(p),
             agent: p.saved_agent().cloned(),
+        };
+        if saved.editor.is_none() && saved.browser.is_none() {
+            saved.running_command = saved.effective_command();
         }
+        saved
     }
 
     /// Captures a `SavedWorkspaceSession` of the current multi-pane workspace (`ECO-02`).
