@@ -37,7 +37,7 @@ pub use canvas_scene::{
 pub use exit_guard::{
     ExitGuardChoice, ExitGuardState, ExitProtectionPolicy, HeldExitedShellState, LinkBanner,
 };
-pub use activity::PaneActivity;
+pub use activity::{IdSource, PaneActivity, SavedAgent};
 pub use mail_name::PaneMailName;
 pub use modes::{CanvasSearchState, CopyModeState, CopyOrigin, CopySelectionKind, HintsModeState};
 pub use prompt_editor::{FloatingPromptState, PromptAnchor, PromptMode, PromptMouseDrag};
@@ -113,6 +113,8 @@ pub struct CompositePane {
     mail_name: Option<PaneMailName>,
     /// Agent and foreground program (`crate::wm::pane_activity`).
     activity: PaneActivity,
+    /// Conversation identity of the agent in this pane, cached by the checkpoint probe.
+    agent_ident: activity::AgentIdentSlot,
     pub(crate) vt: VtParser,
     /// Local PTY / remote link bridge / nothing (`GUARD-02`).
     transport: PaneTransport,
@@ -223,6 +225,7 @@ impl CompositePane {
             title_locked: false,
             mail_name: None,
             activity: PaneActivity::default(),
+            agent_ident: activity::AgentIdentSlot::default(),
             vt: VtParser::new(canvas_rows, canvas_cols, scrollback_lines),
             transport,
             payload_traffic: std::sync::OnceLock::new(),

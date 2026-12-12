@@ -318,7 +318,7 @@ impl super::WindowManager {
                     .filter(|(_, p)| !p.is_read_only())
                     .filter_map(|(id, p)| Some((*id, p.resolve_running_command()?)))
                     .filter(|(_, cmd)| !Self::is_unsafe_auto_relaunch_command(cmd))
-                    .map(|(pane, command)| super::restore_run::RestoreEntry { pane, command })
+                    .map(|(pane, command)| super::restore_run::RestoreEntry::plan(pane, &command, self.panes.get(&pane).and_then(|p| p.saved_agent())))
                     .collect();
                 let count = entries.len();
                 self.restore_enqueue_entries(entries, false, true);

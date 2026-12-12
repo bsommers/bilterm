@@ -14,6 +14,7 @@ use crate::ui::glyphs::GlyphPack;
 use crate::vt::sanitize_display;
 use crate::wm::WindowManager;
 use crate::wm::agent_registry::{self, Badge};
+use crate::wm::agent_ident;
 use crate::wm::fg_probe::{Foreground, LABEL_CAP, probe_foreground};
 use crate::wm::pane_names::{KindSignals, detect_agent, head_word, slug};
 
@@ -35,6 +36,8 @@ impl WindowManager {
     pub(crate) fn refresh_pane_activity(&mut self, profiles: &[String]) -> HashMap<PaneId, Foreground> {
         let mut fgs = HashMap::new();
         let mut updates = Vec::new();
+        let now = std::time::Instant::now();
+        let home = self.restore_run.agent_home();
         for (&id, pane) in self.window_panes() {
             let fg = probe_foreground(pane);
             let running = pane.resolve_running_command();
@@ -49,12 +52,29 @@ impl WindowManager {
                 },
                 profiles,
             );
-            updates.push((id, activity));
+            // Conversation identity: at most once per `IDENT_EVERY` per agent pane; cleared when
+            // the agent is gone. The checkpoint reads the cached value, never the disk.
+            let ident = match &activity.agent {
+                Some(agent) if pane.agent_ident_due(now) => {
+                    let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                    let prev = pane.saved_agent();
+                    Some(home.as_deref().map_or_else(
+                        || prev.cloned(),
+                        |h| Some(agent_ident::capture(agent, &fg, running.as_deref(), prev, h, unix)),
+                    ))
+                }
+                None if pane.saved_agent().is_some() => Some(None),
+                _ => None,
+            };
+            updates.push((id, activity, ident));
             fgs.insert(id, fg);
         }
-        for (id, activity) in updates {
+        for (id, activity, ident) in updates {
             if let Some(p) = self.panes.get_mut(&id) {
                 p.set_activity(activity);
+                if let Some(saved) = ident {
+                    p.set_saved_agent(saved, now);
+                }
             }
         }
         fgs

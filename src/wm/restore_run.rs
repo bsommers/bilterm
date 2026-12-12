@@ -7,9 +7,13 @@
 use std::collections::BTreeSet;
 use std::time::Instant;
 
+use super::agent_ident::valid_id;
+use super::agent_resume::resume_command;
 use super::restore_sched::{
-    looks_like_backpressure, Background, Inputs, JobSpec, JobState, Launch, LaunchClass, RestoreScheduler, SchedConfig,
+    classify, looks_like_backpressure, program_of, Background, Inputs, JobSpec, JobState, Launch, LaunchClass, RestoreScheduler,
+    SchedConfig,
 };
+use super::session::SavedAgent;
 use super::restore_sys::SysSample;
 use super::WindowManager;
 use crate::api::json::JsonValue;
@@ -23,7 +27,49 @@ const SAMPLE_EVERY_MS: u64 = 2_000;
 #[derive(Clone, Debug)]
 pub(super) struct RestoreEntry {
     pub pane: PaneId,
+    /// What to type: the typed line, or for an agent with a known conversation its resume line.
     pub command: String,
+    /// Why the command is what it is (`resume claude dc065859... (pidfile)`), shown in `:restore status`.
+    pub note: Option<String>,
+    /// Track but never auto-run (an agent that cannot be resumed exactly).
+    pub park: bool,
+}
+
+impl RestoreEntry {
+    /// The typed `command` as is.
+    pub(super) fn plain(pane: PaneId, command: String) -> Self {
+        Self { pane, command, note: None, park: false }
+    }
+
+    /// Plans the restore of `typed` in `pane`. An agent with a conversation id restarts with its
+    /// resume line instead of the typed one; an agent without one is parked (a fresh start, or a
+    /// `--continue`, could open the wrong conversation). Everything else is the typed line.
+    pub(super) fn plan(pane: PaneId, typed: &str, agent: Option<&SavedAgent>) -> Self {
+        let mut e = Self::plain(pane, typed.to_string());
+        if classify(typed) != LaunchClass::Agent {
+            return e;
+        }
+        let id = agent
+            .map(|a| a.agent.clone())
+            .filter(|a| !a.is_empty())
+            .or_else(|| crate::wm::agent_registry::by_program(&program_of(typed)).map(|s| s.id.to_string()))
+            .unwrap_or_default();
+        let sid = agent.and_then(|a| a.session_id.as_deref().map(|s| (s, a.id_source))).filter(|(s, _)| valid_id(s));
+        match sid.and_then(|(s, src)| resume_command(&id, typed, s).map(|c| (c, s, src))) {
+            Some((cmd, sid, src)) => {
+                e.note = Some(format!("resume {id} {}… ({})", sid.chars().take(8).collect::<String>(), src.as_str()));
+                e.command = cmd;
+            }
+            None => {
+                e.park = true;
+                e.note = Some(match sid {
+                    Some(_) => format!("cannot rebuild a resume line for `{id}` from this command: parked"),
+                    None => format!("no session id known for {id}: parked (a fresh start could open the wrong conversation)"),
+                });
+            }
+        }
+        e
+    }
 }
 
 /// Per-workspace restore state (one private field on [`WindowManager`]).
@@ -38,6 +84,22 @@ pub struct RestoreRunState {
     sample: SysSample,
     sample_at_ms: Option<u64>,
     sample_override: Option<SysSample>,
+    /// Per-pane note on how its command was derived (`resume claude ...`, `no session id ...`).
+    notes: std::collections::BTreeMap<PaneId, String>,
+    /// Agent panes seen with a program (not the shell) in front since their launch.
+    seen_fg: BTreeSet<PaneId>,
+    /// Where agents keep their state; `None` = the user's home.
+    home_override: Option<std::path::PathBuf>,
+    /// Test hook: `Some(true)` = shell in front, `Some(false)` = a program is, absent = unknown.
+    #[cfg(test)]
+    fg_override: std::collections::BTreeMap<PaneId, bool>,
+}
+
+impl RestoreRunState {
+    /// Home directory the agents' pidfiles are read from.
+    pub(super) fn agent_home(&self) -> Option<std::path::PathBuf> {
+        self.home_override.clone().or_else(super::agent_ident::home_dir)
+    }
 }
 
 impl Default for RestoreRunState {
@@ -50,6 +112,11 @@ impl Default for RestoreRunState {
             sample: SysSample::default(),
             sample_at_ms: None,
             sample_override: None,
+            notes: Default::default(),
+            seen_fg: BTreeSet::new(),
+            home_override: None,
+            #[cfg(test)]
+            fg_override: Default::default(),
         }
     }
 }
@@ -77,6 +144,8 @@ impl WindowManager {
         self.restore_run.sched.clear();
         self.restore_run.seen_seq.clear();
         self.restore_run.pretyped.clear();
+        self.restore_run.notes.clear();
+        self.restore_run.seen_fg.clear();
         let mode = self.config.restore.mode;
         if entries.is_empty() || mode == RestoreMode::Off {
             return;
@@ -100,7 +169,11 @@ impl WindowManager {
                 visible: !self.z_stack.is_minimized(e.pane),
                 recency,
             };
-            let state = self.restore_run.sched.enqueue(spec, park_all && !force);
+            let state = self.restore_run.sched.enqueue(spec, (park_all || e.park) && !force);
+            match &e.note {
+                Some(n) => self.restore_run.notes.insert(e.pane, n.clone()),
+                None => self.restore_run.notes.remove(&e.pane),
+            };
             if force {
                 self.restore_run.sched.force_queue(e.pane);
             }
@@ -116,7 +189,8 @@ impl WindowManager {
                     if pretype {
                         self.restore_run.pretyped.insert(e.pane);
                     }
-                    format!("⏸ parked: {}  [Enter] run  :restore now  :restore all", e.command)
+                    let why = e.note.as_deref().map_or(String::new(), |n| format!(" ({n})"));
+                    format!("⏸ parked: {}{why}  [Enter] run  :restore now  :restore all", e.command)
                 }
                 _ => format!("⏳ restore queued: {}", e.command),
             };
@@ -210,18 +284,19 @@ impl WindowManager {
                 p.held_exited_shell().map(|h| h.exit_code).or_else(|| p.has_exited().then(|| p.exit_code()))
             });
             if let Some(code) = exit {
-                let clean = code == Some(0);
-                if let Some(state) = self.restore_run.sched.note_exit(pane, clean, now_ms) {
-                    let cmd = self.restore_run.sched.command_of(pane).unwrap_or("").to_string();
-                    let msg = match state {
-                        JobState::Retrying { at_ms } => Some(format!("↻ restore of `{cmd}` failed; retrying in {}s", at_ms.saturating_sub(now_ms) / 1000)),
-                        JobState::Failed => Some(format!("✖ restore of `{cmd}` failed (3 in 5 min); not retrying. :restore now {pane} to try again")),
-                        _ => None,
-                    };
-                    if let (Some(m), Some(p)) = (msg, self.panes.get_mut(&pane)) {
-                        p.set_status_message(Some(m));
-                        changed = true;
+                changed |= self.restore_report_exit(pane, code == Some(0), now_ms);
+            } else if self.restore_run.sched.class_of(pane) == Some(LaunchClass::Agent) {
+                // The agent quit back to the shell (the pane lives on): a failed launch when it
+                // does so inside the failure window. Needs a sighting of the program first, so a
+                // shell that is merely slow to start the typed command is not mistaken for it.
+                match self.restore_fg_state(pane) {
+                    Some(false) => {
+                        self.restore_run.seen_fg.insert(pane);
                     }
+                    Some(true) if self.restore_run.seen_fg.remove(&pane) => {
+                        changed |= self.restore_report_exit(pane, false, now_ms);
+                    }
+                    _ => {}
                 }
             }
         }
@@ -239,6 +314,35 @@ impl WindowManager {
         changed
     }
 
+    /// Feeds an end of the launched command into the scheduler and reports the outcome on the pane.
+    fn restore_report_exit(&mut self, pane: PaneId, clean: bool, now_ms: u64) -> bool {
+        let Some(state) = self.restore_run.sched.note_exit(pane, clean, now_ms) else { return false };
+        let cmd = self.restore_run.sched.command_of(pane).unwrap_or("").to_string();
+        let msg = match state {
+            JobState::Retrying { at_ms } => Some(format!("↻ restore of `{cmd}` failed; retrying in {}s", at_ms.saturating_sub(now_ms) / 1000)),
+            JobState::Failed => Some(format!("✖ restore of `{cmd}` failed (3 in 5 min); not retrying. :restore now {pane} to try again")),
+            _ => None,
+        };
+        match (msg, self.panes.get_mut(&pane)) {
+            (Some(m), Some(p)) => {
+                p.set_status_message(Some(m));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the pane's shell is in front (`Some(true)`) or a program is (`Some(false)`);
+    /// `None` when the foreground cannot be probed (Windows, remote or model-only panes).
+    fn restore_fg_state(&self, pane: PaneId) -> Option<bool> {
+        #[cfg(test)]
+        if let Some(v) = self.restore_run.fg_override.get(&pane) {
+            return Some(*v);
+        }
+        let fg = super::fg_probe::probe_foreground(self.panes.get(&pane)?);
+        fg.pid.map(|_| fg.shell)
+    }
+
     /// Types the command into the pane (respawning its shell first when it already exited).
     fn restore_exec(&mut self, l: Launch) -> bool {
         let Some(p) = self.panes.get_mut(&l.pane) else { return false };
@@ -249,6 +353,7 @@ impl WindowManager {
         if self.restore_run.pretyped.remove(&l.pane) && p.prompt().text() == l.command {
             p.prompt_mut().set_text("");
         }
+        self.restore_run.seen_fg.remove(&l.pane);
         let payload = format!("{}\n", l.command);
         match p.write_to_pty(payload.as_bytes()) {
             Ok(()) => {
@@ -364,6 +469,7 @@ impl WindowManager {
                     ("command", JsonValue::String(j.command.clone())),
                     ("attempts", JsonValue::Number(i64::from(j.attempts))),
                     ("position", j.position.map_or(JsonValue::Null, |p| JsonValue::Number(p as i64))),
+                    ("note", self.restore_run.notes.get(&j.pane).map_or(JsonValue::Null, |n| JsonValue::String(n.clone()))),
                 ])
             })
             .collect();
@@ -393,6 +499,10 @@ impl WindowManager {
         );
         if sum.agent_halved {
             line.push_str(" [provider back-off: agent concurrency halved]");
+        }
+        let here = self.active_pane_id();
+        if let Some(n) = self.restore_run.notes.get(&here) {
+            line.push_str(&format!(" | #{here}: {n}"));
         }
         line
     }
