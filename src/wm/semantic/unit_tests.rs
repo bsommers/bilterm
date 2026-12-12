@@ -107,3 +107,28 @@ fn concepts_user_errors() {
     assert!(!Concepts::with_user("").unwrap().is_empty());
     assert!(Concepts::empty().is_empty());
 }
+
+mod collect_tests {
+    use crate::wm::semantic::collect::{RawFacts, facts_from};
+    use std::path::Path;
+
+    #[test]
+    fn secret_command_line_is_dropped_and_cwd_split() {
+        let fg = vec!["/usr/bin/cargo".to_string()];
+        let f = facts_from(&RawFacts {
+            id: 3,
+            title: "t\u{1b}[31mitle",
+            session: "main",
+            cwd: Some(Path::new("/w/bilterm/src")),
+            running: Some("deploy --password=hunter2"),
+            foreground: &fg,
+            profiles: &[],
+        });
+        assert_eq!(f.cwd, ["w", "bilterm", "src"]);
+        assert_eq!(f.argv, ["cargo"]);
+        assert!(!f.title.contains('\u{1b}'));
+        let ok = facts_from(&RawFacts { id: 1, running: Some("claude -p hi"), ..Default::default() });
+        assert_eq!(ok.argv, ["claude", "-p", "hi"]);
+        assert_eq!(ok.agent, "claude");
+    }
+}

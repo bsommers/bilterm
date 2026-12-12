@@ -1,4 +1,4 @@
-//! Semantic addressing engine (`@phrase`), stage S1 of `docs/plans/semantic-addressing.md`.
+//! Semantic addressing (`@phrase`): S1 engine plus S2 wiring (`collect`, `op`, `exec`), see `docs/plans/semantic-addressing.md`.
 //!
 //! Pure and deterministic: same facts + same query + same concept table => same outcome, byte for
 //! byte. No clock, RNG, network, file IO, or WindowManager access. Later stages feed it `Facts`
@@ -8,9 +8,12 @@
 //! [`phonetic`] (`SemKey`) -> [`distance`] (bounded Damerau-Levenshtein) -> [`rank`] (tiers, why,
 //! ambiguity policy).
 
+pub mod collect;
 pub mod concepts;
 pub mod distance;
+pub mod exec;
 pub mod normalize;
+pub mod op;
 pub mod phonetic;
 pub mod rank;
 
@@ -22,6 +25,7 @@ mod prop_tests;
 mod unit_tests;
 
 pub use concepts::{CONCEPTS_VERSION, ConceptError, Concepts};
+pub use op::SemOp;
 pub use rank::{rank, resolve};
 
 /// Maximum query length in bytes; longer input is truncated at a char boundary.
