@@ -212,3 +212,40 @@ fn colon_forms_round_trip_and_cli_errors() {
         assert!(parse(&args, &CliEnv::default()).is_err(), "{bad:?}");
     }
 }
+
+#[test]
+fn explain_facts_limit_argv_and_cwd_and_status_lists_candidates() {
+    let (mut p, [a, ..]) = plane();
+    let v = colon(&mut p, ":sem explain @bilterm");
+    let row = &v.get("rows").and_then(JsonValue::as_array).unwrap()[0];
+    let facts = row.get("facts").unwrap();
+    assert!(facts.get("argv").is_none());
+    assert!(facts.get("argv0").is_some());
+    assert!(
+        facts
+            .get("cwd")
+            .and_then(JsonValue::as_array)
+            .unwrap()
+            .len()
+            <= 2
+    );
+    let _ = colon(&mut p, ":sem resolve @build");
+    let status =
+        p.wm.pane(p.wm.active_pane_id())
+            .unwrap()
+            .status_message()
+            .unwrap_or_default()
+            .to_string();
+    assert!(status.contains("#") && status.contains("build"), "{status}");
+    let _ = a;
+}
+
+#[test]
+fn json_flag_is_sem_only_and_double_dash_protects_phrases() {
+    let env = CliEnv::default();
+    let v = |a: &[&str]| parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &env);
+    assert!(v(&["sem", "resolve", "build", "--json"]).is_ok());
+    assert!(v(&["pane", "send", "--json"]).is_err());
+    assert!(v(&["sem", "resolve", "@a", "--b"]).is_err());
+    assert!(v(&["sem", "resolve", "--", "@a", "--b"]).is_ok());
+}

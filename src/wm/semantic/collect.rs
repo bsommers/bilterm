@@ -40,6 +40,12 @@ pub fn facts_from(raw: &RawFacts<'_>) -> Facts {
         .running
         .map(str::trim)
         .filter(|c| !c.is_empty() && classify(c).is_none());
+    // a program-set title can carry a secret (`mysql -pSECRET`): keep only its head word
+    let title: &str = if classify(raw.title).is_some() {
+        head_word(raw.title)
+    } else {
+        raw.title
+    };
     let mut argv: Vec<String> = raw.foreground.iter().map(|n| clean(head_word(n))).collect();
     if let Some(cmd) = running {
         argv.extend(
@@ -68,7 +74,7 @@ pub fn facts_from(raw: &RawFacts<'_>) -> Facts {
         &KindSignals {
             foreground: raw.foreground,
             running_command: running,
-            title: raw.title,
+            title,
             ..Default::default()
         },
         raw.profiles,
@@ -78,11 +84,21 @@ pub fn facts_from(raw: &RawFacts<'_>) -> Facts {
         id: raw.id as u64,
         alias: String::new(),
         tags: Vec::new(),
-        title: clean(raw.title),
+        title: clean(title),
         session: clean(raw.session),
         cwd: cwd.into_iter().skip(skip).collect(),
         argv,
         agent: clean(&agent),
+    }
+}
+
+/// Clears the session fact when every target carries the same one: it cannot tell panes apart
+/// and would only tie them all.
+pub fn drop_uniform_session(facts: &mut [Facts]) {
+    if facts.windows(2).all(|w| w[0].session == w[1].session) {
+        for f in facts {
+            f.session.clear();
+        }
     }
 }
 
@@ -93,7 +109,8 @@ impl WindowManager {
         let mut ids: Vec<PaneId> = self.window_panes().map(|(id, _)| *id).collect();
         ids.sort_unstable();
         ids.truncate(MAX_TARGETS);
-        ids.into_iter()
+        let mut facts: Vec<Facts> = ids
+            .into_iter()
             .filter_map(|id| {
                 let pane = self.pane(id)?;
                 let fg = crate::wm::fg_probe::probe_foreground(pane);
@@ -113,6 +130,8 @@ impl WindowManager {
                     profiles: &profiles,
                 }))
             })
-            .collect()
+            .collect();
+        drop_uniform_session(&mut facts);
+        facts
     }
 }

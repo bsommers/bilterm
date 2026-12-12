@@ -66,7 +66,7 @@ pub(crate) struct Parsed {
 }
 
 const VALUE_FLAGS: &[&str] = &["timeout-ms", "until", "answer", "direction", "max-bytes", "name", "op", "turn", "lines", "pane", "style", "pid", "pgid", "sid", "pty", "cwd", "cmd", "user", "env", "title", "text", "session", "limit", "act", "send", "remote", "source", "since", "states"];
-const BOOL_FLAGS: &[&str] = &["force", "enter", "allow-echo-lock", "blank", "print", "clear", "all", "detach", "redact", "json"];
+const BOOL_FLAGS: &[&str] = &["force", "enter", "allow-echo-lock", "blank", "print", "clear", "all", "detach", "redact"];
 
 pub(crate) fn split_args(args: &[String]) -> Result<Parsed, String> {
     let mut pos = Vec::new();
@@ -157,7 +157,7 @@ Usage:
   bilterm workspace new <NAME>
   bilterm workspace rename <NAME>
   bilterm editor open [PATH] | scratch [NAME] | save [--force] | saveas <PATH> [--force] | wrap [on|off] | find|findprev <TEXT> | undo | redo | goto <LINE> | revert | insert <TEXT> | text | status | close [--force]
-  bilterm sem resolve|explain|go <PHRASE> [--json]   (semantic address, e.g. @build; reply is JSON)
+  bilterm sem resolve|explain|go <PHRASE> [--json]   (semantic address, e.g. @build; reply is JSON; put -- before a phrase word that starts with --)
   bilterm repaint   (force a full repaint of the host screen; same as `bilterm ctl ui.repaint`)
   bilterm coords resolve <COORD>   (e.g. d0:w1:main:y2)
   bilterm coords format [--pane N] [--style verbose|compact|daemon|off]
@@ -173,6 +173,13 @@ Environment: BILTERM_DAEMON (named daemon), BILTERM_SOCKET (endpoint), BILTERM_P
 /// for the user (usage or the specific mistake).
 pub fn parse(args: &[String], env: &CliEnv) -> Result<RpcCall, String> {
     let (cmd, rest) = args.split_first().ok_or_else(usage)?;
+    let sem_rest;
+    let rest = if cmd == "sem" {
+        sem_rest = sem_cmd::strip_json(rest);
+        &sem_rest[..]
+    } else {
+        rest
+    };
     let p = split_args(rest)?;
     match cmd.as_str() {
         "agent" => agent_cmd::parse_agent(&p, env),

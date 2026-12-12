@@ -46,6 +46,22 @@ pub fn outcome_hits(o: &Outcome) -> Vec<&Hit> {
     }
 }
 
+/// Top 3 candidates as `#id title` for the status line.
+fn candidates_label(o: &Outcome, facts: &[Facts]) -> String {
+    outcome_hits(o)
+        .iter()
+        .take(3)
+        .map(|h| {
+            let t = facts
+                .iter()
+                .find(|f| f.id == h.id)
+                .map_or("", |f| f.title.as_str());
+            format!("#{} {}", h.id, sanitize_display(t, 24))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 impl WindowManager {
     fn sem_row(&self, rank: usize, h: &Hit, facts: &[Facts], explain: bool) -> JsonValue {
         let f = facts.iter().find(|f| f.id == h.id);
@@ -69,8 +85,8 @@ impl WindowManager {
                 "facts",
                 JsonValue::obj([
                     ("agent", s(&f.agent)),
-                    ("cwd", strs(&f.cwd)),
-                    ("argv", strs(&f.argv)),
+                    ("cwd", strs(&f.cwd[f.cwd.len().saturating_sub(2)..])),
+                    ("argv0", s(f.argv.first().map_or("", String::as_str))),
                     ("alias", s(&f.alias)),
                 ]),
             ));
@@ -111,12 +127,13 @@ impl WindowManager {
             SemOp::Go(p) => ("go", p.as_str()),
         };
         let facts = self.semantic_facts();
-        let outcome = resolve(&facts, phrase, &Concepts::builtin());
+        let outcome = resolve(&facts, phrase, Concepts::builtin_ref());
         let mut json = self.sem_json(mode, phrase, &facts, &outcome);
         let top = outcome_hits(&outcome)
             .first()
             .map(|h| (h.id as usize, h.score));
         let n = outcome_hits(&outcome).len();
+        let cands = candidates_label(&outcome, &facts);
         let msg = match (&op, &outcome, top) {
             (SemOp::Go(_), Outcome::None, _) | (SemOp::Go(_), _, None) => {
                 json = JsonValue::obj([("error", s(&format!("no match for @{phrase}")))]);
@@ -129,7 +146,7 @@ impl WindowManager {
                     }
                     match o {
                         Outcome::Ambiguous(_) => {
-                            format!("Go: ambiguous ({n} candidates), chose top hit #{id}")
+                            format!("Go: ambiguous ({n}), chose #{id}; {cands}")
                         }
                         _ => format!("Go: focused #{id}"),
                     }
@@ -140,11 +157,7 @@ impl WindowManager {
                 }
             }
             (_, Outcome::None, _) => format!("Sem: no match for @{}", sanitize_display(phrase, 60)),
-            (_, o, _) => format!(
-                "Sem: {} ({n} hit(s)), top #{}",
-                outcome_name(o),
-                top.map_or(0, |t| t.0)
-            ),
+            (_, o, _) => format!("Sem: {} ({n} hit(s)): {cands}", outcome_name(o)),
         };
         self.set_command_data(json.to_json_string());
         self.active_pane_mut().set_status_message(Some(msg));
