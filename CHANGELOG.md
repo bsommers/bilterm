@@ -5,6 +5,15 @@ All notable changes to **Bilterm** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `bilterm --remote NAME` resolves a `[remotes.NAME]` profile (`destination`, `port`, `identity_file`, new `bilterm_path`).
+- `bilterm remote list|add|check`: manage named machines and verify ssh, the remote `bilterm` and its version, with a fix for each failure.
+
+### Changed
+- The default `--remote` command also searches `~/.cargo/bin`, `~/.local/bin`, `/usr/local/bin` and `/opt/homebrew/bin` on the remote, so `bilterm` no longer has to be on a non-interactive ssh `PATH`.
+
 ## [3.7.0] - 2026-12-06
 
 Session UX wave 1 plus the thin GUI, live host upgrade and agent badges. Decisions for this release: the wave-1 features are on by default (the tray and GROUPS window stay inert until used); the chat bridge stays opt-in (`chat-bridge` feature, not in release binaries); the thin-GUI default flip is deferred until an opt-in soak (`gui_ui_mode` stays empty = in-process GUI); Windows archives ship with the new windows marked unverified on a real display.
