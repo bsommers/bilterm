@@ -192,6 +192,11 @@ fn dying_during_a_wave_starts_the_next_run_in_safe_mode() {
     assert!(run(&mut safe, 30_000, 500).0.is_empty(), "layout and shells only");
     assert_eq!(safe.restore_run.sched.state_of(a), Some(JobState::Parked));
     assert!(!safe.restore_mid_wave(), "the next start after this one is normal");
+    let status = safe.restore_status(std::time::Instant::now());
+    assert!(status.contains("safe mode: 1 unclean start"), "{status}");
+    assert!(!status.contains("starts"), "{status}");
+    let data = safe.take_command_data().unwrap();
+    assert!(data.contains("\"safe_mode\":true") && data.contains("\"unclean_starts\":1"), "{data}");
 }
 
 #[test]
@@ -366,4 +371,17 @@ fn host_journal_relaunches_an_agent_that_has_no_typed_command() {
     assert!(notice.contains("shells are fresh") && notice.contains("1 agent(s) will be resumed"), "{notice}");
     run(&mut fresh, 20_000, 500);
     assert_eq!(fresh.panes()[&a].last_pty_write(), format!("claude --resume {SID}\n").as_bytes());
+}
+
+#[test]
+fn a_normal_wave_reports_no_safe_mode() {
+    let dir = Dir::new();
+    let mut wm = empty_wm(&dir);
+    wm.begin_run(false);
+    let shell = wm.active_pane_id();
+    wm.restore_begin(vec![crate::wm::restore_run::RestoreEntry::plain(shell, "bash".into())]);
+    let status = wm.restore_status(std::time::Instant::now());
+    assert!(!status.contains("safe mode"), "{status}");
+    let data = wm.take_command_data().unwrap();
+    assert!(data.contains("\"safe_mode\":false") && data.contains("\"unclean_starts\":null"), "{data}");
 }
