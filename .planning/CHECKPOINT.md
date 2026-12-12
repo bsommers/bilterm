@@ -1,3 +1,7 @@
+# Superseded 2026-12-11
+
+The live checkpoint is `docs/CHECKPOINT.md` (restore review done at `6b383fb`; resume the uncommitted cvm skill in `~/src/swe-skills-2/docs/CHECKPOINT.md`). The note below is the 2026-11-09 session and is not current.
+
 # Session Checkpoint (2026-11-09T23:18:00-05:00)
 
 - **Main Branch**: `75166a2` (`origin/main`) — Phases 61–71 merged (PRs #53, #54, #55, #56, #57, #58, #60, #61, #64, #65), release binary installed at `~/.local/bin/bilterm` & `~/.cargo/bin/bilterm`.
