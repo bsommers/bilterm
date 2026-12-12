@@ -118,8 +118,9 @@ impl HostJournal {
 pub enum Recovery {
     /// No journal: a normal fresh start.
     Fresh,
-    /// The workspace was rebuilt from the journal (fresh shells).
-    Restored { panes: usize, saved_at_epoch_secs: u64, from_backup: bool, stopped: bool },
+    /// The workspace was rebuilt from the journal (fresh shells; `agents` panes had a known agent
+    /// that the restore wave relaunches).
+    Restored { panes: usize, saved_at_epoch_secs: u64, from_backup: bool, stopped: bool, agents: usize },
     /// A journal existed but could not (or must not) be used; the host starts fresh.
     Unusable(String),
 }
@@ -129,9 +130,10 @@ impl Recovery {
     pub fn notice(&self) -> Option<String> {
         match self {
             Self::Fresh => None,
-            Self::Restored { panes, from_backup, stopped, .. } => Some(format!(
-                "{} - shells are fresh, layout and scrollback restored ({panes} window(s){})",
+            Self::Restored { panes, from_backup, stopped, agents, .. } => Some(format!(
+                "{} - shells are fresh{}, layout and scrollback restored ({panes} window(s){})",
                 if *stopped { "host started again after a stop" } else { "host restarted after a crash" },
+                if *agents > 0 { format!("; {agents} agent(s) will be resumed") } else { String::new() },
                 if *from_backup { ", from the backup journal" } else { "" }
             )),
             Self::Unusable(why) => Some(format!("host restarted after a crash - shells are fresh, journal not restored ({why})")),
@@ -306,10 +308,11 @@ impl HostJournalStore {
             Ok((mut j, from_backup)) => {
                 j.bound(true);
                 let stopped = j.session.quit_reason.is_some();
+                let agents = j.session.panes.iter().filter(|p| p.agent.as_ref().is_some_and(|a| !a.agent.is_empty())).count();
                 let panes = wm.restore_host_journal(&j.session);
                 wm.restore_adopt_pending(std::mem::take(&mut j.others));
                 tracing::info!(panes, from_backup, "restored workspace from host journal");
-                Recovery::Restored { panes, saved_at_epoch_secs: j.saved_at_epoch_secs, from_backup, stopped }
+                Recovery::Restored { panes, saved_at_epoch_secs: j.saved_at_epoch_secs, from_backup, stopped, agents }
             }
         };
         self.discard();

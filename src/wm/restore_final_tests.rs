@@ -332,3 +332,38 @@ fn a_crash_relaunches_pane_one_without_layout_autosave() {
     assert_eq!(next.panes()[&a].last_pty_write(), format!("claude --resume {SID}\n").as_bytes());
     assert_eq!(next.snapshot_session("t").panes.iter().filter(|p| p.running_command.is_some()).count(), 2);
 }
+
+/// Trial3: an agent started through attach / a raw PTY has hook identity but no typed line.
+/// The host journal must still relaunch it after the host restarts.
+#[test]
+fn host_journal_relaunches_an_agent_that_has_no_typed_command() {
+    let dir = Dir::new();
+    let mut wm = empty_wm(&dir);
+    wm.begin_run(false);
+    let a = wm.active_pane_id();
+    let agent = SavedAgent {
+        agent: "claude".to_string(),
+        session_id: Some(SID.to_string()),
+        id_source: crate::wm::agent_ident::IdSource::Hook,
+        ..SavedAgent::default()
+    };
+    let p = wm.panes_mut().get_mut(&a).unwrap();
+    assert!(p.prompt().running_command.is_none());
+    p.set_saved_agent(Some(agent), Instant::now());
+
+    let mut store = HostJournalStore::open(&dir.0, "main").unwrap();
+    assert!(store.flush_now(&wm));
+    let (j, _) = store.load().unwrap();
+    let sp = j.session.panes.iter().find(|p| p.id == a).unwrap();
+    assert_eq!(sp.running_command.as_deref(), Some("claude"));
+    assert_eq!(sp.agent.as_ref().and_then(|s| s.session_id.as_deref()), Some(SID));
+    drop(wm);
+
+    let mut fresh = empty_wm(&dir);
+    let rec = HostJournalStore::open(&dir.0, "main").unwrap().recover(&mut fresh);
+    assert!(matches!(rec, Recovery::Restored { agents: 1, .. }), "{rec:?}");
+    let notice = rec.notice().unwrap();
+    assert!(notice.contains("shells are fresh") && notice.contains("1 agent(s) will be resumed"), "{notice}");
+    run(&mut fresh, 20_000, 500);
+    assert_eq!(fresh.panes()[&a].last_pty_write(), format!("claude --resume {SID}\n").as_bytes());
+}
