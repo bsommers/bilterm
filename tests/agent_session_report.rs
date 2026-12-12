@@ -110,10 +110,50 @@ fn the_installed_hook_reports_inside_bilterm_and_stays_quiet_outside() {
     assert_eq!(run(claude, true, &body), "");
     let req = json(&rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap());
     assert_eq!(req.get("method").and_then(JsonValue::as_str), Some("agent.session.report"));
-    assert_eq!(req.get("params").unwrap(), &json(&format!(r#"{{"pane":7,"agent":"claude","id":"{ID}"}}"#)), "no transcript data");
+    let Some(JsonValue::Object(mut params)) = req.get("params").cloned() else { panic!("{req:?}") };
+    assert!(matches!(params.remove("pid"), Some(JsonValue::Number(n)) if n > 0), "the reporter names itself");
+    assert_eq!(JsonValue::Object(params), json(&format!(r#"{{"pane":7,"agent":"claude","id":"{ID}"}}"#)), "no transcript data");
 
     let agy = ".gemini/config/hooks/bilterm-agent-state.sh";
     assert_eq!(run(agy, false, "{}"), "{}\n");
     assert_eq!(run(agy, true, &format!(r#"{{"conversationId":"{ID}"}}"#)), "{}\n");
     assert!(rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap().contains("\"agy\""));
+}
+
+/// Real PTY, real process tree: a program named `claude` in the foreground may report, one it
+/// starts through its own shell may not.
+#[cfg(target_os = "linux")]
+#[test]
+fn only_the_foreground_agent_of_a_real_pane_may_report() {
+    use bilterm::wm::WindowManager;
+    use std::time::{Duration, Instant};
+
+    let root = tempfile::Builder::new().prefix("bta").tempdir_in("/tmp").unwrap();
+    let dir = root.path();
+    let claude = dir.join("claude");
+    std::os::unix::fs::symlink("/bin/sh", &claude).unwrap();
+    // The outer agent records itself, then runs a "tool shell" which runs a headless agent.
+    std::fs::write(dir.join("outer"), format!("echo $$ > outer.pid\nsh -c '{} inner; true'\n", claude.display())).unwrap();
+    std::fs::write(dir.join("inner"), "echo $$ > inner.pid\nsleep 30\n").unwrap();
+
+    let mut wm = WindowManager::new_host(24, 80).expect("pane with a shell");
+    let pane = wm.active_pane_id();
+    let line = format!("cd {} && ./claude outer\n", dir.display());
+    wm.panes_mut().get_mut(&pane).unwrap().write_to_pty(line.as_bytes()).unwrap();
+    let pid = |name: &str, wm: &mut WindowManager| {
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            wm.poll_all_ptys();
+            if let Some(p) = std::fs::read_to_string(dir.join(name)).ok().and_then(|t| t.trim().parse::<u32>().ok()) {
+                return p;
+            }
+            assert!(Instant::now() < end, "no {name}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let (outer, inner) = (pid("outer.pid", &mut wm), pid("inner.pid", &mut wm));
+    assert!(wm.report_agent_session(pane, "claude", ID, None, Some(inner)).is_err(), "nested agent");
+    assert!(wm.report_agent_session(pane, "claude", ID, None, Some(std::process::id())).is_err(), "outside the pane");
+    assert!(wm.panes()[&pane].saved_agent().is_none());
+    wm.report_agent_session(pane, "claude", ID, None, Some(outer)).expect("the pane's own agent");
 }

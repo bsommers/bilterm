@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use super::agent_ident::valid_id;
 use super::agent_resume::resume_command;
+use super::restore_guard::BootGuard;
 use super::restore_sched::{
     classify, looks_like_backpressure, program_of, Background, Inputs, JobSpec, JobState, Launch, LaunchClass, RestoreScheduler,
     SchedConfig,
@@ -90,6 +91,12 @@ pub struct RestoreRunState {
     seen_fg: BTreeSet<PaneId>,
     /// Where agents keep their state; `None` = the user's home.
     home_override: Option<std::path::PathBuf>,
+    /// Boot guard of the current wave (`restore_guard`).
+    guard: BootGuard,
+    /// The next restore parks everything: the previous run died during a wave.
+    safe_next: bool,
+    /// Test hook: machine uptime instead of reading it (`Some(None)` = unknown).
+    uptime_override: Option<Option<u64>>,
     /// The restore wave being announced and summarised (toasts), if one is running.
     wave: Option<ui::Wave>,
     /// Scheduler clock of the last tick (labels and wave summaries read it).
@@ -119,6 +126,9 @@ impl Default for RestoreRunState {
             notes: Default::default(),
             seen_fg: BTreeSet::new(),
             home_override: None,
+            guard: BootGuard::default(),
+            safe_next: false,
+            uptime_override: None,
             wave: None,
             last_ms: 0,
             #[cfg(test)]
@@ -153,11 +163,13 @@ impl WindowManager {
         self.restore_run.notes.clear();
         self.restore_run.seen_fg.clear();
         self.restore_run.wave = None;
+        self.restore_run.guard = BootGuard::default();
+        let safe = std::mem::take(&mut self.restore_run.safe_next);
         let mode = self.config.restore.mode;
         if entries.is_empty() || mode == RestoreMode::Off {
             return;
         }
-        self.restore_enqueue_entries(entries, mode == RestoreMode::LayoutOnly, false);
+        self.restore_enqueue_entries(entries, mode == RestoreMode::LayoutOnly || safe, false);
         self.restore_wave_begin(true);
     }
 
@@ -192,7 +204,8 @@ impl WindowManager {
                         if empty {
                             p.prompt_mut().set_text(&e.command);
                         }
-                        empty
+                        // A checkpoint of a parked pane already holds the pre-typed command.
+                        empty || p.prompt().text() == e.command
                     });
                     if pretype {
                         self.restore_run.pretyped.insert(e.pane);
@@ -224,6 +237,25 @@ impl WindowManager {
             self.restore_run.sample_at_ms = Some(now_ms);
         }
         self.restore_run.sample
+    }
+
+    fn restore_guard_holds(&mut self, now_ms: u64, load: Option<f64>) -> bool {
+        let uptime = match self.restore_run.uptime_override {
+            Some(u) => u,
+            None if self.model_only_panes() => None,
+            None => super::restore_sys::uptime_secs(),
+        };
+        self.restore_run.guard.holds(now_ms, uptime, load)
+    }
+
+    /// The previous run died during a restore wave: park the whole next one (safe mode).
+    pub(super) fn restore_safe_mode_next(&mut self) {
+        self.restore_run.safe_next = true;
+    }
+
+    /// Whether the restore of this session is still launching (stored in checkpoints).
+    pub(super) fn restore_mid_wave(&self) -> bool {
+        self.restore_run.sched.wave_pending(&self.config.history_session)
     }
 
     /// Test hook: fixed load and memory instead of sampling the machine.
@@ -265,7 +297,14 @@ impl WindowManager {
             load_per_core: sys.load_per_core,
             mem_available_mb: sys.mem_available_mb,
         };
-        let launches = self.restore_run.sched.poll(&inp);
+        let launches = {
+            let mut inp = inp;
+            if self.restore_guard_holds(now_ms, sys.load_per_core) {
+                // An unreachable load defers every launch but cheap shells, through the same gate.
+                inp.load_per_core = Some(f64::INFINITY);
+            }
+            self.restore_run.sched.poll(&inp)
+        };
         for l in launches {
             changed |= self.restore_exec(l);
         }
@@ -520,3 +559,11 @@ mod tests;
 #[cfg(test)]
 #[path = "restore_ui_tests.rs"]
 mod ui_tests;
+
+#[cfg(test)]
+#[path = "restore_calibration_tests.rs"]
+mod calibration_tests;
+
+#[cfg(test)]
+#[path = "restore_final_tests.rs"]
+mod final_tests;

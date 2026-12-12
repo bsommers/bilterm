@@ -105,7 +105,7 @@ pub enum Recovery {
     /// No journal: a normal fresh start.
     Fresh,
     /// The workspace was rebuilt from the journal (fresh shells).
-    Restored { panes: usize, saved_at_epoch_secs: u64, from_backup: bool },
+    Restored { panes: usize, saved_at_epoch_secs: u64, from_backup: bool, stopped: bool },
     /// A journal existed but could not (or must not) be used; the host starts fresh.
     Unusable(String),
 }
@@ -115,8 +115,9 @@ impl Recovery {
     pub fn notice(&self) -> Option<String> {
         match self {
             Self::Fresh => None,
-            Self::Restored { panes, from_backup, .. } => Some(format!(
-                "host restarted after a crash - shells are fresh, layout and scrollback restored ({panes} window(s){})",
+            Self::Restored { panes, from_backup, stopped, .. } => Some(format!(
+                "{} - shells are fresh, layout and scrollback restored ({panes} window(s){})",
+                if *stopped { "host started again after a stop" } else { "host restarted after a crash" },
                 if *from_backup { ", from the backup journal" } else { "" }
             )),
             Self::Unusable(why) => Some(format!("host restarted after a crash - shells are fresh, journal not restored ({why})")),
@@ -134,6 +135,8 @@ pub struct HostJournalStore {
     last_hash: Option<u64>,
     /// `crate::pane::submit_sequence()` as of the last [`Self::tick`].
     last_submit_seq: Option<u64>,
+    /// While finalizing: the journal being replaced.
+    final_of: Option<Option<SavedWorkspaceSession>>,
 }
 
 impl HostJournalStore {
@@ -147,7 +150,7 @@ impl HostJournalStore {
     fn at(path: PathBuf, name: &str) -> Self {
         let mut r = path.clone().into_os_string();
         r.push(".restoring");
-        Self { path, restoring: PathBuf::from(r), host_name: name.to_string(), interval: HOST_JOURNAL_INTERVAL, last_flush: None, last_hash: None, last_submit_seq: None }
+        Self { path, restoring: PathBuf::from(r), host_name: name.to_string(), interval: HOST_JOURNAL_INTERVAL, last_flush: None, last_hash: None, last_submit_seq: None, final_of: None }
     }
 
     /// Overrides the flush spacing (tests).
@@ -158,6 +161,21 @@ impl HostJournalStore {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The final journal of a host stopped by a signal (R5): written before its children are
+    /// signalled and kept, so the next start of this host restores it. `false` = nothing to keep
+    /// (a transient `kept-*` holder, or every terminal already ended).
+    pub fn finalize(&mut self, wm: &WindowManager) -> bool {
+        if self.host_name.starts_with(crate::daemon::auto_reattach::KEPT_PREFIX) || (wm.all_panes_exited() && !wm.is_session_empty()) {
+            return false;
+        }
+        let previous = self.load().ok().map(|(j, _)| j.session);
+        self.final_of = Some(previous);
+        self.last_hash = None;
+        let written = self.flush_now(wm);
+        self.final_of = None;
+        written
     }
 
     /// Removes every journal file: the host ended on purpose, nothing is to be recovered.
@@ -217,9 +235,10 @@ impl HostJournalStore {
             }
             Ok((mut j, from_backup)) => {
                 j.bound(true);
+                let stopped = j.session.quit_reason.is_some();
                 let panes = wm.restore_host_journal(&j.session);
                 tracing::info!(panes, from_backup, "restored workspace from host journal");
-                Recovery::Restored { panes, saved_at_epoch_secs: j.saved_at_epoch_secs, from_backup }
+                Recovery::Restored { panes, saved_at_epoch_secs: j.saved_at_epoch_secs, from_backup, stopped }
             }
         };
         self.discard();
@@ -260,6 +279,9 @@ impl HostJournalStore {
 
     fn flush_inner(&mut self, wm: &WindowManager) -> bool {
         let mut journal = wm.host_journal_snapshot(&self.host_name);
+        if let Some(previous) = &self.final_of {
+            wm.mark_clean_quit(&mut journal.session, previous.as_ref());
+        }
         journal.bound(true);
         let mut body = match toml::to_string(&journal.session) {
             Ok(b) => b,
@@ -317,6 +339,9 @@ impl WindowManager {
     pub fn restore_host_journal(&mut self, saved: &SavedWorkspaceSession) -> usize {
         self.config.history_session = saved.name.clone();
         self.config.active_layout_profile = saved.name.clone();
+        if saved.mid_wave {
+            self.restore_safe_mode_next();
+        }
         let n = self.apply_saved_session_snapshot(saved);
         self.client_detached = false;
         self.daemon_state.session_panes.insert(saved.name.clone(), n);

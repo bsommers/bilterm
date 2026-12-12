@@ -160,7 +160,7 @@ pub fn parse_procargs2(buf: &[u8]) -> Option<Vec<String>> {
 }
 
 #[cfg(target_os = "linux")]
-fn comm_and_args(pid: u32) -> Option<(String, Vec<String>)> {
+pub(crate) fn comm_and_args(pid: u32) -> Option<(String, Vec<String>)> {
     let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
     let raw = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
     let args = raw.split(|b| *b == 0).take(MAX_ARGS).map(|a| cap_arg(&String::from_utf8_lossy(a))).collect();
@@ -168,7 +168,7 @@ fn comm_and_args(pid: u32) -> Option<(String, Vec<String>)> {
 }
 
 #[cfg(target_os = "macos")]
-fn comm_and_args(pid: u32) -> Option<(String, Vec<String>)> {
+pub(crate) fn comm_and_args(pid: u32) -> Option<(String, Vec<String>)> {
     let pid = libc::c_int::try_from(pid).ok()?;
     let mut name = [0u8; 256];
     // SAFETY: the pointer and length describe `name`; libproc writes at most that many bytes.

@@ -15,7 +15,16 @@ impl WindowManager {
     /// Records `id` as the conversation of `agent` in `pane`. Refused for an unknown pane, an
     /// agent without a resume form, a malformed id, or a pane detected to run another agent (a
     /// nested or hook-compatible CLI must not take over its host's pane).
-    pub fn report_agent_session(&mut self, pane: PaneId, agent: &str, id: &str, state: Option<&str>) -> Result<(), String> {
+    /// `reporter` is the pid of the hook's process (`None` for a manual `ctl` report): it must
+    /// descend from the pane's foreground agent ([`super::agent_ancestry`]).
+    pub fn report_agent_session(
+        &mut self,
+        pane: PaneId,
+        agent: &str,
+        id: &str,
+        state: Option<&str>,
+        reporter: Option<u32>,
+    ) -> Result<(), String> {
         if !agent_resume::supports(agent) {
             return Err("unknown agent".to_string());
         }
@@ -32,6 +41,10 @@ impl WindowManager {
             return Err(format!("pane #{pane} runs {running}, not {agent}"));
         }
         let fg = super::fg_probe::probe_foreground(p);
+        // Without a local PTY or a probe (remote, model-only, Windows) there is nothing to check.
+        if let (Some(reporter), Some(shell), Some(job)) = (reporter, p.child_pid(), fg.pid) {
+            super::agent_ancestry::from_foreground(reporter, shell, job, super::agent_ancestry::read_proc)?;
+        }
         let typed = p.resolve_running_command();
         let prev = p.saved_agent().filter(|a| a.agent == agent);
         let saved = SavedAgent {

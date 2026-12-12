@@ -885,6 +885,7 @@ async fn real_main() -> color_eyre::Result<()> {
     if let Some(msg) = reattach_msg {
         app.wm.active_pane_mut().set_status_message(Some(msg));
     }
+    let mut restored_saved = false;
     if reattached {
         // The kept host's terminals are already live: nothing to restore. Armed at once so that if
         // the UI then fails to start, they are handed to a new keeper instead of being hung up.
@@ -900,6 +901,7 @@ async fn real_main() -> color_eyre::Result<()> {
             )));
         }
     } else if attach_subcmd || attach_flag || app.wm.has_detached_session(&session_to_restore) {
+        restored_saved = true;
         match app.wm.restore_session(&session_to_restore) {
             Ok(count) => {
                 let note = app.wm.take_restore_note().map(|n| format!(" — {n}")).unwrap_or_default();
@@ -938,7 +940,10 @@ async fn real_main() -> color_eyre::Result<()> {
     }
     // Crash recovery: a leftover running marker means the last run of this session died.
     app.wm.load_persisted_session_tree();
-    if let Some(note) = app.wm.begin_run(!(blank_session_flag || new_session_flag)) {
+    let fresh_flags = blank_session_flag || new_session_flag;
+    // Nothing else brought terminals back: resume what the last clean quit saved.
+    let resume_clean_quit = !(fresh_flags || reattached || restored_saved || explicit_profile.is_some());
+    if let Some(note) = app.wm.begin_run_resuming(!fresh_flags, resume_clean_quit) {
         app.wm.active_pane_mut().set_status_message(Some(note));
     }
 

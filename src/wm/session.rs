@@ -136,6 +136,15 @@ pub struct SavedWorkspaceSession {
     /// Minimized windows (`TR1`); `split_tree`/`z_order` hold the full view with them in place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tray: Vec<crate::wm::tray::persist::SavedTrayItem>,
+    /// `"clean-quit"` on the final snapshot of a deliberate end (R5); absent on checkpoints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quit_reason: Option<String>,
+    /// A restore wave was still launching: a next start after a crash parks everything (R5).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mid_wave: bool,
+    /// Processes handed to a background host at quit: while one lives, nothing is resumed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_pids: Vec<u32>,
 }
 
 impl WindowManager {
@@ -509,6 +518,9 @@ impl WindowManager {
             window_order: if empty { Vec::new() } else { self.ordered_pane_ids() },
             quick_terminal: self.quick_terminal_saved(),
             tray: self.window_manage.tray.saved_items(),
+            quit_reason: None,
+            mid_wave: self.restore_mid_wave(),
+            held_pids: Vec::new(),
         }
     }
 

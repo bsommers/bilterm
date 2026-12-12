@@ -495,6 +495,13 @@ impl RestoreScheduler {
         !self.jobs.values().any(|j| matches!(j.state, JobState::Queued | JobState::Retrying { .. } | JobState::Starting))
     }
 
+    /// Whether a restore of `session` is still launching (queued, retrying or starting).
+    pub fn wave_pending(&self, session: &str) -> bool {
+        self.jobs.values().any(|j| {
+            j.spec.session == session && matches!(j.state, JobState::Queued | JobState::Retrying { .. } | JobState::Starting)
+        })
+    }
+
     /// The user ran a parked pane's command (Enter in its prompt): it is no longer parked.
     pub fn user_ran(&mut self, pane: PaneId, now_ms: u64) {
         if let Some(j) = self.jobs.get_mut(&pane)
