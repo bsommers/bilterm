@@ -116,6 +116,8 @@ pub struct RestoreRunState {
     guard: BootGuard,
     /// The next restore parks everything: the previous run died during a wave.
     safe_next: bool,
+    /// The current wave was enqueued in safe mode after this many unclean starts.
+    safe_wave_unclean: Option<u32>,
     /// Test hook: machine uptime instead of reading it (`Some(None)` = unknown).
     uptime_override: Option<Option<u64>>,
     /// The restore wave being announced and summarised (toasts), if one is running.
@@ -192,6 +194,7 @@ impl Default for RestoreRunState {
             home_override: None,
             guard: BootGuard::default(),
             safe_next: false,
+            safe_wave_unclean: None,
             uptime_override: None,
             wave: None,
             last_ms: 0,
@@ -302,8 +305,14 @@ impl WindowManager {
             self.restore_run.sched.clear();
             self.restore_run.wave = None;
             self.restore_run.guard = BootGuard::default();
+            self.restore_run.safe_wave_unclean = None;
         }
         let safe = std::mem::take(&mut self.restore_run.safe_next);
+        // Keep the marker across later non-safe begins while parked jobs remain (status must
+        // still explain why agents stay parked). Only a full queue reset clears it above.
+        if safe {
+            self.restore_run.safe_wave_unclean = Some(1);
+        }
         let mode = self.config.restore.mode;
         if entries.is_empty() || mode == RestoreMode::Off {
             return;
@@ -736,6 +745,8 @@ impl WindowManager {
             ("failed", JsonValue::Number(sum.failed as i64)),
             ("agent_concurrency_halved", JsonValue::Bool(sum.agent_halved)),
             ("breaker_remaining_ms", breaker),
+            ("safe_mode", JsonValue::Bool(self.restore_run.safe_wave_unclean.is_some())),
+            ("unclean_starts", self.restore_run.safe_wave_unclean.map_or(JsonValue::Null, |n| JsonValue::Number(i64::from(n)))),
             ("panes", JsonValue::Array(rows)),
             ("pending_sessions", JsonValue::Array(pending_json)),
         ]);
@@ -751,6 +762,9 @@ impl WindowManager {
         );
         if sum.agent_halved {
             line.push_str(" [provider back-off: agent concurrency halved]");
+        }
+        if let Some(n) = self.restore_run.safe_wave_unclean {
+            line.push_str(&format!(" | safe mode: {n} unclean start{}", if n == 1 { "" } else { "s" }));
         }
         if !pending.is_empty() {
             let names: Vec<&str> = pending.iter().map(|(n, _)| n.as_str()).collect();
