@@ -392,6 +392,7 @@ pub const PALETTE_CATALOG: &[(&str, &str, &str)] = &[
     (":resume", "—", "Restore a saved session: :resume [name] (alias of :attach; default session if no name)"),
     (":save", "—", "Save the current workspace as a named session: :save <name> (alias of :session save)"),
     (":scanlines", "—", "Toggle CRT scanlines: :scanlines on|off (alias of :crt)"),
+    (":dim", "—", "Focus dimming: :dim [panes|sessions|side] [on|off|toggle|<0-100>] dims inactive panes / drawer sessions"),
     (":sessions", "—", "Session commands: :sessions save|restore|tree ... (alias of :session)"),
     (":rename ", "—", "Rename a session: :rename [old_name] <new_name> (alias of :session rename)"),
     (":triggers add ", "—", "Add an output trigger: :triggers add <pattern> (also :triggers clear; alias of :trigger)"),

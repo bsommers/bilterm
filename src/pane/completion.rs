@@ -484,6 +484,7 @@ const COLON_COMMANDS: &[(&str, &[&str])] = &[
     (":respawn", &[]),
     (":resume", &[]),
     (":save", &[]),
+    (":dim", &[]),
     (":scanlines", &[]),
     (":scrl", &[]),
     (":sel", &[]),

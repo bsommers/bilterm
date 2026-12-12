@@ -98,6 +98,8 @@ pub enum Action {
     ChromeRing(bool),
     /// Window drag drop-zone overlay on/off (`:drag zones on|off`).
     DragZones(bool),
+    /// `:dim [panes|sessions] [on|off|toggle|<0-100>]`: focus dimming of inactive panes / drawer sessions.
+    Dim(crate::ui::focus_dim::DimOp),
     /// TRON light-cycle border animation: show, on, off or set the speed (`:cycles`).
     LightCycles(crate::ui::lightcycle::LightCycleOp),
     Cursor(CaretStyle),

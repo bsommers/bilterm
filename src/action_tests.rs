@@ -81,6 +81,7 @@ fn assert_action_reachable(action: &Action) {
         Action::ChromeTitle(_) => Some(":chrome title focused"),
         Action::ChromeRing(_) => Some(":chrome ring on"),
         Action::DragZones(_) => Some(":drag zones on"),
+        Action::Dim(_) => Some(":dim panes off"),
         Action::LightCycles(_) => Some(":cycles 20"),
         Action::Cursor(_) => Some(":cursor block"),
         Action::Outline { .. } => Some(":outline double"),
@@ -382,6 +383,7 @@ fn every_action_is_reachable_from_keymap_colon_or_rpc() {
         Action::ChromeTitle(Some(crate::ui::design::TitlePolicy::Focused)),
         Action::ChromeRing(true),
         Action::DragZones(false),
+        Action::Dim(crate::ui::focus_dim::DimOp::Toggle(crate::ui::focus_dim::DimTarget::Panes)),
         Action::LightCycles(crate::ui::lightcycle::LightCycleOp::Speed(20)),
         Action::Cursor(CaretStyle::SolidBlock),
         Action::Outline {
