@@ -5,6 +5,15 @@ All notable changes to **Bilterm** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Drag-to-session feedback: the drawer row under a dragged window is inverse with a `Drop to move into <session>` label, invalid targets are struck through with the reason, and the SESSION MAP highlights only the session under the pointer; all clear on release or `Esc`.
+- Move-window dialog lists existing sessions (`Up`/`Down`/click to pick, scrolls).
+
+### Fixed
+- The move-window-to-session dialog is no longer clipped or flat: it sizes to its content, stays inside the terminal at any size (list shrinks first, never the frame), always casts a drop shadow and shows key hints.
+
 ## [3.7.0] - 2026-12-06
 
 Session UX wave 1 plus the thin GUI, live host upgrade and agent badges. Decisions for this release: the wave-1 features are on by default (the tray and GROUPS window stay inert until used); the chat bridge stays opt-in (`chat-bridge` feature, not in release binaries); the thin-GUI default flip is deferred until an opt-in soak (`gui_ui_mode` stays empty = in-process GUI); Windows archives ship with the new windows marked unverified on a real display.
