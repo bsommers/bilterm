@@ -537,6 +537,16 @@ impl RestoreScheduler {
         }
     }
 
+    /// The launched program reported itself ready: no need to wait for quiet output.
+    pub fn note_ready(&mut self, pane: PaneId) {
+        if let Some(j) = self.jobs.get_mut(&pane)
+            && j.state == JobState::Starting
+        {
+            j.first_output_ms = Some(0);
+            j.last_output_ms = 0;
+        }
+    }
+
     /// Back-pressure text was seen on `pane`. Trips the breaker when it is an agent that was
     /// launched within `pressure_window_ms`. Returns whether it tripped.
     pub fn note_pressure(&mut self, pane: PaneId, now_ms: u64) -> bool {

@@ -132,7 +132,7 @@ impl AutomationControlPlane {
                         } else if tool_name == "bilterm_clipboard" {
                             Err("missing or invalid 'action' parameter: list, get, copy, paste, pin, delete, clear, or window".to_string())
                         } else if tool_name == "bilterm_agent_control" {
-                            Err("missing or invalid 'action' parameter: hud, replay, watchdog, approve, prompt, last_turn, interrupt, events, wait, guide, pane_list, window_list, pane_split, pane_focus, pane_zoom, pane_send, pane_mail_state, pane_mail_ack, remote_status, workspace_list, workspace_select, workspace_new or workspace_rename".to_string())
+                            Err("missing or invalid 'action' parameter: hud, replay, watchdog, approve, prompt, last_turn, interrupt, events, wait, guide, pane_list, window_list, pane_split, pane_focus, pane_zoom, pane_send, pane_mail_state, pane_mail_ack, remote_status, workspace_list, workspace_select, workspace_new, workspace_rename or session_report".to_string())
                         } else if tool_name == "bilterm_keys" {
                             Err("invalid 'action' parameter: list, check, explain, profile, window_mode or menu_open".to_string())
                         } else if tool_name == "bilterm_tmux" {
@@ -523,9 +523,11 @@ impl AutomationControlPlane {
                 "bilterm_agent_control",
                 "Live agent control: the Mission Control HUD snapshot (hud), per-turn replay (replay), the stall/loop watchdog (watchdog), answer, prompt or interrupt an agent pane (approve, prompt, interrupt), read its last turn (redact=true masks secret-looking lines), follow state transitions (events), and pane/workspace control. Each action is the RPC method of the same name (agent.hud, agent.replay, agent.approve, pane.split, ...).",
                 &[
-                    ("action", "string", "Operation: hud | replay | watchdog | approve | prompt | last_turn | interrupt | events | wait | guide | pane_list | window_list | pane_split | pane_focus | pane_zoom | pane_send | pane_mail_state | pane_mail_ack | remote_status | workspace_list | workspace_select | workspace_new | workspace_rename (required)"),
+                    ("action", "string", "Operation: hud | replay | watchdog | approve | prompt | last_turn | interrupt | events | wait | guide | pane_list | window_list | pane_split | pane_focus | pane_zoom | pane_send | pane_mail_state | pane_mail_ack | remote_status | workspace_list | workspace_select | workspace_new | workspace_rename | session_report (required)"),
                     ("selector", "string", "Pane selector (p3, @blocked, @focused, ...)"),
                     ("pane_id", "integer", "Pane id (alternative to selector)"),
+                    ("agent", "string", "session_report: claude | agy | cursor-agent | grok | codex"),
+                    ("id", "string", "session_report: the agent's conversation id (8-64 of A-Z a-z 0-9 - _)"),
                     ("op", "string", "Sub-operation for hud (open|close|toggle|next|prev|select|approve|prompt|diff|zoom) and replay (open|close|prev|next|first|last|turn|scroll); guide: get (default, returns the agent guide text) | inject (hand it to the selected pane, or target=all) | print"),
                     ("target", "string", "guide inject: 'all' = every detected agent pane"),
                     ("turn_id", "integer", "Replay: return this turn with its output"),
@@ -660,6 +662,7 @@ impl AutomationControlPlane {
             "events" => "agent.events",
             "wait" => "agent.wait",
             "guide" => "agent.guide",
+            "session_report" => "agent.session.report",
             "pane_list" => "pane.list",
             "window_list" => "window.list",
             "pane_split" => "pane.split",

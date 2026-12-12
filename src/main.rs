@@ -84,6 +84,23 @@ async fn real_main() -> color_eyre::Result<()> {
         std::process::exit(code);
     }
 
+    // `bilterm integration install|uninstall|status [agent]`; `hook` is what an installed hook runs.
+    if args.first().map(String::as_str) == Some("integration") {
+        if args.get(1).map(String::as_str) == Some("hook") {
+            // Never an error for the agent that runs it.
+            if let Some(agent) = args.get(2) {
+                bilterm::integration::hook::run(agent).await;
+            }
+            std::process::exit(0);
+        }
+        let (text, code) = match bilterm::integration::Dirs::from_env() {
+            Ok(dirs) => bilterm::integration::run(&args[1..], &dirs),
+            Err(e) => (e, 1),
+        };
+        println!("{text}");
+        std::process::exit(code);
+    }
+
     // `bilterm dos setup|remove|doctor|status|run|reset|snapshot|restore`: opt-in DOS mode (feature `dos`).
     if args.first().map(String::as_str) == Some("dos") {
         #[cfg(feature = "dos")]

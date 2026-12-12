@@ -409,6 +409,11 @@ impl WindowManager {
         }
     }
 
+    /// The agent's hook said it is up (`agent.session.report` with state ready / idle).
+    pub(super) fn restore_report_ready(&mut self, pane: PaneId) {
+        self.restore_run.sched.note_ready(pane);
+    }
+
     /// `:restore all`: every parked pane joins the paced queue.
     pub(super) fn restore_all(&mut self) -> String {
         let n = self.restore_run.sched.unpark_all(None);

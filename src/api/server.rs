@@ -250,16 +250,39 @@ where
 /// `(endpoint, method, params)`. The endpoint is optional: a first argument without a `:`
 /// (`workspace.status`) is the method, so `bilterm ctl workspace.status` works against the default
 /// endpoint. Unparsable JSON params fall back to `{}` (legacy behaviour).
+/// `--name value` pairs as parameters (`ctl agent.session --pane 3 --agent claude --id X`);
+/// `pane` is a number, everything else a string. Values stay whole argv elements.
+fn flag_params(args: &[String]) -> JsonValue {
+    let pairs: Vec<(String, JsonValue)> = args
+        .chunks(2)
+        .filter_map(|c| {
+            let key = c.first()?.strip_prefix("--")?;
+            let value = c.get(1)?;
+            let json = match value.parse::<i64>() {
+                Ok(n) if key == "pane" => JsonValue::Number(n),
+                _ => JsonValue::String(value.clone()),
+            };
+            Some((key.to_string(), json))
+        })
+        .collect();
+    JsonValue::obj(pairs)
+}
+
 pub fn parse_ctl_args(rest: &[String], default_endpoint: &str) -> (String, String, JsonValue) {
     let (endpoint, tail) = match rest.first() {
         Some(first) if first.contains(':') => (first.as_str(), &rest[1..]),
         _ => (default_endpoint, rest),
     };
-    let method = tail.first().map_or("workspace.status", String::as_str);
-    let params = tail
-        .get(1)
-        .and_then(|raw| JsonValue::parse(raw))
-        .unwrap_or_else(|| JsonValue::obj([] as [(&str, JsonValue); 0]));
+    let mut method = tail.first().map_or("workspace.status", String::as_str);
+    let flags = matches!(method, "agent.session" | "agent.session.report");
+    if flags {
+        method = "agent.session.report";
+    }
+    let params = match tail.get(1) {
+        Some(first) if flags && first.starts_with("--") => Some(flag_params(&tail[1..])),
+        other => other.and_then(|raw| JsonValue::parse(raw)),
+    }
+    .unwrap_or_else(|| JsonValue::obj([] as [(&str, JsonValue); 0]));
     (endpoint.to_string(), method.to_string(), params)
 }
 

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (agent hooks and scrape fallbacks, R4)
+- `bilterm integration install|uninstall|status [claude|codex|grok|agy|antigravity-cli]`: adds a session-start hook to that agent's own configuration so it reports its conversation id. Only ever run on request; merges with existing hooks (herdr's included), keeps file modes and key order, leaves `<file>.bilterm-bak` before the first change, and uninstall removes only bilterm's entries. The hook does nothing outside bilterm and never fails the agent. No opencode integration yet.
+- RPC `agent.session.report {pane, agent, id, state?}`, `bilterm ctl agent.session --pane N --agent A --id ID`, MCP `bilterm_agent_control` action `session_report`. A reported id (`id_source = hook`) outranks every other source.
+- Fallback for `agy` and `cursor-agent` panes with no better source: the newest conversation created after the agent started, used only when exactly one pane claims it.
+
 ### Added (restore surfaces, R3)
 - Restore state is visible and one gesture away. Every pane in the restore shows a chip on its top border (`⏳ #3 queued`, `▶ starting`, `⏸ parked`, `↻ retrying`, `✖ failed (n/3)`, `✔ resumed` for 20 s after a launch), in the TUI and the GUI (same cell grid). Clicking the chip launches that pane (`:restore now <pane>`). The chip is also in the drawer rows and the AGENTS list rows; parked and queued panes pass the AGENTS list `agents` filter, and `Enter` / click on such a row (or `Enter` / double click on a drawer row) launches the pane and focuses it. A launched pane never runs twice.
 - Chord `Ctrl+X Insert` = `:restore all`: queues every parked pane for the paced launch. Bare `Ctrl+R` is not used: it is the prompt's fuzzy history search and the pane program's readline/agent chord. `:restore all` with nothing parked now answers "restore: nothing is parked".

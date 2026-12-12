@@ -88,6 +88,30 @@ pub fn parse_stat_starttime(stat: &str) -> Option<u64> {
     rest.split_whitespace().nth(19)?.parse().ok()
 }
 
+/// Wall-clock start (Unix milliseconds) of a [`Foreground::start`] value.
+#[cfg(target_os = "linux")]
+pub fn start_unix_ms(start: u64) -> Option<u64> {
+    use std::io::Read;
+    let mut stat = String::new();
+    std::fs::File::open("/proc/stat").ok()?.take(1 << 20).read_to_string(&mut stat).ok()?;
+    let boot: u64 = stat.lines().find_map(|l| l.strip_prefix("btime "))?.trim().parse().ok()?;
+    // SAFETY: `sysconf` takes no pointers.
+    let hz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok().filter(|h| *h > 0)?;
+    Some(boot.saturating_mul(1000).saturating_add(start.saturating_mul(1000) / hz))
+}
+
+/// Wall-clock start (Unix milliseconds) of a [`Foreground::start`] value.
+#[cfg(target_os = "macos")]
+pub fn start_unix_ms(start: u64) -> Option<u64> {
+    Some(start / 1000)
+}
+
+/// No process probe on this platform.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn start_unix_ms(_start: u64) -> Option<u64> {
+    None
+}
+
 #[cfg(target_os = "linux")]
 fn process_start(pid: u32) -> Option<u64> {
     use std::io::Read;

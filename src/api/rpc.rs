@@ -71,6 +71,7 @@ pub const RPC_METHODS: &[&str] = &[
     "tray.close",
     "tray.move",
     "tray.list",
+    "agent.session.report",
     "agent.name",
     "agent.send",
     "agent.broadcast",
