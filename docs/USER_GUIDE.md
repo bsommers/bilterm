@@ -150,6 +150,12 @@ The editor is a normal window (tile, float, close, belongs to a session, saved w
 
 The DOS EDIT style menu bar (File, Edit, Search, View, Help) is always visible. `F10` opens File, `Alt+F`/`Alt+E`/`Alt+S`/`Alt+V`/`Alt+H` open a given menu, arrows move, `Enter` runs, `Esc` closes; `Help > Keys` lists every editor key. `:editor menu open [name]` does the same from the prompt and `editor.*` over RPC/MCP.
 
+## Focus dimming
+
+The window you are working in keeps full brightness and its accent border (`● ACTIVE` chip, heavy outline); every other pane, tiled or floating, is dimmed. While a side window or the quick terminal holds the keyboard, the panes are dimmed and that window is the bright one. With a single pane nothing is dimmed. In the drawer, the active session keeps its highlight and the rows of other sessions are dimmed slightly (the selected and hovered rows stay bright). Only colours change: text stays readable and nothing sent to a PTY or stored in scrollback is affected.
+
+Floating side windows (agents, clipboard, traffic, GROUPS, fonts, command window) that do not hold the keyboard are dimmed only lightly (default 12%) and follow `dim_inactive_panes`. `:dim` toggles panes, `:dim sessions off` turns the drawer dimming off, `:dim side 15` sets the side-window strength (`:dim side off` = 0), `:dim panes 50` sets the strength (percent toward the background, capped at 90 when applied). Config (`[ui]`): `dim_inactive_panes = true`, `dim_strength = 38`, `dim_inactive_sessions = true`, `session_dim_strength = 20`, `side_window_dim_strength = 12`. Panels drawn at a non-100% GUI scale are not dimmed. Truecolor text is blended toward the background; on 16/256-colour terminals the terminal's dim attribute is used instead. Inline images are not dimmed.
+
 ## Pane-mail envelope and the `[R:host]` badge
 
 An envelope on a pane title means something other than your own typing wrote to it (another session, an RPC/MCP/CLI caller, an attached client, agent mail). Closed and blinking is unread (with a count); open is read. It clears when you focus the pane for a moment, type in it, or run `:mail ack [pane|all]`. `:mail status` lists it. Config: `[ui] pane_mail_indicator`, `pane_mail_flash`.

@@ -598,6 +598,11 @@ pub fn execute_wm_colon_command(wm: &mut WindowManager, cmd: ColonCommand) -> bo
             )));
             false
         }
+        ColonCommand::Dim(op) => {
+            let msg = crate::ui::focus_dim::apply_dim_op(&mut wm.config_mut().ui, op);
+            wm.active_pane_mut().set_status_message(Some(msg));
+            false
+        }
         ColonCommand::ChromeRing(on) => {
             wm.config_mut().appearance.focus_ring = on;
             wm.active_pane_mut()

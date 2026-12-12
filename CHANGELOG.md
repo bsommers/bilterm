@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (focus dimming)
+- Focus dimming: every pane except the focused one (tiled, stacked and floating) is drawn dimmed, and the drawer dims the rows of sessions other than the active one. Render-time only; terminal state, scrollback and PTY traffic are untouched. Config `[ui] dim_inactive_panes` (default true), `dim_strength` (0-100, default 38), `dim_inactive_sessions` (default true), `session_dim_strength` (default 20), `side_window_dim_strength` (default 12, unfocused floating side windows, follows `dim_inactive_panes`); runtime `:dim [panes|sessions|side] [on|off|toggle|<0-100>]` (`Action::Dim`). A lone pane is never dimmed. Truecolor text blends toward the background; 16/256-colour text uses the terminal's dim attribute. Inline images (sixel/kitty/pixel canvas) are not dimmed.
+
 ### Fixed (second restore trial)
 - A live transfer (a quit's hand-off to a `kept-*` host, reattaching from it, `daemon restart --live`) now carries each pane's typed command and agent conversation id. Before, the next quit after a reattach wrote no commands and a later reboot resumed nothing.
 - `bilterm ctl wm.command ":quit"` (and the other RPC colon commands) now ends the foreground UI when the command answers `quit`; it used to report quit and stay open.
