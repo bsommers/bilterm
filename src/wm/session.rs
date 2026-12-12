@@ -93,6 +93,9 @@ pub struct SavedPaneState {
     /// Set for browser windows (BW1): the page URL; no shell is spawned on restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser: Option<crate::wm::browser_window::SavedBrowser>,
+    /// Semantic-addressing alias (`:alias`); absent in older files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
 }
 
 /// Newest session file format this build writes and understands.
@@ -472,6 +475,7 @@ impl WindowManager {
                     agent_name: self.agent_mail.name_for_pane(p.id()).map(str::to_string),
                     agent_name_auto: self.agent_mail.is_auto(p.id()),
                     browser: Self::saved_browser(p),
+                    alias: p.alias().map(str::to_string),
                 }
             })
             .collect();

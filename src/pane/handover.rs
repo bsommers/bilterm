@@ -63,6 +63,9 @@ pub struct PaneBundle {
     /// Agent-mailbox name (absent from senders that predate default pane names).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mail_name: Option<super::PaneMailName>,
+    /// Semantic-addressing alias (absent from older senders).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
 }
 
 impl CompositePane {
@@ -106,6 +109,7 @@ impl CompositePane {
             tracked_cwd: self.tracked_cwd.clone(),
             replay: self.vt.export_replay(),
             mail_name: self.mail_name.clone(),
+            alias: self.alias.clone(),
         }
     }
 
@@ -125,6 +129,7 @@ impl CompositePane {
         pane.shell_args = b.shell_args.clone();
         pane.tracked_cwd = b.tracked_cwd.clone();
         pane.mail_name = b.mail_name.clone();
+        pane.alias = b.alias.clone();
         pane.vt.process(&b.replay);
         let _ = pane.vt.take_query_responses();
         pane.restore_persisted_history();
