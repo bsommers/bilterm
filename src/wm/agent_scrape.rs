@@ -45,21 +45,24 @@ pub struct Conversation {
     pub cwd: Option<String>,
 }
 
-/// Each claimant's candidate is the newest conversation of its agent (and directory) created at
-/// or after its start; a candidate named by more than one pane is given to none. Ids in `taken`
+/// A claimant is given an id only when exactly one conversation of its agent was created at or
+/// after its start in that claimant's directory. A file with no directory (agy) matches nothing.
+/// Two files in the window, or the same id claimed by two panes, assign nothing. Ids in `taken`
 /// already belong to a pane.
 pub fn assign(claimants: &[Claimant], found: &BTreeMap<String, Vec<Conversation>>, taken: &BTreeSet<String>) -> Vec<(PaneId, String)> {
     let mut claims: BTreeMap<(&str, &str), Vec<PaneId>> = BTreeMap::new();
     for c in claimants {
-        let newest = found
+        let matches: Vec<&Conversation> = found
             .get(&c.agent)
             .into_iter()
             .flatten()
-            .filter(|v| v.created_ms >= c.started_ms && v.cwd.as_deref().is_none_or(|d| d == c.cwd))
-            .max_by_key(|v| (v.created_ms, &v.id));
-        if let Some(v) = newest {
-            claims.entry((c.agent.as_str(), v.id.as_str())).or_default().push(c.pane);
+            .filter(|v| v.created_ms >= c.started_ms && v.cwd.as_deref() == Some(c.cwd.as_str()))
+            .collect();
+        if matches.len() != 1 {
+            continue;
         }
+        let v = matches[0];
+        claims.entry((c.agent.as_str(), v.id.as_str())).or_default().push(c.pane);
     }
     claims
         .into_iter()

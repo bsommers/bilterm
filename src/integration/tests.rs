@@ -73,7 +73,9 @@ fn install_merges_is_idempotent_and_uninstall_restores() {
 fn key_order_and_symlinked_settings_survive() {
     let home = tempfile::tempdir().unwrap();
     let d = dirs(home.path());
-    let real = home.path().join("dotfiles.json");
+    let real_dir = home.path().join("dotfiles");
+    std::fs::create_dir_all(&real_dir).unwrap();
+    let real = real_dir.join("settings.json");
     std::fs::write(&real, FOREIGN).unwrap();
     std::fs::create_dir_all(&d.claude).unwrap();
     std::os::unix::fs::symlink(&real, d.claude.join("settings.json")).unwrap();
@@ -81,6 +83,19 @@ fn key_order_and_symlinked_settings_survive() {
     assert!(std::fs::symlink_metadata(d.claude.join("settings.json")).unwrap().file_type().is_symlink());
     let t = text(&real);
     assert!(t.find("zeta").unwrap() < t.find("hooks").unwrap() && t.find("hooks").unwrap() < t.find("alpha").unwrap(), "{t}");
+}
+
+#[test]
+fn a_symlink_to_a_non_settings_file_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let d = dirs(home.path());
+    let bashrc = home.path().join(".bashrc");
+    std::fs::write(&bashrc, "export KEEP=1\n").unwrap();
+    std::fs::create_dir_all(&d.claude).unwrap();
+    std::os::unix::fs::symlink(&bashrc, d.claude.join("settings.json")).unwrap();
+    let (out, code) = run(&args(&["install", "claude"]), &d);
+    assert_ne!(code, 0, "{out}");
+    assert_eq!(text(&bashrc), "export KEEP=1\n");
 }
 
 #[test]

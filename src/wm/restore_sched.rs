@@ -72,7 +72,7 @@ impl LaunchClass {
 }
 
 const SHELLS: &[&str] = &["sh", "bash", "zsh", "fish", "dash", "ksh", "nu", "pwsh", "powershell", "cmd"];
-const WATCHERS: &[&str] = &["htop", "top", "btop", "less", "more", "vim", "nvim", "vi", "nano", "watch", "glances"];
+const WATCHERS: &[&str] = &["htop", "top", "btop", "less", "more", "vim", "nvim", "vi", "nano", "glances"];
 const GUI_APPS: &[&str] = &["code", "firefox", "chromium", "google-chrome", "gimp", "xdg-open", "open", "evince"];
 const WRAPPERS: &[&str] = &["env", "command", "exec", "nohup", "time", "sudo", "doas", "nice"];
 
@@ -93,15 +93,70 @@ pub fn program_of(cmd: &str) -> String {
     String::new()
 }
 
+fn word_base(word: &str) -> String {
+    let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    base.strip_suffix(".exe").unwrap_or(base).to_ascii_lowercase()
+}
+
+fn is_assign_word(word: &str) -> bool {
+    word.contains('=') && !word.starts_with('-') && !word.starts_with('/')
+}
+
+/// A shell argument that runs something (`-c`, a script, `--command`), rather than a login flag.
+fn shell_arg_is_payload(word: &str) -> bool {
+    if let Some(rest) = word.strip_prefix("--") {
+        if rest.is_empty() {
+            return false;
+        }
+        let name = rest.split('=').next().unwrap_or(rest);
+        return !matches!(name, "login" | "interactive" | "noprofile" | "norc" | "no-rcs" | "no-globalrcs");
+    }
+    if let Some(cluster) = word.strip_prefix('-') {
+        return cluster.is_empty() || cluster.chars().any(|c| !matches!(c, 'i' | 'l' | 's' | 'f'));
+    }
+    true
+}
+
+/// `bash -c …`, `zsh -lic …`, and `bash script.sh` run a payload. Bare shells and login shells do not.
+fn shell_carries_payload(cmd: &str) -> bool {
+    let mut at_shell = false;
+    for word in cmd.split_whitespace() {
+        if !at_shell {
+            if is_assign_word(word) {
+                continue;
+            }
+            let base = word_base(word);
+            if WRAPPERS.contains(&base.as_str()) || base.starts_with('-') {
+                continue;
+            }
+            if !SHELLS.contains(&base.as_str()) {
+                return false;
+            }
+            at_shell = true;
+            continue;
+        }
+        if shell_arg_is_payload(word) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Classifies a typed command line.
 pub fn classify(cmd: &str) -> LaunchClass {
     let cmd = cmd.trim();
-    let prog = program_of(cmd);
-    if prog.is_empty() || SHELLS.contains(&prog.as_str()) {
+    if cmd.is_empty() {
         return LaunchClass::Shell;
     }
     // Compound lines can run anything: never a known-safe class.
     if cmd.contains(['|', ';', '&', '>', '<', '`', '$', '\n']) {
+        return LaunchClass::Other;
+    }
+    let prog = program_of(cmd);
+    if prog.is_empty() || (SHELLS.contains(&prog.as_str()) && !shell_carries_payload(cmd)) {
+        return LaunchClass::Shell;
+    }
+    if SHELLS.contains(&prog.as_str()) {
         return LaunchClass::Other;
     }
     if crate::wm::agent_registry::by_program(&prog).is_some() {
@@ -137,16 +192,43 @@ pub fn ssh_host(cmd: &str) -> Option<String> {
     None
 }
 
+/// `429` as its own number (`HTTP 429`), not a digit inside a larger one (`14290`).
+fn has_status_429(text: &str) -> bool {
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i + 3 <= b.len() {
+        if &b[i..i + 3] == b"429" {
+            let before = i > 0 && b[i - 1].is_ascii_digit();
+            let after = i + 3 < b.len() && b[i + 3].is_ascii_digit();
+            if !before && !after {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Output that means the provider is throttling (HTTP 429, rate limit, overloaded).
 pub fn looks_like_backpressure(text: &str) -> bool {
     let t = text.to_ascii_lowercase();
-    t.contains("429")
+    has_status_429(&t)
         || t.contains("overloaded")
         || t.contains("too many requests")
         || t.contains("rate limit")
         || t.contains("rate-limit")
         || t.contains("ratelimit")
         || t.contains("rate_limit")
+}
+
+/// Text that appeared after `before`. A suffix when the screen only grew; otherwise the lines a
+/// redraw replaced. Empty when `after` is unchanged.
+pub fn fresh_text(before: &str, after: &str) -> String {
+    if let Some(rest) = after.strip_prefix(before) {
+        return rest.to_string();
+    }
+    let old: std::collections::BTreeSet<&str> = before.lines().collect();
+    after.lines().filter(|l| !old.contains(l)).collect::<Vec<_>>().join("\n")
 }
 
 /// Pacing budget of one class.
@@ -305,6 +387,8 @@ struct Job {
     launched_ms: u64,
     first_output_ms: Option<u64>,
     last_output_ms: u64,
+    /// An agent slot stays quiet until a real foreground program is seen (shell echo does not count).
+    fg_seen: bool,
     pressure_seen: bool,
     retry: RestartState,
 }
@@ -400,6 +484,7 @@ impl RestoreScheduler {
                 launched_ms: 0,
                 first_output_ms: None,
                 last_output_ms: 0,
+                fg_seen: false,
                 pressure_seen: false,
                 retry: RestartState::default(),
             },
@@ -553,11 +638,23 @@ impl RestoreScheduler {
         ok.then(|| self.start(pane, now_ms, false))
     }
 
-    /// Output arrived on `pane`.
+    /// A program other than the shell is in front on `pane`. Agent quiet-time starts only after this.
+    pub fn note_foreground(&mut self, pane: PaneId) {
+        if let Some(j) = self.jobs.get_mut(&pane)
+            && j.state == JobState::Starting
+        {
+            j.fg_seen = true;
+        }
+    }
+
+    /// Output arrived on `pane`. Agent echo while the shell is still in front does not arm the timer.
     pub fn note_output(&mut self, pane: PaneId, now_ms: u64) {
         if let Some(j) = self.jobs.get_mut(&pane)
             && j.state == JobState::Starting
         {
+            if j.class == LaunchClass::Agent && !j.fg_seen {
+                return;
+            }
             j.first_output_ms.get_or_insert(now_ms);
             j.last_output_ms = now_ms;
         }
@@ -651,6 +748,7 @@ impl RestoreScheduler {
             j.launched_ms = now_ms;
             j.first_output_ms = None;
             j.last_output_ms = now_ms;
+            j.fg_seen = false;
             j.pressure_seen = false;
             (j.class, j.spec.command.clone(), j.attempts)
         };
@@ -743,13 +841,11 @@ impl RestoreScheduler {
             if class == LaunchClass::Ssh && host.as_deref().is_some_and(|h| self.starting_on(h) >= SSH_PER_HOST) {
                 continue;
             }
-            if class != LaunchClass::Shell {
-                if inp.load_per_core.is_some_and(|l| l >= self.cfg.load_ceiling) {
-                    continue;
-                }
-                if inp.mem_available_mb.is_some_and(|m| m < 2 * self.mem_estimate(class)) {
-                    continue;
-                }
+            if inp.load_per_core.is_some_and(|l| l >= self.cfg.load_ceiling) {
+                continue;
+            }
+            if inp.mem_available_mb.is_some_and(|m| m < 2 * self.mem_estimate(class)) {
+                continue;
             }
             out.push(self.start(pane, inp.now_ms, true));
         }

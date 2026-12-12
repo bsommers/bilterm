@@ -84,6 +84,61 @@ fn cores() -> f64 {
     std::thread::available_parallelism().map_or(1.0, |n| n.get() as f64)
 }
 
+struct ProbeCache {
+    sample: SysSample,
+    uptime: Option<u64>,
+    btime: Option<u64>,
+}
+
+fn probe_slot() -> std::sync::Arc<std::sync::Mutex<ProbeCache>> {
+    static SLOT: std::sync::OnceLock<std::sync::Arc<std::sync::Mutex<ProbeCache>>> = std::sync::OnceLock::new();
+    SLOT.get_or_init(|| {
+        let slot = std::sync::Arc::new(std::sync::Mutex::new(ProbeCache { sample: SysSample::default(), uptime: None, btime: None }));
+        let bg = std::sync::Arc::clone(&slot);
+        let _ = std::thread::Builder::new().name("restore-probe".into()).spawn(move || {
+            loop {
+                let next = ProbeCache { sample: sample(), uptime: uptime_secs(), btime: read_btime() };
+                if let Ok(mut g) = bg.lock() {
+                    *g = next;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+        });
+        slot
+    })
+    .clone()
+}
+
+/// Boot time (Unix seconds) from `/proc/stat`, published by the probe thread.
+#[cfg(target_os = "linux")]
+fn read_btime() -> Option<u64> {
+    use std::io::Read;
+    let mut stat = String::new();
+    std::fs::File::open("/proc/stat").ok()?.take(1 << 20).read_to_string(&mut stat).ok()?;
+    stat.lines().find_map(|l| l.strip_prefix("btime "))?.trim().parse().ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_btime() -> Option<u64> {
+    None
+}
+
+/// Last load and memory sample. The first read can be empty (the gates stay open) until the
+/// probe thread has published; the UI tick never calls [`sample`] itself.
+pub fn cached_sample() -> SysSample {
+    probe_slot().lock().map(|g| g.sample).unwrap_or_default()
+}
+
+/// Last uptime sample, in seconds.
+pub fn cached_uptime() -> Option<u64> {
+    probe_slot().lock().ok().and_then(|g| g.uptime)
+}
+
+/// Last `btime` (Unix seconds), Linux only.
+pub fn cached_btime() -> Option<u64> {
+    probe_slot().lock().ok().and_then(|g| g.btime)
+}
+
 /// Reads the current load and available memory.
 pub fn sample() -> SysSample {
     #[cfg(target_os = "linux")]

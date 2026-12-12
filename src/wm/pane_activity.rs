@@ -89,14 +89,30 @@ impl WindowManager {
     }
 
     /// Scrape fallback (`agent_scrape`) for the panes no better source could name.
+    /// The directory walk runs on one background thread; this tick only collects claimants
+    /// and applies a result that has already arrived.
     fn scrape_agent_ids(&mut self, home: &std::path::Path, fgs: &HashMap<PaneId, Foreground>, now: std::time::Instant) {
+        if let Some(found) = self.restore_run.take_scrape() {
+            for (id, session_id) in found {
+                if let Some(p) = self.panes.get_mut(&id)
+                    && let Some(mut saved) = p.saved_agent().cloned()
+                    && saved.session_id.is_none()
+                {
+                    saved.session_id = Some(session_id);
+                    saved.id_source = IdSource::Scrape;
+                    p.set_saved_agent(Some(saved), now);
+                }
+            }
+        }
+        if self.restore_run.scrape_inflight() {
+            return;
+        }
         let mut claimants = Vec::new();
         let mut taken = std::collections::BTreeSet::new();
         for (&id, pane) in &self.panes {
             let Some(saved) = pane.saved_agent() else { continue };
-            // A pane already holding a scraped id keeps claiming, so a newer shared one is
-            // seen as ambiguous rather than handed to the other pane.
-            if saved.session_id.is_some() && saved.id_source != IdSource::Scrape {
+            // Any id already held, including one scraped earlier, is kept. Never overwritten.
+            if saved.session_id.is_some() {
                 taken.extend(saved.session_id.clone());
                 continue;
             }
@@ -108,18 +124,7 @@ impl WindowManager {
                 claimants.push(Claimant { pane: id, agent: saved.agent.clone(), cwd, started_ms });
             }
         }
-        if claimants.is_empty() {
-            return;
-        }
-        for (id, session_id) in agent_scrape::scrape(home, &claimants, &taken) {
-            if let Some(p) = self.panes.get_mut(&id)
-                && let Some(mut saved) = p.saved_agent().cloned()
-            {
-                saved.session_id = Some(session_id);
-                saved.id_source = IdSource::Scrape;
-                p.set_saved_agent(Some(saved), now);
-            }
-        }
+        self.restore_run.begin_scrape(home.to_path_buf(), claimants, taken);
     }
 
     fn badge_ascii(&self) -> bool {

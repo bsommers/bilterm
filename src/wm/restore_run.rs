@@ -2,7 +2,8 @@
 //! execute launches, show parked panes, and the `:restore` operations.
 //!
 //! The scheduler itself is pure (`restore_sched.rs`); everything that touches a pane lives here.
-//! "Ready" is PTY output quiet for 1.5 s after the first output, or a 25 s timeout.
+//! "Ready" is PTY output quiet for 1.5 s after the first output, or a 25 s timeout. An agent
+//! slot waits for a foreground program before that quiet time starts (shell echo does not count).
 
 use std::collections::BTreeSet;
 use std::time::Instant;
@@ -11,8 +12,8 @@ use super::agent_ident::valid_id;
 use super::agent_resume::resume_command;
 use super::restore_guard::BootGuard;
 use super::restore_sched::{
-    classify, looks_like_backpressure, program_of, Background, Inputs, JobSpec, JobState, Launch, LaunchClass, RestoreScheduler,
-    SchedConfig,
+    classify, fresh_text, looks_like_backpressure, program_of, Background, Inputs, JobSpec, JobState, Launch, LaunchClass,
+    RestoreScheduler, SchedConfig,
 };
 use super::session::SavedAgent;
 use super::restore_sys::SysSample;
@@ -78,6 +79,15 @@ impl RestoreEntry {
     }
 }
 
+/// Receiver for one conversation-directory walk. Debug so [`RestoreRunState`] can derive it.
+struct ScrapeRx(std::sync::mpsc::Receiver<Vec<(PaneId, String)>>);
+
+impl std::fmt::Debug for ScrapeRx {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("scrape")
+    }
+}
+
 /// Per-workspace restore state (one private field on [`WindowManager`]).
 #[derive(Debug)]
 pub struct RestoreRunState {
@@ -87,6 +97,10 @@ pub struct RestoreRunState {
     base: Instant,
     /// `output_seq` of each watched pane at its launch / last observation.
     seen_seq: std::collections::BTreeMap<PaneId, u64>,
+    /// Agent screen text at launch (and after each scan), so back-pressure sees only new output.
+    screen_at: std::collections::BTreeMap<PaneId, String>,
+    /// One in-flight conversation-directory walk. The UI tick only receives its result.
+    scrape_rx: Option<ScrapeRx>,
     /// Parked panes whose prompt holds the pre-typed command.
     pretyped: BTreeSet<PaneId>,
     sample: SysSample,
@@ -118,6 +132,46 @@ impl RestoreRunState {
     pub(super) fn agent_home(&self) -> Option<std::path::PathBuf> {
         self.home_override.clone().or_else(super::agent_ident::home_dir)
     }
+
+    /// A conversation walk is already running.
+    pub(super) fn scrape_inflight(&self) -> bool {
+        self.scrape_rx.is_some()
+    }
+
+    /// The finished walk, if the worker has sent it. `None` while it is still running.
+    pub(super) fn take_scrape(&mut self) -> Option<Vec<(PaneId, String)>> {
+        let got = self.scrape_rx.as_mut()?.0.try_recv();
+        match got {
+            Ok(v) => {
+                self.scrape_rx = None;
+                Some(v)
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.scrape_rx = None;
+                None
+            }
+        }
+    }
+
+    /// Starts one walk. A second call while one is running does nothing.
+    pub(super) fn begin_scrape(
+        &mut self,
+        home: std::path::PathBuf,
+        claimants: Vec<super::agent_scrape::Claimant>,
+        taken: std::collections::BTreeSet<String>,
+    ) {
+        if self.scrape_rx.is_some() || claimants.is_empty() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        if std::thread::Builder::new().name("agent-scrape".into()).spawn(move || {
+            let _ = tx.send(super::agent_scrape::scrape(&home, &claimants, &taken));
+        }).is_err() {
+            return;
+        }
+        self.scrape_rx = Some(ScrapeRx(rx));
+    }
 }
 
 impl Default for RestoreRunState {
@@ -127,6 +181,8 @@ impl Default for RestoreRunState {
             sessions: Vec::new(),
             base: Instant::now(),
             seen_seq: Default::default(),
+            screen_at: Default::default(),
+            scrape_rx: None,
             pretyped: BTreeSet::new(),
             sample: SysSample::default(),
             sample_at_ms: None,
@@ -252,12 +308,13 @@ impl WindowManager {
         if entries.is_empty() || mode == RestoreMode::Off {
             return;
         }
-        self.restore_enqueue_entries(entries, mode == RestoreMode::LayoutOnly || safe, false);
+        self.restore_enqueue_entries(entries, mode == RestoreMode::LayoutOnly, false, safe);
         self.restore_wave_begin(true);
     }
 
     /// Adds `entries` to the queue; `force` queues even classes that would be parked.
-    pub(super) fn restore_enqueue_entries(&mut self, entries: Vec<RestoreEntry>, park_all: bool, force: bool) {
+    /// `safe` (the previous run died mid-wave) queues bare shells and watchers and parks the rest.
+    pub(super) fn restore_enqueue_entries(&mut self, entries: Vec<RestoreEntry>, park_all: bool, force: bool, safe: bool) {
         let session = self.config.history_session.clone();
         let order: Vec<PaneId> = self.z_stack.order().iter().rev().copied().collect();
         for e in entries {
@@ -276,7 +333,17 @@ impl WindowManager {
                 visible: !self.z_stack.is_minimized(e.pane),
                 recency,
             };
-            let state = self.restore_run.sched.enqueue(spec, (park_all || e.park) && !force);
+            let class = classify(&e.command);
+            let park = if force {
+                false
+            } else if park_all || e.park {
+                true
+            } else if safe {
+                !matches!(class, LaunchClass::Shell | LaunchClass::Watcher)
+            } else {
+                false
+            };
+            let state = self.restore_run.sched.enqueue(spec, park);
             match &e.note {
                 Some(n) => self.restore_run.notes.insert(key, n.clone()),
                 None => self.restore_run.notes.remove(&key),
@@ -320,7 +387,7 @@ impl WindowManager {
             return SysSample::default();
         }
         if self.restore_run.sample_at_ms.is_none_or(|t| now_ms.saturating_sub(t) >= SAMPLE_EVERY_MS) {
-            self.restore_run.sample = super::restore_sys::sample();
+            self.restore_run.sample = super::restore_sys::cached_sample();
             self.restore_run.sample_at_ms = Some(now_ms);
         }
         self.restore_run.sample
@@ -330,7 +397,7 @@ impl WindowManager {
         let uptime = match self.restore_run.uptime_override {
             Some(u) => u,
             None if self.model_only_panes() => None,
-            None => super::restore_sys::uptime_secs(),
+            None => super::restore_sys::cached_uptime(),
         };
         self.restore_run.guard.holds(now_ms, uptime, load)
     }
@@ -388,9 +455,10 @@ impl WindowManager {
         let launches = {
             let mut inp = inp;
             if self.restore_guard_holds(now_ms, sys.load_per_core) {
-                // An unreachable load defers every launch but cheap shells, through the same gate.
+                // An unreachable load defers every launch, including shells, through the same gate.
                 inp.load_per_core = Some(f64::INFINITY);
             }
+            self.restore_note_rss();
             self.restore_run.sched.poll(&inp)
         };
         for l in launches {
@@ -400,24 +468,59 @@ impl WindowManager {
         changed
     }
 
+    /// Learns the resident size of agents that are starting or already up. A shell in front,
+    /// or a pane with no pid, leaves the class estimate unchanged.
+    fn restore_note_rss(&mut self) {
+        if self.model_only_panes() {
+            return;
+        }
+        let panes = self.restore_run.sched.panes_in(|s| matches!(s, JobState::Starting | JobState::Started));
+        for key in panes {
+            if self.restore_run.sched.class_of(key) != Some(LaunchClass::Agent) {
+                continue;
+            }
+            let Some(pane) = self.restore_pane(key) else { continue };
+            let fg = super::fg_probe::probe_foreground(pane);
+            if fg.shell {
+                continue;
+            }
+            let Some(pid) = fg.pid else { continue };
+            let Some(bytes) = crate::daemon::rss::rss_bytes_of(pid) else { continue };
+            let mb = bytes / (1024 * 1024);
+            if mb > 0 {
+                self.restore_run.sched.observe_rss_mb(LaunchClass::Agent, mb);
+            }
+        }
+    }
+
     /// Feeds output, back-pressure, exits and user-run parked commands into the scheduler.
     fn restore_observe(&mut self, now_ms: u64) -> bool {
         let mut changed = false;
         for pane in self.restore_run.sched.watch_list(now_ms) {
             let Some(p) = self.restore_pane(pane) else { continue };
             let seq = p.output_seq();
-            let screen = (self.restore_run.sched.class_of(pane) == Some(LaunchClass::Agent)
-                && self.restore_run.seen_seq.get(&pane).is_some_and(|old| *old != seq))
-            .then(|| p.screen_text());
+            let agent = self.restore_run.sched.class_of(pane) == Some(LaunchClass::Agent);
+            let prev = self.restore_run.seen_seq.get(&pane).copied();
+            let screen = (agent && prev.is_some_and(|old| old != seq)).then(|| p.screen_text());
             let moved = self.restore_run.seen_seq.insert(pane, seq).is_some_and(|old| old != seq);
             if moved {
+                // A shell still in front does not arm the quiet timer. A program does. When the
+                // foreground cannot be probed (headless, Windows, remote), output counts: there
+                // is no shell echo to tell apart from the agent.
+                if agent && self.restore_fg_state(pane) != Some(true) {
+                    self.restore_run.sched.note_foreground(pane);
+                }
                 self.restore_run.sched.note_output(pane, now_ms);
-                if screen.is_some_and(|s| looks_like_backpressure(&s))
-                    && self.restore_run.sched.note_pressure(pane, now_ms)
-                    && let Some(p) = self.restore_pane_mut(pane)
-                {
-                    p.set_status_message(Some("⏸ provider is rate limiting: agent restores paused (back-off)".to_string()));
-                    changed = true;
+                if let Some(after) = screen {
+                    let fresh = self.restore_run.screen_at.get(&pane).map(|before| fresh_text(before, &after)).unwrap_or_default();
+                    if looks_like_backpressure(&fresh)
+                        && self.restore_run.sched.note_pressure(pane, now_ms)
+                        && let Some(p) = self.restore_pane_mut(pane)
+                    {
+                        p.set_status_message(Some("⏸ provider is rate limiting: agent restores paused (back-off)".to_string()));
+                        changed = true;
+                    }
+                    self.restore_run.screen_at.insert(pane, after);
                 }
             }
             let exit = self.restore_pane(pane).and_then(|p| {
@@ -498,11 +601,16 @@ impl WindowManager {
             p.prompt_mut().set_text("");
         }
         let payload = format!("{}\n", l.command);
+        let agent = l.class == LaunchClass::Agent;
         match p.write_to_pty(payload.as_bytes()) {
             Ok(()) => {
                 let seq = p.output_seq();
+                let text = if agent { Some(p.screen_text()) } else { None };
                 let tag = if l.attempt > 1 { format!(" (try {})", l.attempt) } else { String::new() };
                 p.set_status_message(Some(format!("▶ restoring{tag}: {}", l.command)));
+                if let Some(text) = text {
+                    self.restore_run.screen_at.insert(l.pane, text);
+                }
                 self.restore_run.seen_seq.insert(l.pane, seq);
             }
             Err(e) => p.set_status_message(Some(format!("✖ restore of `{}` failed: {e}", l.command))),

@@ -28,7 +28,7 @@ Any number of named daemons run side by side. Without `-l/--listen`, each named 
 Manage them from the shell (works with no daemon running, and for daemons started by hand):
 ```bash
 bilterm daemon list [--json]            # NAME / STATUS / PID / VERSION / SOCKET of every daemon
-bilterm daemon start [NAME] [--host-ptys]  # start NAME in the background (no-op if already running)
+bilterm daemon start [NAME] [--host-ptys]  # start NAME in the background (no-op if already running) ; a bare NAME main starts as a session host (PTYs, attach)
 bilterm daemon new [NAME] [--host-ptys] [--json]  # create a NEW daemon; no NAME = first free daemon-N (printed); existing NAME refused
 bilterm daemon status [NAME] [--json]   # exit 0 when running, 3 when stopped or crashed
 bilterm daemon stop [NAME] [--force]    # SIGTERM (SIGKILL with --force)

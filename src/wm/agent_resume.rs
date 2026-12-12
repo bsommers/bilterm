@@ -172,6 +172,13 @@ fn is_env_assign(w: &str) -> bool {
     w.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !k.starts_with(|c: char| c.is_ascii_digit()))
 }
 
+const WRAPPERS: &[&str] = &["env", "command", "exec", "nohup", "time", "sudo", "doas", "nice"];
+
+fn word_base(word: &str) -> String {
+    let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    base.strip_suffix(".exe").unwrap_or(base).to_ascii_lowercase()
+}
+
 fn parse(a: &Adapter, typed: &str) -> Option<Parsed> {
     let words = split_words(typed.trim())?;
     let mut it = words.into_iter().peekable();
@@ -179,7 +186,27 @@ fn parse(a: &Adapter, typed: &str) -> Option<Parsed> {
     while it.peek().is_some_and(|w| is_env_assign(w)) {
         prefix.push(it.next()?);
     }
-    let program = it.next()?;
+    // Wrappers (`env`, `exec`, `sudo`) are not the agent. A following dash-word is the wrapper's
+    // flag; a following plain word that is not the agent (`sudo -u user claude`) cannot be rebuilt.
+    let program = loop {
+        let w = it.next()?;
+        if is_env_assign(&w) {
+            prefix.push(w);
+            continue;
+        }
+        let base = word_base(&w);
+        if WRAPPERS.contains(&base.as_str()) {
+            while it.peek().is_some_and(|n| n.starts_with('-')) {
+                it.next();
+            }
+            continue;
+        }
+        let known = crate::wm::agent_registry::by_program(&base);
+        if base == a.id || known.is_some_and(|k| k.id == a.id) {
+            break w;
+        }
+        return None;
+    };
     let mut kept: Vec<String> = Vec::new();
     let mut unresumable = false;
     let mut first_positional = true;

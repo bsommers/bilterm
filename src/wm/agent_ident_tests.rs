@@ -31,7 +31,9 @@ fn id_validation_is_strict() {
 fn claude_pidfile_is_matched_by_pid_and_start() {
     let t = claude_file(133_919, UUID, "683873");
     assert_eq!(parse_claude_pidfile(&t, 133_919, Some(683_873)).as_deref(), Some(UUID));
-    assert_eq!(parse_claude_pidfile(&t, 133_919, None).as_deref(), Some(UUID), "unknown start cannot disprove");
+    assert_eq!(parse_claude_pidfile(&t, 133_919, None), None, "an unknown foreground start is not a match");
+    let no_start = format!(r#"{{"pid":133919,"sessionId":"{UUID}"}}"#);
+    assert_eq!(parse_claude_pidfile(&no_start, 133_919, Some(683_873)), None, "a pidfile without procStart is ignored");
     // Pid reuse: same pid, different process start.
     assert_eq!(parse_claude_pidfile(&t, 133_919, Some(999_999)), None);
     // A file that belongs to another pid.
@@ -68,7 +70,8 @@ fn grok_registry_picks_the_entry_of_the_foreground_pid() {
       {"session_id":"ac7a9043-6092-4efc-a7ad-28290e0947af","pid":2603664,"pid_start":38026681,"cwd":"/b","opened_at":"2026-12-01T22:45:11Z"}
     ]"#;
     assert_eq!(parse_grok_active(t, 2_603_664, Some(38_026_681)).as_deref(), Some("ac7a9043-6092-4efc-a7ad-28290e0947af"));
-    assert_eq!(parse_grok_active(t, 3_472_249, None).as_deref(), Some("472103c0-40e3-46d6-8252-693d6a9ab7e6"));
+    assert_eq!(parse_grok_active(t, 3_472_249, None), None, "an unknown foreground start is not a match");
+    assert_eq!(parse_grok_active(t, 3_472_249, Some(37_681_389)).as_deref(), Some("472103c0-40e3-46d6-8252-693d6a9ab7e6"));
     // pid reuse: right pid, wrong start.
     assert_eq!(parse_grok_active(t, 2_603_664, Some(1)), None);
     // Unknown pid, object instead of array, garbage.
@@ -76,8 +79,8 @@ fn grok_registry_picks_the_entry_of_the_foreground_pid() {
     assert_eq!(parse_grok_active(r#"{"pid":7}"#, 7, None), None);
     assert_eq!(parse_grok_active("###", 7, None), None);
     // The same pid twice with different ids is ambiguous.
-    let dup = r#"[{"session_id":"aaaaaaaa-1","pid":5},{"session_id":"bbbbbbbb-2","pid":5}]"#;
-    assert_eq!(parse_grok_active(dup, 5, None), None);
+    let dup = r#"[{"session_id":"aaaaaaaa-1","pid":5,"pid_start":9},{"session_id":"bbbbbbbb-2","pid":5,"pid_start":9}]"#;
+    assert_eq!(parse_grok_active(dup, 5, Some(9)), None);
     // An invalid id never leaks through.
     let bad = r#"[{"session_id":"x y;z","pid":5}]"#;
     assert_eq!(parse_grok_active(bad, 5, None), None);
@@ -85,6 +88,10 @@ fn grok_registry_picks_the_entry_of_the_foreground_pid() {
 
 #[test]
 fn argv_ids_per_agent() {
+    assert_eq!(id_from_argv("codex", &args(&["codex", "resume", UUID])).as_deref(), Some(UUID));
+    assert_eq!(id_from_argv("codex", &args(&["codex", "--model", "o3", "resume", UUID])).as_deref(), Some(UUID));
+    assert_eq!(id_from_argv("codex", &args(&["codex", "resume", "--last"])), None);
+    assert_eq!(id_from_argv("codex", &args(&["codex"])), None);
     assert_eq!(id_from_argv("agy", &args(&["agy", "--conversation", UUID])).as_deref(), Some(UUID));
     assert_eq!(id_from_argv("agy", &args(&["agy", "-r", UUID])).as_deref(), Some(UUID));
     assert_eq!(id_from_argv("agy", &args(&["agy", &format!("--conversation={UUID}")])).as_deref(), Some(UUID));
@@ -96,7 +103,6 @@ fn argv_ids_per_agent() {
     assert_eq!(id_from_argv("claude", &args(&["claude", "--resume"])), None);
     assert_eq!(id_from_argv("claude", &args(&["claude", "--resume", "latest"])), None, "not an id");
     assert_eq!(id_from_argv("claude", &args(&["claude", "--resume", "a;b;c;d;e;f;g"])), None);
-    assert_eq!(id_from_argv("codex", &args(&["codex", "resume", UUID])), None);
     // The last valid occurrence wins.
     let two = args(&["agy", "-r", "11111111-aaaa", "--conversation", UUID]);
     assert_eq!(id_from_argv("agy", &two).as_deref(), Some(UUID));
@@ -133,12 +139,11 @@ fn identify_reads_pidfiles_under_a_fake_home() {
     // A pidfile beats argv.
     let both = identify("claude", &fg(4242, Some(777), &["claude", "--resume", "other-id-1234"]), home.path()).unwrap();
     assert_eq!(both.session_id, UUID);
-    // Pid reuse (Linux compares the start): falls back to argv, then to nothing.
-    if cfg!(target_os = "linux") {
-        assert_eq!(identify("claude", &fg(4242, Some(1), &["claude"]), home.path()), None);
-        let a = identify("claude", &fg(4242, Some(1), &["claude", "--resume", "other-id-1234"]), home.path()).unwrap();
-        assert_eq!((a.session_id.as_str(), a.source), ("other-id-1234", IdSource::Argv));
-    }
+    // Pid reuse, or a file with no start: the pidfile is ignored. Argv still applies.
+    assert_eq!(identify("claude", &fg(4242, Some(1), &["claude"]), home.path()), None);
+    assert_eq!(identify("claude", &fg(4242, None, &["claude"]), home.path()), None);
+    let a = identify("claude", &fg(4242, Some(1), &["claude", "--resume", "other-id-1234"]), home.path()).unwrap();
+    assert_eq!((a.session_id.as_str(), a.source), ("other-id-1234", IdSource::Argv));
     // The shell in front, or no pid: nothing.
     let mut shell = fg(4242, Some(777), &[]);
     shell.shell = true;
