@@ -66,7 +66,11 @@ pub(super) fn dispatch_side_window_key(wm: &mut WindowManager, key: KeyEvent) ->
 /// Routes one pointer event through the window manager, then settles keyboard ownership: a window
 /// focused by the press becomes the only owner.
 pub fn handle_wm_mouse_event(wm: &mut WindowManager, mouse: MouseEvent, screen_area: Rect) -> Result<AppAction> {
+    let on_overlay = super::overlay_capture::press_on_overlay(wm, mouse, screen_area);
     let result = super::mouse::route_wm_mouse_event(wm, mouse, screen_area);
+    if on_overlay {
+        super::mouse_focus::mark_focus_click(wm);
+    }
     wm.settle_keyboard_owner();
     result
 }

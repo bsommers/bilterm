@@ -390,6 +390,12 @@ pub(super) fn handle_wm_modal_key(
         return Ok(Some(action));
     }
 
+    if matches!(wm.modal(), crate::wm::Modal::None)
+        && let Some(action) = super::overlay_capture::swallow_held_plain_key(wm, key)
+    {
+        return Ok(Some(action));
+    }
+
     if let Some(action) = super::link_mouse::handle_link_banner_key(wm, key)? {
         return Ok(Some(action));
     }

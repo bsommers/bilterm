@@ -5,6 +5,11 @@ All notable changes to **Bilterm** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Input containment (`INPUT-C1`): the topmost visible overlay captures mouse, paste and keys, and nothing aimed at it reaches a pane drawn below. Root cause: pointer routing was a chain of per-window handlers that each hit-tested their own rect, so anything a handler did not claim (the part of Help, Palette, the menubar dropdown, the rename dialog, MCP and the side windows that no row or chip owned), and the drag/release after a press that closed an overlay, fell through to the panes; paste ignored overlays entirely (and the quick terminal pasted into the editor or browser under it); side windows that held the keyboard let unhandled keys and Ctrl chords through to the pane; broadcast Enter in the quick terminal fanned out to every pane. One rule now sits at the shared layer (`src/input/overlay_capture.rs`): unclaimed pointer events on an overlay and the tail of a press that landed on one are swallowed, paste follows the keyboard owner, `dispatch_pane_key` (the single exit to a pane) refuses keys while a window holds the keyboard, and the quick terminal is not part of broadcast. Tests: `input::containment_tests` (every overlay x mouse down/up/drag/wheel, paste, key, over a raw-mode child, the prompt and an editor).
+
 ## [3.7.0] - 2026-12-06
 
 Session UX wave 1 plus the thin GUI, live host upgrade and agent badges. Decisions for this release: the wave-1 features are on by default (the tray and GROUPS window stay inert until used); the chat bridge stays opt-in (`chat-bridge` feature, not in release binaries); the thin-GUI default flip is deferred until an opt-in soak (`gui_ui_mode` stays empty = in-process GUI); Windows archives ship with the new windows marked unverified on a real display.

@@ -45,6 +45,7 @@ pub mod modal;
 pub mod mouse;
 pub mod mouse_media;
 mod mouse_focus;
+mod overlay_capture;
 pub mod mouse_select;
 mod url_mouse;
 mod scrollbar_mouse;
@@ -653,6 +654,9 @@ pub fn handle_wm_paste_event(wm: &mut WindowManager, pasted_text: &str) -> Resul
     if let Some(action) = agents_window::handle_agents_window_paste(wm, pasted_text) {
         return Ok(action);
     }
+    if let Some(res) = overlay_capture::capture_paste(wm, pasted_text) {
+        return res;
+    }
     if let Some(action) = browser_keys::handle_browser_paste(wm, pasted_text).or_else(|| editor_keys::handle_editor_paste(wm, pasted_text)) {
         return Ok(action);
     }
@@ -823,6 +827,14 @@ pub fn handle_wm_key_event(wm: &mut WindowManager, raw_key: KeyEvent) -> Result<
 }
 
 fn dispatch_pane_key(wm: &mut WindowManager, key: KeyEvent) -> Result<AppAction> {
+    // The single exit from key routing to a pane: a window that holds the keyboard keeps the key.
+    // F-keys and Alt chords stay: they are pane-level shortcuts (F4 prompt mode, F3 hints), not input.
+    if !wm.keyboard_owner().is_pane()
+        && !matches!(key.code, KeyCode::F(_))
+        && !key.modifiers.contains(KeyModifiers::ALT)
+    {
+        return Ok(AppAction::Handled);
+    }
     let smart = wm.config().smart_ctrl_v_paste;
     let images = wm.config().clipboard.images.settings();
     let km = wm.keymap();
@@ -863,7 +875,8 @@ fn handle_wm_enter_submission(
             };
         }
 
-        if wm.is_broadcast_input() && !wm.active_pane().is_read_only() {
+        // Broadcast fans out over workspace panes; the quick terminal is an overlay and submits to itself.
+        if wm.is_broadcast_input() && !wm.is_quick_terminal_visible() && !wm.active_pane().is_read_only() {
             let submitted = wm.active_pane_mut().prompt_mut().take_submission();
             wm.broadcast_command(&submitted)?;
             return Ok(Some(AppAction::Handled));
@@ -965,5 +978,7 @@ fn handle_pane_alt_or_fkey_shortcut(
     Ok(None)
 }
 
+#[cfg(test)]
+mod containment_tests;
 #[cfg(test)]
 mod tests;

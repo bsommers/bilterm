@@ -1,0 +1,352 @@
+//! Input containment (`INPUT-C1`): nothing aimed at the topmost overlay (mouse, paste, key) may
+//! reach a surface drawn below it. One matrix covers every overlay.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::Rect;
+
+use super::{handle_wm_key_event, handle_wm_mouse_event, handle_wm_paste_event};
+use crate::action::Action;
+use crate::pane::{CompositePane, PaneId};
+use crate::wm::keyboard_focus::KeyboardOwner;
+use crate::wm::quick_terminal::{QuickOp, QuickPreset};
+use crate::wm::{WindowManager, rect_contains};
+
+const SCREEN: Rect = Rect { x: 0, y: 0, width: 160, height: 48 };
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Below {
+    /// A full-screen child with SGR mouse tracking: any leaked byte shows in `last_pty_write`.
+    RawChild,
+    /// The floating prompt: a leaked paste or key shows in its text.
+    Prompt,
+    /// A focused editor window: a leaked paste or key shows in its buffer.
+    Editor,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Overlay {
+    Quick,
+    QuickFull,
+    Drawer,
+    McpUnpinned,
+    McpPinned,
+    Help,
+    Inspector,
+    Version,
+    Palette,
+    Find,
+    Menubar,
+    ExitGuard,
+    Rename,
+    Window(KeyboardOwner),
+}
+
+const OVERLAYS: [Overlay; 26] = {
+    use KeyboardOwner as K;
+    use Overlay::{Window as W, *};
+    [
+        Quick, QuickFull, Drawer, McpUnpinned, McpPinned, Help, Inspector, Version, Palette, Find, Menubar,
+        ExitGuard, Rename, W(K::AgentsWindow), W(K::AgentsList), W(K::SessionMap), W(K::Clipboard),
+        W(K::TrafficMonitor), W(K::CommandWindow), W(K::ScriptStudio), W(K::Fonts), W(K::Daemon),
+        W(K::AgentsHud), W(K::GroupView), W(K::Tray), Quick,
+    ]
+};
+
+fn open(wm: &mut WindowManager, overlay: Overlay) -> Option<Rect> {
+    let ws = wm.shell_layout(SCREEN).workspace;
+    let rect = match overlay {
+        Overlay::Quick => {
+            wm.apply(Action::QuickTerminal(QuickOp::Show)).unwrap();
+            Some(wm.quick_terminal().overlay_rect(ws))
+        }
+        Overlay::QuickFull => {
+            wm.apply(Action::QuickTerminal(QuickOp::Size(QuickPreset::Full))).unwrap();
+            Some(wm.quick_terminal().overlay_rect(ws))
+        }
+        Overlay::Drawer => {
+            assert!(wm.take_keyboard(KeyboardOwner::Drawer) || { wm.toggle_drawer(); true });
+            wm.take_keyboard(KeyboardOwner::Drawer);
+            wm.drawer_rect(ws)
+        }
+        Overlay::McpUnpinned | Overlay::McpPinned => {
+            run(wm, ":mcp");
+            wm.mcp_console_mut().set_pinned(matches!(overlay, Overlay::McpPinned));
+            wm.mcp_console_mut().focused = true;
+            wm.mcp_console().panel_rect(ws)
+        }
+        Overlay::Help => {
+            wm.toggle_help();
+            wm.active_modal_rect(ws)
+        }
+        Overlay::Inspector => {
+            wm.toggle_inspector();
+            wm.active_modal_rect(ws)
+        }
+        Overlay::Version => {
+            run(wm, ":version");
+            wm.active_modal_rect(ws)
+        }
+        Overlay::Palette => {
+            wm.toggle_palette();
+            wm.active_modal_rect(ws)
+        }
+        Overlay::Find => {
+            run(wm, ":find history");
+            wm.active_modal_rect(ws)
+        }
+        Overlay::Menubar => {
+            wm.set_menubar_open_category(Some(0));
+            Some(crate::ui::modals::menubar_dropdown_rect(0, ws))
+        }
+        Overlay::ExitGuard => {
+            wm.open_exit_guard("test");
+            Some(wm.active_modal_rect(ws).unwrap_or(ws))
+        }
+        Overlay::Rename => {
+            wm.open_window_rename_dialog(None);
+            Some(ws)
+        }
+        Overlay::Window(owner) => {
+            match owner {
+                KeyboardOwner::AgentsWindow => wm.open_agents_window(None),
+                KeyboardOwner::AgentsList => wm.open_agents_list(),
+                KeyboardOwner::SessionMap => wm.open_session_map(),
+                KeyboardOwner::Clipboard => run(wm, ":clipboard window"),
+                KeyboardOwner::TrafficMonitor => run(wm, ":traffic"),
+                KeyboardOwner::CommandWindow => wm.open_command_window(),
+                KeyboardOwner::ScriptStudio => wm.open_script_studio(),
+                KeyboardOwner::Fonts => wm.open_fonts_window(),
+                KeyboardOwner::Daemon => wm.open_daemon_window(),
+                KeyboardOwner::AgentsHud => run(wm, ":agents hud"),
+                KeyboardOwner::GroupView => run(wm, ":groupview"),
+                KeyboardOwner::Tray => {
+                    let target = Some(crate::wm::tray::TrayTarget::Window(1));
+                    wm.apply(Action::Tray(crate::wm::tray::TrayOp::Minimize { target })).unwrap();
+                }
+                _ => unreachable!(),
+            }
+            wm.take_keyboard(owner);
+            match owner {
+                KeyboardOwner::AgentsWindow => wm.agents_window_rect(ws),
+                KeyboardOwner::AgentsList => wm.agents_list_rect(ws),
+                KeyboardOwner::SessionMap => wm.session_map_rect(ws),
+                KeyboardOwner::Clipboard => wm.clipboard_window_rect(ws),
+                KeyboardOwner::TrafficMonitor => wm.traffic_monitor_rect(ws),
+                KeyboardOwner::CommandWindow => wm.command_window_rect(ws),
+                KeyboardOwner::ScriptStudio => wm.script_studio_rect(ws),
+                KeyboardOwner::Fonts => wm.fonts_window_rect(ws),
+                KeyboardOwner::Daemon => wm.daemon_window_rect(ws),
+                KeyboardOwner::AgentsHud => wm.agents_hud_rect(ws),
+                KeyboardOwner::GroupView => wm.group_view_rect(ws),
+                KeyboardOwner::Tray => wm.tray_strip_rect(ws),
+                _ => unreachable!(),
+            }
+        }
+    };
+    wm.settle_keyboard_owner();
+    rect
+}
+
+fn run(wm: &mut WindowManager, command: &str) {
+    let action = crate::colon_command::parse_colon_command(command).expect(command).unwrap();
+    wm.apply(action).unwrap();
+}
+
+/// Two side-by-side windows; returns the manager ready for an overlay to be opened on top.
+fn workspace(below: Below) -> WindowManager {
+    let mut wm = WindowManager::new_headless(SCREEN.width, SCREEN.height);
+    wm.config_mut().tray.enabled = Some(true);
+    wm.split_focused(crate::wm::split_tree::SplitDirection::Vertical).unwrap();
+    wm.resize_all(SCREEN).unwrap();
+    for id in pane_ids(&wm) {
+        if below == Below::Editor {
+            wm.focus_and_raise(id);
+            run(&mut wm, ":edit");
+        }
+        let pane = wm.pane_mut(id).unwrap();
+        for i in 0..200 {
+            pane.process_pty_output(format!("line {i}\r\n").as_bytes());
+        }
+        if below == Below::RawChild {
+            pane.process_pty_output(b"\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1006h");
+            pane.refresh_line_discipline();
+        }
+    }
+    wm
+}
+
+fn pane_ids(wm: &WindowManager) -> Vec<PaneId> {
+    wm.compute_workspace_rects(wm.shell_layout(SCREEN).workspace).iter().map(|(id, _)| *id).collect()
+}
+
+/// Everything an event could change in a window below the overlay.
+fn fingerprint(pane: &CompositePane) -> String {
+    format!(
+        "pty={:?} prompt={:?} copy=({},{:?},{},{}) scroll={} editor={:?} paste={:?}",
+        pane.last_pty_write(),
+        pane.prompt().text(),
+        pane.copy_mode().active,
+        pane.copy_mode().anchor,
+        pane.copy_mode().cursor_row,
+        pane.copy_mode().cursor_col,
+        pane.vt().scrollback_offset(),
+        pane.editor().map(|e| e.buf.text()),
+        pane.pending_unsafe_paste(),
+    )
+}
+
+fn below_state(wm: &WindowManager, ids: &[PaneId]) -> Vec<String> {
+    ids.iter().filter_map(|id| wm.pane(*id).map(fingerprint)).collect()
+}
+
+fn mouse(wm: &mut WindowManager, kind: MouseEventKind, (column, row): (u16, u16)) {
+    let ev = MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE };
+    handle_wm_mouse_event(wm, ev, SCREEN).unwrap();
+}
+
+/// Points well inside the overlay, away from its title row and borders (their chips act on the
+/// overlay itself and may legitimately close it).
+fn inner_points(rect: Rect) -> Vec<(u16, u16)> {
+    let at = |fx: u16, fy: u16| (rect.x + rect.width * fx / 10, rect.y + (rect.height * fy / 10).max(1));
+    vec![at(3, 5), at(7, 5), at(5, 7)]
+}
+
+fn check(below: Below, overlay: Overlay, what: &str, send: impl Fn(&mut WindowManager, Rect)) -> Option<String> {
+    let mut wm = workspace(below);
+    let ids = pane_ids(&wm);
+    let rect = open(&mut wm, overlay)?;
+    // The tray overlay minimizes window 1 by design; watch what is left.
+    let (before, top) = (below_state(&wm, &ids), wm.active_pane_id());
+    send(&mut wm, rect);
+    // A click on a palette row runs that entry, which may legitimately type into the active pane.
+    // Enter in the palette or the command window likewise runs the selected entry.
+    let runs_entry = matches!(overlay, Overlay::Palette | Overlay::Window(KeyboardOwner::CommandWindow));
+    if runs_entry && (what.contains("click") || what.contains("Enter")) {
+        return None;
+    }
+    let after = below_state(&wm, &ids);
+    if before != after {
+        let diff = before.iter().zip(&after).find(|(a, b)| a != b);
+        return Some(format!("{below:?}/{overlay:?}/{what}: pane below changed {diff:?}"));
+    }
+    // By design these overlays act on a pane they list: an AGENTS / MCP row click jumps to it and the
+    // HUD's `z` zooms it. Only the focus may move; nothing is typed into it.
+    let jumps = matches!(
+        overlay,
+        Overlay::Window(KeyboardOwner::AgentsList | KeyboardOwner::AgentsHud | KeyboardOwner::Tray)
+            | Overlay::McpUnpinned
+            | Overlay::McpPinned
+    );
+    (!jumps && wm.active_pane_id() != top).then(|| format!("{below:?}/{overlay:?}/{what}: focus moved below"))
+}
+
+fn matrix(what: &str, send: impl Fn(&mut WindowManager, Rect)) {
+    let leaks: Vec<String> = [Below::RawChild, Below::Prompt, Below::Editor]
+        .into_iter()
+        .flat_map(|b| OVERLAYS.into_iter().map(move |o| (b, o)))
+        .filter_map(|(b, o)| check(b, o, what, &send))
+        .collect();
+    assert!(leaks.is_empty(), "{} leaks:\n{}", leaks.len(), leaks.join("\n"));
+}
+
+#[test]
+fn every_overlay_opens_with_a_rect() {
+    for overlay in OVERLAYS {
+        let mut wm = workspace(Below::Prompt);
+        assert!(open(&mut wm, overlay).is_some(), "{overlay:?} did not open");
+    }
+}
+
+#[test]
+fn mouse_clicks_stay_in_the_overlay() {
+    // One press per fresh overlay: Help, Palette and friends dismiss on the first click, so a second
+    // click on the same spot legitimately lands on the pane that is then exposed.
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        for n in 0..3 {
+            matrix(&format!("{button:?} click #{n}"), |wm, rect| {
+                let p = inner_points(rect)[n];
+                mouse(wm, MouseEventKind::Down(button), p);
+                mouse(wm, MouseEventKind::Up(button), p);
+            });
+        }
+    }
+}
+
+#[test]
+fn mouse_drag_and_wheel_stay_in_the_overlay() {
+    matrix("drag", |wm, rect| {
+        let p = inner_points(rect);
+        mouse(wm, MouseEventKind::Down(MouseButton::Left), p[0]);
+        mouse(wm, MouseEventKind::Drag(MouseButton::Left), p[1]);
+        mouse(wm, MouseEventKind::Up(MouseButton::Left), p[1]);
+    });
+    matrix("wheel", |wm, rect| {
+        for p in inner_points(rect) {
+            mouse(wm, MouseEventKind::ScrollUp, p);
+            mouse(wm, MouseEventKind::ScrollDown, p);
+            mouse(wm, MouseEventKind::ScrollUp, p);
+        }
+    });
+}
+
+#[test]
+fn a_frame_badge_below_the_quick_terminal_cannot_be_clicked_through_it() {
+    let mut wm = workspace(Below::Prompt);
+    let rect = open(&mut wm, Overlay::QuickFull).unwrap();
+    let panes = wm.pane_count();
+    for row in rect.y + 1..rect.y + rect.height - 1 {
+        for column in rect.x + 1..rect.x + rect.width - 1 {
+            assert!(rect_contains(rect, column, row));
+            mouse(&mut wm, MouseEventKind::Down(MouseButton::Left), (column, row));
+            mouse(&mut wm, MouseEventKind::Up(MouseButton::Left), (column, row));
+        }
+    }
+    assert_eq!(wm.pane_count(), panes);
+    assert!(wm.is_quick_terminal_visible(), "a click inside never dismisses the quick terminal");
+}
+
+#[test]
+fn paste_stays_in_the_overlay() {
+    matrix("paste", |wm, _| {
+        handle_wm_paste_event(wm, "PASTED\nrm -rf /\n").unwrap();
+    });
+}
+
+#[test]
+fn keys_stay_in_the_overlay() {
+    for code in [KeyCode::Char('z'), KeyCode::Char('d'), KeyCode::Enter, KeyCode::Backspace, KeyCode::Tab] {
+        matrix(&format!("{code:?}"), |wm, _| {
+            handle_wm_key_event(wm, KeyEvent::new(code, KeyModifiers::NONE)).unwrap();
+        });
+    }
+    matrix("Ctrl+C", |wm, _| {
+        handle_wm_key_event(wm, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)).unwrap();
+    });
+}
+
+#[test]
+fn broadcast_enter_in_the_quick_terminal_stays_in_it() {
+    let mut wm = workspace(Below::Prompt);
+    let ids = pane_ids(&wm);
+    open(&mut wm, Overlay::Quick);
+    wm.set_broadcast_input(true);
+    for c in "echo hi".chars() {
+        handle_wm_key_event(&mut wm, KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)).unwrap();
+    }
+    let before = below_state(&wm, &ids);
+    handle_wm_key_event(&mut wm, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)).unwrap();
+    assert_eq!(below_state(&wm, &ids), before);
+}
+
+#[test]
+fn a_click_outside_the_quick_terminal_dismisses_it_and_is_consumed() {
+    let mut wm = workspace(Below::RawChild);
+    let ids = pane_ids(&wm);
+    let rect = open(&mut wm, Overlay::Quick).unwrap();
+    let before = below_state(&wm, &ids);
+    let p = (10, rect.y + rect.height + 4);
+    mouse(&mut wm, MouseEventKind::Down(MouseButton::Left), p);
+    mouse(&mut wm, MouseEventKind::Up(MouseButton::Left), p);
+    assert!(!wm.is_quick_terminal_visible());
+    assert_eq!(below_state(&wm, &ids), before);
+}

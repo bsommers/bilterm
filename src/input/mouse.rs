@@ -576,6 +576,9 @@ pub(super) fn route_wm_mouse_event(
 ) -> Result<AppAction> {
     if wm.rename_dialog_open() {
         wm.handle_rename_dialog_mouse(mouse, screen_area);
+        if matches!(mouse.kind, MouseEventKind::Down(_)) {
+            super::mouse_focus::mark_focus_click(wm);
+        }
         return Ok(AppAction::Handled);
     }
     if let Some(action) = super::url_mouse::handle_url_menu_mouse(wm, mouse, screen_area) {
@@ -806,6 +809,10 @@ pub(super) fn route_wm_mouse_event(
     }
 
     if let Some(action) = super::link_mouse::handle_link_banner_click(wm, mouse, workspace_area) {
+        return Ok(action);
+    }
+
+    if let Some(action) = super::overlay_capture::swallow_unclaimed(wm, mouse, workspace_area) {
         return Ok(action);
     }
 
