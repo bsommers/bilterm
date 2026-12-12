@@ -349,6 +349,7 @@ impl WindowManager {
                                 agent_name: p.mail_name().map(|m| m.name.clone()),
                                 agent_name_auto: p.mail_name().is_some_and(|m| m.auto),
                                 browser: Self::saved_browser(p),
+                                alias: p.alias().map(str::to_string),
                             }
                         })
                         .collect();
