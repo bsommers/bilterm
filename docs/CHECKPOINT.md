@@ -1,42 +1,54 @@
 ---
 status: COMPLETE
-next: nothing pending in this worktree; for a cvm run go to `~/src/swe-skills-2` @ `5719e18` and supply task + budget + network
-depends: [swe-skills-2]
+next: nothing pending for restore; New Chat after this checkpoint (or `/compact`). Fresh work needs a user-named task.
+depends: []
 ---
 
-# Checkpoint — restore review and cvm skill both landed — 2026-12-11
+# Checkpoint — restore stack + trial3 N1/N2 on main — 2026-12-12
 
-**Status:** COMPLETE
-**Branch:** `fix/restore-review` @ `f5d0f0a` (docs checkpoint/handoff) atop `6b383fb` (trial 2). Matches `origin/fix/restore-review` when this file was written after the swe-skills push.
-**Working Tree:** expect clean after committing this note update; source restore work is already in `6b383fb`.
+**Status:** COMPLETE  
+**Branch tip:** `origin/main` @ `347cd56` (merge of #302).  
+**This worktree:** `/datanapps/worktrees/bilterm-restore-r7` still on `fix/restore-review` (merged); source of truth is `main`.
 
 ## 1. Goal & Context
 
-Restore review trials finished earlier. Follow-on was to wire cvm locators into `~/src/swe-skills-2` and leave a clear handoff. That skill commit is done.
+Finish the restore review stack, land trial3 leftovers (N2 host-journal agent relaunch, N1 safe-mode status), merge to `main`, then compact/hand off.
 
 ## 2. Done (With Evidence)
 
-- Restore trial 1: `f6a1f44`. Trial 2: `6b383fb`. Report `/datanapps/restore-trial/review/fix-report.md` has `DONE` / `DONE2`. Verify was `PASS 272/272`.
-- Session docs commit: `f5d0f0a` on `fix/restore-review`, pushed.
-- swe-skills-2: `5719e18` (`docs(cvm): wire registry/build-tooling locators into running-agents-in-cvm`) on `feat/wire-wip-skills`, pushed. Locators verified.
+- **Merged to `main` (bottom-up):** #291 → #297 (restore R1–R6 + review fixes), then #300 (N2), then #302 (N1).
+  - Tip: `347cd56` Merge #302; N1 commit `a49150d`; N2 commit `03f60a4`; review tip before merges was `e896cdb` / `6b383fb`.
+- **PR #297 body** updated for trial2 + trial3 before merge.
+- **N2:** host journal synthesizes `running_command` from `SavedAgent` when attach/raw never set the prompt; recover relaunches agents. Worktree `/datanapps/worktrees/bilterm-restore-n2`, branch `fix/restore-host-journal-rc`. Verify quick PASS local + om1.
+- **N1:** `:restore status` shows `safe mode: N unclean start(s)` + JSON `safe_mode` / `unclean_starts`. Worktree `/datanapps/worktrees/bilterm-restore-n1`, branch `fix/restore-safe-mode-status`. Verify `PASS 2/2` local + om1.
+- **Trial reports:** `/datanapps/restore-trial/review/fix-report.md` has `DONE` / `DONE2` / `DONE_N2` / `DONE_N1`. Trial3: `trial3-claude.md`, `trial3-crash.md`.
 
 ## 3. Failed / Blocked (With Root Cause)
 
-- None open for restore or the skill commit. A cvm run is blocked only by missing user task/budget/network (by design).
+- **cvm N2 run:** first attempt died after workspace copy; retry killed after host fix landed (`CVM_EXIT=1`). Leave dirty `~/src/ai/projects/cvm` alone.
+- No open restore findings from trial3.
 
-## 4. State That May Have Changed
+## 4. Bugs Fixed This Session (Do Not Reintroduce)
 
-- `CARGO_TARGET_DIR=/datanapps/cargo-target/bilterm-r7`. Do not use `/tmp`.
-- `~/src/ai/projects/cvm` still has unrelated dirty files. Leave them alone.
+- Host journal recover must queue agents when only `agent` (no typed `running_command`) is present — `SavedPaneState::effective_command`.
+- Safe-mode park must be visible in `:restore status`; keep `safe_wave_unclean` while parked jobs remain (do not clear on a later non-safe `restore_begin` that leaves jobs).
 
-## 5. Explicit Authorizations & Scope
+## 5. State That May Have Changed
 
-- Bilterm restore: do not re-open trials; no further push/PR unless asked.
-- swe-skills cvm skill: committed and pushed under "commit and push" + "continue autonomously".
-- No paid cvm run without a named task, budget, and network policy.
+- `CARGO_TARGET_DIR`: r7 → `/datanapps/cargo-target/bilterm-r7`; n1/n2 under `/datanapps/cargo-target/bilterm-restore-n{1,2}`. Never `/tmp`.
+- Worktrees still on disk: `bilterm-restore-r7`, `-n1`, `-n2`, plus older restore-r1…r6 / design.
+- Stacked restore feature branches were merged; local branch delete for #291 failed earlier because worktrees still hold those refs — harmless.
+- `#290` (`docs/restore-design`) was left open (not part of the merge request).
 
-## 6. Next Steps (Exact Commands In Order)
+## 6. Explicit Authorizations & Scope
 
-1. `git -C /datanapps/worktrees/bilterm-restore-r7 status -sb` — expect `fix/restore-review` clean (or only this session-note update).
-2. `git -C ~/src/swe-skills-2 status -sb` — expect `5719e18` with only the two untracked unwired skill dirs.
-3. Stop. Next actionable work needs a user-named cvm task.
+- User asked: update #297, fix N2 (worktrees/PRs/cvm), merge stack then #300, then fix N1, then merge #302, then checkpoint for compact.
+- No further restore push/PR unless asked.
+- No paid cvm run without named task + budget + network.
+
+## 7. Next Steps (Exact Commands In Order)
+
+1. Shrink this chat: Grok Build **`/compact`** or **New Chat** (checkpoint is this file).
+2. Optional cleanup later: `git -C /home/bill/src/ai/bilterm fetch origin && git checkout main && git pull --ff-only` (main checkout).
+3. Optional: close or merge #290 docs PR if still wanted; remove stale restore worktrees when convenient.
+4. Stop. Next feature work needs a new user task.
