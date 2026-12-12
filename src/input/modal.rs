@@ -377,6 +377,7 @@ pub(super) fn handle_wm_modal_key(
                 {
                     return Ok(None);
                 }
+                wm.note_key_refused();
             }
         }
         return Ok(Some(AppAction::Handled));

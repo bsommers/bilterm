@@ -1,66 +1,85 @@
-//! Input containment (`INPUT-C1`): the one rule that stops a pointer event aimed at a visible overlay
-//! from falling through to a pane drawn below it.
+//! Input containment (`INPUT-C1`): the one rule that stops an event aimed at a visible overlay from
+//! falling through to a pane drawn below it. What counts as an overlay comes from the registry in
+//! [`crate::wm::overlays`].
 //!
-//! Each overlay still has its own handler for the actions it owns (chips, rows, scroll). This gate
-//! runs after all of them: an event that landed on an overlay and was not claimed is swallowed, and
+//! Each overlay still has its own handler for the actions it owns (chips, rows, scroll). The handlers
+//! are tried top-most first; an event that landed on an overlay and was not claimed is swallowed, and
 //! so are the drag/release that follow a swallowed press.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
 use super::AppAction;
+use crate::action::Action;
+use crate::wm::overlays::Overlay;
 use crate::wm::{WindowManager, rect_contains};
 
-/// Rects of every visible overlay that is drawn above the panes.
-fn overlay_rects(wm: &WindowManager, ws: Rect) -> Vec<Rect> {
-    [
-        wm.active_modal_rect(ws),
-        wm.menubar_open_category().map(|c| crate::ui::modals::menubar_dropdown_rect(c, ws)),
-        wm.drawer_rect(ws),
-        wm.mcp_console().panel_rect(ws),
-        wm.agents_window_rect(ws),
-        wm.agents_list_rect(ws),
-        wm.session_map_rect(ws),
-        wm.clipboard_window_rect(ws),
-        wm.traffic_monitor_rect(ws),
-        wm.command_window_rect(ws),
-        wm.script_studio_rect(ws),
-        wm.fonts_window_rect(ws),
-        wm.daemon_window_rect(ws),
-        wm.agents_hud_rect(ws),
-        wm.group_view_rect(ws),
-        wm.tray_strip_rect(ws),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+type MouseHandler = fn(&mut WindowManager, MouseEvent, Rect) -> Option<AppAction>;
+
+/// The mouse handler of a floating utility window. `None` for overlays routed elsewhere: the
+/// drawer, menus, modals, dialogs and the MCP console have their own places in the router.
+fn window_handler(overlay: Overlay) -> Option<MouseHandler> {
+    Some(match overlay {
+        Overlay::TrayStrip => super::tray_mouse::handle_tray_mouse,
+        Overlay::AgentsWindow => super::agents_window::handle_agents_window_mouse,
+        Overlay::AgentsList => super::agents_list::handle_agents_list_mouse,
+        Overlay::SessionMap => super::session_map::handle_session_map_mouse,
+        Overlay::Fonts => super::fonts_window::handle_fonts_window_mouse,
+        Overlay::Daemon => super::daemon_window::handle_daemon_window_mouse,
+        Overlay::CommandWindow => super::command_window::handle_command_window_mouse,
+        Overlay::Clipboard => super::clipboard_window::handle_clipboard_window_mouse,
+        Overlay::TrafficMonitor => super::traffic_monitor::handle_traffic_monitor_mouse,
+        Overlay::GroupView => super::group_view_mouse::handle_group_view_mouse,
+        Overlay::ScriptStudio => super::script_studio::handle_script_studio_mouse,
+        Overlay::AgentsHud => super::agents_hud::handle_agents_hud_mouse,
+        Overlay::Drawer
+        | Overlay::DrawerPreview
+        | Overlay::QuickTerminal
+        | Overlay::MenubarDropdown
+        | Overlay::Modal
+        | Overlay::WhichKey
+        | Overlay::McpConsole
+        | Overlay::ContextMenu
+        | Overlay::RenameDialog
+        | Overlay::UrlMenu => return None,
+    })
 }
 
-/// `Some(Handled)` when the event belongs to an overlay no handler claimed, or is the tail of a press
-/// that was swallowed here.
-pub(super) fn swallow_unclaimed(wm: &mut WindowManager, mouse: MouseEvent, ws: Rect) -> Option<AppAction> {
-    let tail = !matches!(mouse.kind, MouseEventKind::Down(_)) && wm.active_pane().focus_click_pending();
-    let over = overlay_rects(wm, ws).into_iter().any(|r| rect_contains(r, mouse.column, mouse.row));
-    if tail || over {
-        if matches!(mouse.kind, MouseEventKind::Down(_)) {
-            super::mouse_focus::mark_focus_click(wm);
-        } else if matches!(mouse.kind, MouseEventKind::Up(_)) {
-            wm.active_pane_mut().set_focus_click_pending(false);
-        }
+/// Offers the event to the floating windows, top-most drawn first.
+pub(super) fn route_window_mouse(wm: &mut WindowManager, mouse: MouseEvent, ws: Rect) -> Option<AppAction> {
+    Overlay::ALL.iter().rev().filter_map(|&o| window_handler(o)).find_map(|handle| handle(wm, mouse, ws))
+}
+
+fn on_overlay(wm: &WindowManager, mouse: MouseEvent, screen: Rect) -> bool {
+    Overlay::ALL
+        .iter()
+        .filter(|o| o.swallows_pointer())
+        .filter_map(|o| o.rect(wm, screen))
+        .any(|r| rect_contains(r, mouse.column, mouse.row))
+}
+
+/// `Some(Handled)` when the event belongs to an overlay no handler claimed, or is the drag/release
+/// of a press that was consumed.
+pub(super) fn swallow_unclaimed(wm: &mut WindowManager, mouse: MouseEvent, screen: Rect) -> Option<AppAction> {
+    let held = matches!(mouse.kind, MouseEventKind::Drag(_) | MouseEventKind::Up(_));
+    if held && wm.press_swallowed() {
         return Some(AppAction::Handled);
     }
-    None
+    // A selection or prompt drag that began in the pane keeps its events, wherever it ends.
+    if (held && wm.active_pane().mouse_drag().is_some()) || !on_overlay(wm, mouse, screen) {
+        return None;
+    }
+    if matches!(mouse.kind, MouseEventKind::Down(_)) {
+        wm.set_press_swallowed(true);
+    }
+    Some(AppAction::Handled)
 }
 
 /// `true` for a press that lands on an overlay. Measured before routing, because the press may close
 /// the overlay (Help, Palette, Menubar); its drag and release still belong to it and must not reach a
 /// pane (the caller marks them swallowed).
-pub(super) fn press_on_overlay(wm: &WindowManager, mouse: MouseEvent, screen_area: Rect) -> bool {
-    if !matches!(mouse.kind, MouseEventKind::Down(_)) {
-        return false;
-    }
-    let ws = wm.shell_layout(screen_area).workspace;
-    overlay_rects(wm, ws).into_iter().any(|r| rect_contains(r, mouse.column, mouse.row))
+pub(super) fn press_on_overlay(wm: &WindowManager, mouse: MouseEvent, screen: Rect) -> bool {
+    matches!(mouse.kind, MouseEventKind::Down(_)) && on_overlay(wm, mouse, screen)
 }
 
 /// Paste follows the keyboard: while a modal, the menubar or a side window holds it, text never lands
@@ -88,27 +107,22 @@ pub(super) fn capture_paste(wm: &mut WindowManager, text: &str) -> Option<crate:
     None
 }
 
-/// A side window or the MCP console that holds the keyboard keeps every plain typing and navigation
-/// key it does not act on: such a key never falls through to the pane below. Chords (Ctrl/Alt), F-keys,
-/// Esc and a pending leader still pass, so global shortcuts and leader sequences keep working.
-pub(super) fn swallow_held_plain_key(wm: &WindowManager, key: KeyEvent) -> Option<AppAction> {
-    let plain = !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        && matches!(
-            key.code,
-            KeyCode::Char(_)
-                | KeyCode::Enter
-                | KeyCode::Backspace
-                | KeyCode::Delete
-                | KeyCode::Tab
-                | KeyCode::BackTab
-                | KeyCode::Up
-                | KeyCode::Down
-                | KeyCode::Left
-                | KeyCode::Right
-                | KeyCode::PageUp
-                | KeyCode::PageDown
-                | KeyCode::Home
-                | KeyCode::End
-        );
-    (plain && !wm.is_leader_pending() && !wm.keyboard_owner().is_pane()).then_some(AppAction::Handled)
+/// The one key rule: while a window holds the keyboard no key reaches the pane, except F-keys and
+/// Alt chords, which are pane-level shortcuts (F4 prompt mode, F3 hints) and not input.
+pub(super) fn window_keeps_key(wm: &WindowManager, key: KeyEvent) -> bool {
+    !wm.keyboard_owner().is_pane()
+        && !matches!(key.code, KeyCode::F(_))
+        && !key.modifiers.contains(KeyModifiers::ALT)
+}
+
+/// Stops the plain keys and paste chords a window keeps before the pane-bound handlers (paste, link
+/// banner, exited shell) see them. Other Ctrl chords, Esc and a pending leader go on, so global
+/// shortcuts and leader sequences keep working; what none of those takes is refused at the pane exit.
+pub(super) fn swallow_held_plain_key(wm: &mut WindowManager, key: KeyEvent) -> Option<AppAction> {
+    let plain = !key.modifiers.contains(KeyModifiers::CONTROL) && key.code != KeyCode::Esc;
+    let pastes = matches!(wm.keymap().global_action(key, false), Some(Action::PasteClipboard));
+    ((plain || pastes) && !wm.is_leader_pending() && window_keeps_key(wm, key)).then(|| {
+        wm.note_key_refused();
+        AppAction::Handled
+    })
 }

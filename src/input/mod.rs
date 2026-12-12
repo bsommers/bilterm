@@ -828,11 +828,8 @@ pub fn handle_wm_key_event(wm: &mut WindowManager, raw_key: KeyEvent) -> Result<
 
 fn dispatch_pane_key(wm: &mut WindowManager, key: KeyEvent) -> Result<AppAction> {
     // The single exit from key routing to a pane: a window that holds the keyboard keeps the key.
-    // F-keys and Alt chords stay: they are pane-level shortcuts (F4 prompt mode, F3 hints), not input.
-    if !wm.keyboard_owner().is_pane()
-        && !matches!(key.code, KeyCode::F(_))
-        && !key.modifiers.contains(KeyModifiers::ALT)
-    {
+    if overlay_capture::window_keeps_key(wm, key) {
+        wm.note_key_refused();
         return Ok(AppAction::Handled);
     }
     let smart = wm.config().smart_ctrl_v_paste;

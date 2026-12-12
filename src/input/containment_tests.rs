@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
-use super::{handle_wm_key_event, handle_wm_mouse_event, handle_wm_paste_event};
+use super::{AppAction, handle_wm_key_event, handle_wm_mouse_event, handle_wm_paste_event};
 use crate::action::Action;
 use crate::pane::{CompositePane, PaneId};
 use crate::wm::keyboard_focus::KeyboardOwner;
@@ -207,7 +207,10 @@ fn mouse(wm: &mut WindowManager, kind: MouseEventKind, (column, row): (u16, u16)
 /// Points well inside the overlay, away from its title row and borders (their chips act on the
 /// overlay itself and may legitimately close it).
 fn inner_points(rect: Rect) -> Vec<(u16, u16)> {
-    let at = |fx: u16, fy: u16| (rect.x + rect.width * fx / 10, rect.y + (rect.height * fy / 10).max(1));
+    // A one-row strip (the tray) has no row below its first.
+    let at = |fx: u16, fy: u16| {
+        (rect.x + rect.width * fx / 10, rect.y + (rect.height * fy / 10).max(1).min(rect.height.saturating_sub(1)))
+    };
     vec![at(3, 5), at(7, 5), at(5, 7)]
 }
 
@@ -348,5 +351,152 @@ fn a_click_outside_the_quick_terminal_dismisses_it_and_is_consumed() {
     mouse(&mut wm, MouseEventKind::Down(MouseButton::Left), p);
     mouse(&mut wm, MouseEventKind::Up(MouseButton::Left), p);
     assert!(!wm.is_quick_terminal_visible());
+    assert_eq!(below_state(&wm, &ids), before);
+}
+
+/// Like [`mouse`], reporting what the router did with the event.
+fn mouse_action(wm: &mut WindowManager, kind: MouseEventKind, (column, row): (u16, u16)) -> AppAction {
+    let ev = MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE };
+    handle_wm_mouse_event(wm, ev, SCREEN).unwrap()
+}
+
+/// A cell inside a pane and outside `rect`.
+fn pane_point_outside(wm: &WindowManager, rect: Rect) -> Option<(u16, u16)> {
+    let ws = wm.shell_layout(SCREEN).workspace;
+    wm.compute_workspace_rects(ws).into_iter().find_map(|(_, r)| {
+        (r.y + 2..r.y + r.height.saturating_sub(2))
+            .step_by(3)
+            .flat_map(|y| (r.x + 2..r.x + r.width.saturating_sub(2)).step_by(7).map(move |x| (x, y)))
+            .find(|&(x, y)| !rect_contains(rect, x, y))
+    })
+}
+
+/// A click on an overlay must leave no state behind: the next wheel or move over a pane does exactly
+/// what it does without the click.
+#[test]
+fn wheel_and_move_after_a_click_reach_the_pane() {
+    let mut leaks = Vec::new();
+    for overlay in OVERLAYS {
+        for kind in [MouseEventKind::ScrollUp, MouseEventKind::Moved] {
+            for n in 0..3 {
+                let run_one = |click: bool| {
+                    let mut wm = workspace(Below::RawChild);
+                    let ids = pane_ids(&wm);
+                    for id in &ids {
+                        wm.pane_mut(*id).unwrap().process_pty_output(b"\x1b[?1003h");
+                    }
+                    let rect = open(&mut wm, overlay).unwrap();
+                    if click {
+                        let p = inner_points(rect)[n];
+                        mouse(&mut wm, MouseEventKind::Down(MouseButton::Left), p);
+                        mouse(&mut wm, MouseEventKind::Up(MouseButton::Left), p);
+                    }
+                    let at = pane_point_outside(&wm, rect)?;
+                    let before = below_state(&wm, &ids);
+                    let action = mouse_action(&mut wm, kind, at);
+                    Some((action, below_state(&wm, &ids) != before))
+                };
+                let (Some(plain), Some(clicked)) = (run_one(false), run_one(true)) else { continue };
+                // A click may dismiss the overlay, which only lets more through, never less.
+                if (plain.0 != AppAction::Handled && clicked.0 != plain.0) || (plain.1 && !clicked.1) {
+                    leaks.push(format!("{overlay:?}/{kind:?} #{n}: {plain:?} became {clicked:?}"));
+                }
+            }
+        }
+    }
+    assert!(leaks.is_empty(), "{}", leaks.join("\n"));
+}
+
+#[test]
+fn a_mouse_move_over_an_overlay_changes_nothing_below() {
+    matrix("move", |wm, rect| {
+        for p in inner_points(rect) {
+            mouse(wm, MouseEventKind::Moved, p);
+        }
+    });
+}
+
+#[test]
+fn a_drag_that_leaves_the_overlay_never_reaches_a_pane() {
+    for button in [MouseButton::Left, MouseButton::Right] {
+        matrix(&format!("{button:?} drag out"), |wm, rect| {
+            let from = inner_points(rect)[0];
+            let Some(to) = pane_point_outside(wm, rect) else { return };
+            mouse(wm, MouseEventKind::Down(button), from);
+            mouse(wm, MouseEventKind::Drag(button), to);
+            mouse(wm, MouseEventKind::Up(button), to);
+        });
+    }
+}
+
+#[test]
+fn a_pane_selection_released_over_an_overlay_still_ends() {
+    let mut wm = workspace(Below::Prompt);
+    // The daemon window claims only left presses, so the release reaches the containment gate.
+    let rect = open(&mut wm, Overlay::Window(KeyboardOwner::Daemon)).unwrap();
+    let from = pane_point_outside(&wm, rect).unwrap();
+    mouse(&mut wm, MouseEventKind::Down(MouseButton::Left), from);
+    mouse(&mut wm, MouseEventKind::Down(MouseButton::Left), from);
+    assert!(wm.active_pane().mouse_drag().is_some(), "the press started a pane drag");
+    let to = inner_points(rect)[0];
+    mouse(&mut wm, MouseEventKind::Drag(MouseButton::Left), to);
+    mouse(&mut wm, MouseEventKind::Up(MouseButton::Left), to);
+    assert!(wm.active_pane().mouse_drag().is_none(), "the release was swallowed");
+}
+
+#[test]
+fn a_press_where_two_windows_overlap_goes_to_the_top_one() {
+    let mut wm = workspace(Below::Prompt);
+    let lower = open(&mut wm, Overlay::Window(KeyboardOwner::Clipboard)).unwrap();
+    let upper = open(&mut wm, Overlay::Window(KeyboardOwner::TrafficMonitor)).unwrap();
+    let both = lower.intersection(upper);
+    assert!(both.width > 2 && both.height > 2, "the windows overlap: {lower:?} {upper:?}");
+    wm.take_keyboard(KeyboardOwner::Clipboard);
+    let p = (both.x + both.width / 2, both.y + both.height / 2);
+    mouse(&mut wm, MouseEventKind::Down(MouseButton::Left), p);
+    mouse(&mut wm, MouseEventKind::Up(MouseButton::Left), p);
+    assert_eq!(wm.keyboard_owner(), KeyboardOwner::TrafficMonitor);
+}
+
+/// The quick terminal is itself below the higher overlays.
+#[test]
+fn nothing_aimed_at_an_overlay_reaches_the_quick_terminal_under_it() {
+    for overlay in [Overlay::Help, Overlay::Palette, Overlay::Window(KeyboardOwner::Daemon)] {
+        let mut wm = workspace(Below::Prompt);
+        open(&mut wm, Overlay::QuickFull).unwrap();
+        let rect = open(&mut wm, overlay).unwrap();
+        let before = fingerprint(wm.active_pane());
+        handle_wm_paste_event(&mut wm, "PASTED").unwrap();
+        for p in inner_points(rect) {
+            mouse(&mut wm, MouseEventKind::ScrollUp, p);
+        }
+        assert_eq!(fingerprint(wm.active_pane()), before, "{overlay:?}");
+    }
+}
+
+#[test]
+fn pane_chords_are_refused_and_alt_and_f_keys_pass_while_a_window_holds_the_keyboard() {
+    use crate::input::overlay_capture::window_keeps_key;
+    let mut wm = workspace(Below::Prompt);
+    open(&mut wm, Overlay::Window(KeyboardOwner::Clipboard)).unwrap();
+    let ctrl_shift = KeyModifiers::CONTROL | KeyModifiers::SHIFT;
+    for (code, mods, kept) in [
+        (KeyCode::Char('V'), ctrl_shift, true),
+        (KeyCode::Char('C'), ctrl_shift, true),
+        (KeyCode::Insert, KeyModifiers::SHIFT, true),
+        (KeyCode::F(4), KeyModifiers::NONE, false),
+        (KeyCode::Char('x'), KeyModifiers::ALT, false),
+    ] {
+        assert_eq!(window_keeps_key(&wm, KeyEvent::new(code, mods)), kept, "{code:?} {mods:?}");
+    }
+    let ids = pane_ids(&wm);
+    // Something to paste even where no system clipboard exists.
+    for id in &ids {
+        wm.pane_mut(*id).unwrap().prompt_mut().yank_buffer = "SEEDED".to_string();
+    }
+    let before = below_state(&wm, &ids);
+    for c in ['V', 'C'] {
+        handle_wm_key_event(&mut wm, KeyEvent::new(KeyCode::Char(c), ctrl_shift)).unwrap();
+    }
     assert_eq!(below_state(&wm, &ids), before);
 }

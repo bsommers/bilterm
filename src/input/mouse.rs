@@ -647,51 +647,14 @@ pub(super) fn route_wm_mouse_event(
     // An open menubar dropdown outranks both floating windows (51-08): a click on an item the
     // window happens to cover must reach the menu, not the window. Same for a modal (palette, help,
     // find): the part of it drawn over a floating window belongs to the modal (51-12).
-    let over_modal = wm
+    // The MCP console is drawn above the windows too: a press or wheel on it is not theirs.
+    let under_top = wm
         .active_modal_rect(workspace_area)
-        .is_some_and(|r| rect_contains(r, mouse.column, mouse.row));
-    if wm.menubar_state().is_none() && !over_modal {
-        // The Mission Control HUD / replay view is the top-most utility window.
-        if let Some(action) = super::agents_hud::handle_agents_hud_mouse(wm, mouse, workspace_area) {
-            return Ok(action);
-        }
-        if let Some(action) = super::daemon_window::handle_daemon_window_mouse(wm, mouse, workspace_area) {
-            return Ok(action);
-        }
-        if let Some(action) = super::fonts_window::handle_fonts_window_mouse(wm, mouse, workspace_area) {
-            return Ok(action);
-        }
-        if let Some(action) = super::command_window::handle_command_window_mouse(wm, mouse, workspace_area) {
-            return Ok(action);
-        }
-        if let Some(action) = super::clipboard_window::handle_clipboard_window_mouse(wm, mouse, workspace_area) {
-            return Ok(action);
-        }
-        if let Some(action) = super::traffic_monitor::handle_traffic_monitor_mouse(wm, mouse, workspace_area) {
-            return Ok(action);
-        }
-        if let Some(action) = super::tray_mouse::handle_tray_mouse(wm, mouse, workspace_area) {
-            return Ok(action);
-        }
-        if let Some(action) = super::group_view_mouse::handle_group_view_mouse(wm, mouse, workspace_area) {
-            return Ok(action);
-        }
-        if let Some(action) = super::script_studio::handle_script_studio_mouse(wm, mouse, workspace_area) {
-            return Ok(action);
-        }
-
-        if let Some(action) = super::session_map::handle_session_map_mouse(wm, mouse, workspace_area) {
-            return Ok(action);
-        }
-
-        // The AGENTS list is the smaller, top-most panel: it sees the event before the traffic window.
-        if let Some(action) = super::agents_list::handle_agents_list_mouse(wm, mouse, workspace_area) {
-            return Ok(action);
-        }
-
-        // The agents window floats above panes and drawer: it sees the event first and swallows
-        // everything inside it (including the active pane's frame badges beneath it).
-        if let Some(action) = super::agents_window::handle_agents_window_mouse(wm, mouse, workspace_area) {
+        .is_some_and(|r| rect_contains(r, mouse.column, mouse.row))
+        || (!matches!(mouse.kind, MouseEventKind::Drag(_) | MouseEventKind::Up(_))
+            && wm.mcp_console().panel_rect(workspace_area).is_some_and(|r| rect_contains(r, mouse.column, mouse.row)));
+    if wm.menubar_state().is_none() && !under_top {
+        if let Some(action) = super::overlay_capture::route_window_mouse(wm, mouse, workspace_area) {
             return Ok(action);
         }
         if let Some(action) = super::tab_bar_mouse::handle_tab_bar_mouse(wm, mouse, workspace_area) {
@@ -812,12 +775,8 @@ pub(super) fn route_wm_mouse_event(
         return Ok(action);
     }
 
-    if let Some(action) = super::overlay_capture::swallow_unclaimed(wm, mouse, workspace_area) {
+    if let Some(action) = super::overlay_capture::swallow_unclaimed(wm, mouse, screen_area) {
         return Ok(action);
-    }
-
-    if super::mouse_focus::swallow_focus_click_tail(wm, mouse.kind) {
-        return Ok(AppAction::Handled);
     }
 
     let Some((hit_focus, outer, inner)) = super::mouse_focus::resolve_hit(wm, mouse, workspace_area)
