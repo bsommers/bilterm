@@ -377,7 +377,11 @@ pub fn execute_wm_colon_command(wm: &mut WindowManager, cmd: ColonCommand) -> bo
             false
         }
         ColonCommand::SessionList => {
-            let sessions = wm.list_sessions();
+            let sessions: Vec<String> = wm
+                .list_sessions()
+                .into_iter()
+                .map(|n| if wm.restore_is_pending(&n) { format!("{n} (pending restore)") } else { n })
+                .collect();
             wm.active_pane_mut().set_status_message(Some(if sessions.is_empty() {
                 "Saved sessions: (none)".to_string()
             } else {

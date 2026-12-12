@@ -529,6 +529,7 @@ impl WindowManager {
             && !target.is_empty()
             && target != crate::wm::layout_profile::sanitize_profile_name(&self.config.history_session)
             && (self.window_manage.background_sessions.contains_key(&target)
+                || self.window_manage.pending_restore.contains_key(&target)
                 || self.session_file_exists(&target));
         if live {
             return self
@@ -570,7 +571,9 @@ impl WindowManager {
 
         self.config.history_session = target.to_string();
         self.config.active_layout_profile = target.to_string();
-        let built = if self
+        let built = if self.window_manage.pending_restore.contains_key(target) {
+            Ok(self.restore_materialize(target))
+        } else if self
             .resolve_session_dir()
             .map(|d| d.join(format!("{target}.toml")).is_file())
             .unwrap_or(false)

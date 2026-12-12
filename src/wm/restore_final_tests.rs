@@ -8,10 +8,10 @@ use crate::wm::SplitDirection;
 
 const SID: &str = "00000000-0000-4000-8000-00000000abcd";
 
-struct Dir(std::path::PathBuf);
+pub(super) struct Dir(pub(super) std::path::PathBuf);
 
 impl Dir {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let d = crate::secure_fs::short_test_root().join(format!("bt-r5-{}", crate::secure_fs::unique_suffix()));
         crate::secure_fs::create_private_dir_all(&d).unwrap();
         Self(d)
@@ -24,7 +24,7 @@ impl Drop for Dir {
     }
 }
 
-fn empty_wm(dir: &Dir) -> WindowManager {
+pub(super) fn empty_wm(dir: &Dir) -> WindowManager {
     let mut wm = WindowManager::new_headless(24, 80);
     wm.config_mut().session_dir = Some(dir.0.to_string_lossy().into_owned());
     wm.config_mut().history_session = "t".to_string();

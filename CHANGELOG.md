@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (restore every session, R6)
+- Every session that was live at a quit, crash or host stop is recorded and comes back with its windows, panes, working directories and commands/agents, not only the one bilterm is started in. The session in front at quit is reopened (unless one is named); the others are restored when first focused (`background = "trickle"`: one at a time in the background). Ended sessions do not return; waiting ones are shown by `:session list` and `:restore status` / RPC / MCP.
+
+### Fixed
+- Switching sessions during a restore could type a queued command into the same pane id of the other session; restore jobs now belong to their session.
+- Resuming after a clean quit kept the freshly started shell of a window instead of restoring it, so its command was not relaunched.
+
 ### Added (restore hardening, R5)
 - A clean end writes a final snapshot before any program is signalled, tagged `quit_reason = "clean-quit"` (TUI, GUI, SIGTERM). The next plain start of the same session resumes it when nothing else was restored or reattached; it does not while the terminals still run in a quit's background host, with `[restore] mode = "off"`, or when every terminal had already ended by itself.
 - A session host stopped by a signal (`bilterm daemon stop`, logout, reboot) keeps a final journal and restores it on its next start. `:quit --end` still leaves nothing.

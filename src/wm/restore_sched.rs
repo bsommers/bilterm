@@ -490,6 +490,25 @@ impl RestoreScheduler {
         }
     }
 
+    /// [`Self::is_drained`], ignoring jobs of unfocused sessions that wait for focus.
+    pub fn is_drained_for(&self, focused: &str) -> bool {
+        !self.jobs.values().any(|j| {
+            (j.spec.session == focused || self.cfg.background == Background::Trickle || j.state == JobState::Starting)
+                && matches!(j.state, JobState::Queued | JobState::Retrying { .. } | JobState::Starting)
+        })
+    }
+
+    /// Whether a job of `session` is being launched right now.
+    pub fn is_launching(&self, session: &str) -> bool {
+        self.jobs.values().any(|j| j.spec.session == session && matches!(j.state, JobState::Retrying { .. } | JobState::Starting))
+    }
+
+    pub fn rename_session(&mut self, old: &str, new: &str) {
+        for j in self.jobs.values_mut().filter(|j| j.spec.session == old) {
+            j.spec.session = new.to_string();
+        }
+    }
+
     /// Nothing left to launch or wait for (parked and failed panes do not count).
     pub fn is_drained(&self) -> bool {
         !self.jobs.values().any(|j| matches!(j.state, JobState::Queued | JobState::Retrying { .. } | JobState::Starting))

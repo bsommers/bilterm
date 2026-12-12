@@ -439,57 +439,68 @@ impl WindowManager {
         Self::session_dir_fallback_in(&runtime)
     }
 
+    /// The saved form of one window.
+    pub(super) fn saved_pane_state(
+        &self,
+        p: &crate::pane::CompositePane,
+        chrome: crate::wm::chrome_style::PaneChromeStyle,
+        agent_name: Option<String>,
+        agent_name_auto: bool,
+    ) -> SavedPaneState {
+        let (rows, _cols) = p.vt().size();
+        let mut scrollback_lines = Vec::new();
+        for r in 0..if p.window_kind() != crate::pane::WindowKind::Terminal { 0 } else { rows } {
+            let line = p.vt().row_text(r);
+            let trimmed = line.trim_end();
+            if !trimmed.is_empty() {
+                scrollback_lines.push(trimmed.to_string());
+            }
+        }
+        SavedPaneState {
+            id: p.id(),
+            title: p.title().to_string(),
+            cwd: p.resolve_cwd().to_string_lossy().into_owned(),
+            shell: Some(p.shell_program().to_string()),
+            shell_args: p.shell_args().to_vec(),
+            running_command: p.resolve_running_command(),
+            remote_target: p.remote_target().map(ToOwned::to_owned),
+            prompt_anchor: p.prompt().anchor,
+            prompt_height: p.prompt().height,
+            prompt_width_cols: p.prompt().width_cols,
+            prompt_x_offset: p.prompt().x_offset,
+            prompt_input: p.prompt().text(),
+            raw_passthrough: p.prompt().manual_raw_override,
+            font_scale_pct: p.font_options().scale_pct,
+            scroll_mode: Some(p.scroll_mode()),
+            scrollback_lines,
+            read_only: p.is_read_only(),
+            history: p.prompt().history.clone(),
+            yank_history: if self.config.clipboard_history_persist {
+                p.prompt().yank_history.clone()
+            } else {
+                Vec::new()
+            },
+            custom_name: (p.title() != format!("PANE #{}", p.id()))
+                .then(|| p.title().to_string()),
+            theme: chrome.theme_name,
+            outline: chrome.outline,
+            bold: chrome.bold,
+            colors: chrome.colors,
+            editor: Self::saved_editor(p),
+            agent_name,
+            agent_name_auto,
+            browser: Self::saved_browser(p),
+            agent: p.saved_agent().cloned(),
+        }
+    }
+
     /// Captures a `SavedWorkspaceSession` of the current multi-pane workspace (`ECO-02`).
     pub fn snapshot_session(&self, name: &str) -> SavedWorkspaceSession {
         let panes = self
             .window_panes()
             .map(|(_, p)| {
-                let (rows, _cols) = p.vt().size();
-                let mut scrollback_lines = Vec::new();
-                for r in 0..if p.window_kind() != crate::pane::WindowKind::Terminal { 0 } else { rows } {
-                    let line = p.vt().row_text(r);
-                    let trimmed = line.trim_end();
-                    if !trimmed.is_empty() {
-                        scrollback_lines.push(trimmed.to_string());
-                    }
-                }
-                let chrome = self.pane_chrome(p.id());
-                SavedPaneState {
-                    id: p.id(),
-                    title: p.title().to_string(),
-                    cwd: p.resolve_cwd().to_string_lossy().into_owned(),
-                    shell: Some(p.shell_program().to_string()),
-                    shell_args: p.shell_args().to_vec(),
-                    running_command: p.resolve_running_command(),
-                    remote_target: p.remote_target().map(ToOwned::to_owned),
-                    prompt_anchor: p.prompt().anchor,
-                    prompt_height: p.prompt().height,
-                    prompt_width_cols: p.prompt().width_cols,
-                    prompt_x_offset: p.prompt().x_offset,
-                    prompt_input: p.prompt().text(),
-                    raw_passthrough: p.prompt().manual_raw_override,
-                    font_scale_pct: p.font_options().scale_pct,
-                    scroll_mode: Some(p.scroll_mode()),
-                    scrollback_lines,
-                    read_only: p.is_read_only(),
-                    history: p.prompt().history.clone(),
-                    yank_history: if self.config.clipboard_history_persist {
-                        p.prompt().yank_history.clone()
-                    } else {
-                        Vec::new()
-                    },
-                    custom_name: (p.title() != format!("PANE #{}", p.id()))
-                        .then(|| p.title().to_string()),
-                    theme: chrome.theme_name,
-                    outline: chrome.outline,
-                    bold: chrome.bold,
-                    colors: chrome.colors,
-                    editor: Self::saved_editor(p),
-                    agent_name: self.agent_mail.name_for_pane(p.id()).map(str::to_string),
-                    agent_name_auto: self.agent_mail.is_auto(p.id()),
-                    browser: Self::saved_browser(p),
-                    agent: p.saved_agent().cloned(),
-                }
+                let name = self.agent_mail.name_for_pane(p.id()).map(str::to_string);
+                self.saved_pane_state(p, self.pane_chrome(p.id()), name, self.agent_mail.is_auto(p.id()))
             })
             .collect();
         let empty = self.is_session_empty();
@@ -660,6 +671,7 @@ impl WindowManager {
             self.apply_saved_session_snapshot(&saved)
         };
         self.client_detached = false;
+        self.window_manage.pending_restore.remove(&file_stem);
         self.layout_profiles_mem.insert(file_stem.clone(), saved.clone());
         self.daemon_state
             .session_panes
